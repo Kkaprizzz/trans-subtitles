@@ -582,8 +582,11 @@ export function splitItem(p: Project, id: string, t: number): { p: Project; id: 
 /** Разрезает все куски под курсором (как S в CapCut без выделения) или только выбранные. */
 export function splitAt(p: Project, t: number, onlyIds?: string[]): Project {
   let next = p
+  // связанные субтитры режутся вместе с видео: прямая резка разорвала бы связь и субтитры уехали бы при сдвиге
+  const wanted = onlyIds && new Set(onlyIds.map((id) => { const s = p.items.find((i) => i.id === id); return s?.kind === 'subs' && s.link && p.items.some((v) => v.id === s.link) ? s.link : id }))
   for (const it of p.items) {
-    if (onlyIds && !onlyIds.includes(it.id)) continue
+    if (it.kind === 'subs' && it.link && p.items.some((v) => v.id === it.link)) continue
+    if (wanted && !wanted.has(it.id)) continue
     if (t > it.start + MIN_ITEM && t < itemEnd(it) - MIN_ITEM) next = splitItem(next, it.id, t).p
   }
   return next

@@ -510,4 +510,21 @@ assert.deepEqual(broken.words.m1.map((w) => w.text), ['а'])
   assert.equal(deleteTracks(withSubs, [upper]).items.some((i) => i.id === 'sub1'), false, 'субтитры связанного куска ушли')
 }
 
+// S по выделенным связанным субтитрам режет и видео: связь не рвётся, при сдвиге субтитры едут за видео
+{
+  let q = newProject('t')
+  const mr = addMedia(q, { path: '/x.mp4', name: 'x', duration: 100, hasVideo: true, hasAudio: true })
+  q = insertMedia(mr.p, mr.id, 0).p
+  const v = q.items.find((i) => i.kind === 'media')
+  q = addSubtitles(q, [v.id])
+  const sb = q.items.find((i) => i.kind === 'subs')
+  const cutQ = splitAt(q, 40, [sb.id])
+  assert.equal(cutQ.items.filter((i) => i.kind === 'media').length, 2, 'видео под субтитрами тоже разрезано')
+  assert.equal(cutQ.items.filter((i) => i.kind === 'subs').length, 2)
+  assert.ok(cutQ.items.filter((i) => i.kind === 'subs').every((i) => i.link), 'связь сохранилась')
+  const first = cutQ.items.filter((i) => i.kind === 'media').sort((a, b) => a.start - b.start)[0]
+  const rip = deleteItems(cutQ, [first.id], true)
+  assert.deepEqual(rip.items.filter((i) => i.kind === 'subs').map((i) => [i.start, i.out - i.in]), [[0, 60]], 'субтитры уехали вместе с видео')
+}
+
 console.log('project.ts: все проверки прошли')
