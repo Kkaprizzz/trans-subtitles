@@ -379,28 +379,32 @@ function registerIpc(): void {
   ipcMain.handle('dl:cancel', (_e, id: unknown) => downloads.cancel(String(id)))
   ipcMain.handle('dl:list', () => downloads.list())
   // --- поиск лица: модель, кадр с рамками, трек по отрезку ---
-  let faceAbort: AbortController | null = null
+  const faceAborts = new Set<AbortController>()
   ipcMain.handle('face:status', () => faceStatus())
   ipcMain.handle('face:download', () => downloadFaceModel(send))
   ipcMain.handle('face:preview', async (_e, mediaPath: string, t: number) => {
     if (!allowedMedia.has(mediaPath)) throw new Error('Файл не был выбран через диалог')
-    faceAbort = new AbortController()
+    const ac = new AbortController()
+    faceAborts.add(ac)
     try {
-      return await facePreview(mediaPath, Math.max(0, Number(t) || 0), faceAbort.signal)
+      return await facePreview(mediaPath, Math.max(0, Number(t) || 0), ac.signal)
     } finally {
-      faceAbort = null
+      faceAborts.delete(ac)
     }
   })
   ipcMain.handle('face:track', async (_e, mediaPath: string, from: number, to: number, speaker: unknown) => {
     if (!allowedMedia.has(mediaPath)) throw new Error('Файл не был выбран через диалог')
-    faceAbort = new AbortController()
+    const ac = new AbortController()
+    faceAborts.add(ac)
     try {
-      return await detectFaces(mediaPath, Math.max(0, Number(from) || 0), Math.max(0, Number(to) || 0), 4, send, faceAbort.signal, speaker === true)
+      return await detectFaces(mediaPath, Math.max(0, Number(from) || 0), Math.max(0, Number(to) || 0), 4, send, ac.signal, speaker === true)
     } finally {
-      faceAbort = null
+      faceAborts.delete(ac)
     }
   })
-  ipcMain.handle('face:cancel', () => faceAbort?.abort())
+  ipcMain.handle('face:cancel', () => {
+    for (const ac of faceAborts) ac.abort()
+  })
 
   // --- библиотека баннеров: общая для всех проектов, хранит ссылки на файлы ---
   /** Каждый файл из библиотеки разрешён к показу окну (после перезапуска приложения тоже). */
@@ -638,7 +642,19 @@ function assertModelId(id: unknown): asserts id is ModelId {
   if (!MODEL_IDS.includes(id as ModelId)) throw new Error(`Неизвестная модель: ${String(id)}`)
 }
 
+// Один экземпляр на профиль: два окна затирали бы друг другу настройки и проекты. Самотест живёт сам по себе.
+const primary = process.env['TS_SELFTEST'] ? true : app.requestSingleInstanceLock()
+if (!primary) app.quit()
+else {
+  app.on('second-instance', () => {
+    if (!win) return
+    if (win.isMinimized()) win.restore()
+    win.focus()
+  })
+}
+
 void app.whenReady().then(() => {
+  if (!primary) return
   // Приложению не нужны камера, микрофон, геопозиция и т.п. — отказываем во всём.
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
