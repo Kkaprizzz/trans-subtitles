@@ -470,6 +470,8 @@ function registerIpc(): void {
     const clean = sanitizeProject(p)
     if (!clean) throw new Error('Некорректный проект')
     checkMedia(clean, true)
+    const side = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 16 && v <= 8192
+    if (!side(req?.width) || !side(req?.height) || !(typeof req.fps === 'number' && req.fps >= 1 && req.fps <= 120)) throw new Error('Неверный размер или частота кадров')
     const ext =
       req.format === 'prores422' ? 'mov' : req.format === 'overlay' ? (req.overlayFormat === 'h264-green' ? 'mp4' : 'mov') : 'mp4'
     const suffix = req.format === 'overlay' ? '_subs' : ''

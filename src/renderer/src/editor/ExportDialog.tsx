@@ -18,13 +18,22 @@ interface Saved {
   burn: boolean
   overlayFormat: RenderFormat
   green: string
+  /** короткая сторона кадра: 0 — как в проекте */
+  side: number
+  /** частота кадров: 0 — как в проекте */
+  fps: number
 }
+
+/** Размеры и частоты не выше проектных: растягивать нечего. */
+const SIDES = [2160, 1440, 1080, 720, 480]
+const FPS_LIST = [60, 50, 30, 25, 24]
+const evenPx = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
 
 const fmtMB = (b: number): string => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} МБ`
 const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export default function ExportDialog(p: Props): React.JSX.Element {
-  const [s, setS] = useState<Saved>({ format: 'h264', quality: 'medium', burn: true, overlayFormat: 'animation', green: '#00FF00' })
+  const [s, setS] = useState<Saved>({ format: 'h264', quality: 'medium', burn: true, overlayFormat: 'animation', green: '#00FF00', side: 0, fps: 0 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<ExportResult | null>(null)
@@ -35,6 +44,11 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const [picked, setPicked] = useState<Set<string>>(() => new Set(orderedClips(p.project).filter((c) => c.clip.enabled && (c.at || mediaOf(p.project, c.clip.mediaId))).map((c) => c.clip.id)))
   const [writeText, setWriteText] = useState(true)
   const cv = p.project.canvas ?? { w: 1920, h: 1080 }
+  const short = Math.min(cv.w, cv.h)
+  // выбранный размер, если он по-прежнему меньше проектного
+  const side = s.side > 0 && s.side < short ? s.side : 0
+  const out = side ? { w: evenPx((cv.w * side) / short), h: evenPx((cv.h * side) / short) } : cv
+  const outFps = s.fps > 0 && s.fps < p.project.fps ? s.fps : p.project.fps
   // субтитры есть на таймлайне или у клипа без видео — слова его файла (клип режется из файла вместе с ними)
   const hasSubs = timelineWords(p.project).length > 0 || orderedClips(p.project).some((c) => !c.at && (p.project.words[c.clip.mediaId]?.length ?? 0) > 0)
   const dur = projectDuration(p.project)
@@ -77,9 +91,9 @@ export default function ExportDialog(p: Props): React.JSX.Element {
       const r = await window.api.exportTimeline(p.project, {
         format: s.format,
         quality: s.quality,
-        width: cv.w,
-        height: cv.h,
-        fps: p.project.fps,
+        width: out.w,
+        height: out.h,
+        fps: outFps,
         burnSubtitles: s.burn && hasSubs,
         overlayFormat: s.overlayFormat,
         greenColor: s.green
@@ -181,7 +195,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           ) : (
             <>
           <p className="dim mono">
-            {cv.w}×{cv.h} · {p.project.fps} fps · {fmtTime(dur)}
+            {out.w}×{out.h} · {outFps} fps · {fmtTime(dur)}
           </p>
           <label className="insp-row">
             <span>Формат</span>
@@ -215,6 +229,30 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               <option value="high">Высокое</option>
               <option value="medium">Среднее</option>
               <option value="small">{s.format === 'prores422' ? 'ProRes 422 (не HQ)' : 'Малый размер'}</option>
+            </select>
+          </label>
+          <label className="insp-row">
+            <span>Размер</span>
+            <select value={side} onChange={(e) => setS({ ...s, side: Number(e.target.value) })} disabled={busy}>
+              <option value={0}>
+                Как в проекте · {cv.w}×{cv.h}
+              </option>
+              {SIDES.filter((x) => x < short).map((x) => (
+                <option key={x} value={x}>
+                  {x}p · {evenPx((cv.w * x) / short)}×{evenPx((cv.h * x) / short)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="insp-row">
+            <span>Кадры в секунду</span>
+            <select value={s.fps > 0 && s.fps < p.project.fps ? s.fps : 0} onChange={(e) => setS({ ...s, fps: Number(e.target.value) })} disabled={busy}>
+              <option value={0}>Как в проекте · {p.project.fps}</option>
+              {FPS_LIST.filter((x) => x < p.project.fps).map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
             </select>
           </label>
           {s.format !== 'overlay' && (
