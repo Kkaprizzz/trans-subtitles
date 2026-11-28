@@ -33,6 +33,7 @@ import {
   neededRanges,
   newProject,
   projectDuration,
+  relinkMedia,
   removeMedia,
   setTlWordTiming,
   sourceTime,
@@ -65,7 +66,8 @@ import Tracks, { type Peaks } from './Tracks'
 
 /** Команды редактора для верхнего меню (App вызывает их по пунктам меню). */
 export interface EditorCommands {
-  save(): Promise<void>
+  /** true — сохранено */
+  save(): Promise<boolean>
   saveToFile(): Promise<void>
   addMedia(): void
   /** скачать по ссылке: открыть окно */
@@ -165,6 +167,11 @@ function clampLayout(l: Layout): Layout {
 
 const reducer = histReducer as (h: Hist<Project>, a: HistAction<Project>) => Hist<Project>
 const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+const omitKey = <T,>(o: Record<string, T>, k: string): Record<string, T> => {
+  const { [k]: _gone, ...rest } = o
+  return rest
+}
+
 const toRef = (m: MediaInfo): Omit<MediaRef, 'id'> => ({
   path: m.path,
   name: m.name,
@@ -1246,6 +1253,28 @@ export default function Editor(p: Props): React.JSX.Element {
     setViewing(f)
   }, [])
   const addTrack = (kind: 'video' | 'audio'): void => commit(addTrackOf(projectRef.current, kind).p)
+  /** Пропавший файл нашёлся: выбрать новый и подменить во всём проекте. */
+  const relinkFile = useCallback(
+    async (id: string): Promise<void> => {
+      try {
+        const info = await window.api.pickMedia()
+        if (!info) return
+        const old = projectRef.current.media.find((m) => m.id === id)
+        const r = relinkMedia(projectRef.current, id, toRef(info))
+        if (r.error) return p.onError(r.error)
+        prepared.current.delete(id)
+        setThumbs((x) => omitKey(x, id))
+        setPeaks((x) => omitKey(x, id))
+        setPreviews((x) => omitKey(x, id))
+        setMissing((s) => new Set([...s].filter((x) => x !== old?.path)))
+        commit(r.p)
+        p.onError(null)
+      } catch (e) {
+        p.onError(clean(e))
+      }
+    },
+    [commit] // eslint-disable-line react-hooks/exhaustive-deps
+  )
   const onRemoveMedia = useCallback((id: string) => commit(removeMedia(projectRef.current, id)), [commit])
 
   const back = async (): Promise<void> => {
@@ -1274,7 +1303,9 @@ export default function Editor(p: Props): React.JSX.Element {
   }
   const cmds: EditorCommands = {
     save: async () => {
-      if (await saveNow()) flash('Сохранено')
+      const ok = await saveNow()
+      if (ok) flash('Сохранено')
+      return ok
     },
     saveToFile: async () => {
       if (!(await saveNow())) return
@@ -1356,6 +1387,7 @@ export default function Editor(p: Props): React.JSX.Element {
         dlThumbs={dlThumbs}
         onDlCancel={(id) => void window.api.dlCancel(id)}
         onRemove={onRemoveMedia}
+        onRelink={(id) => void relinkFile(id)}
         tab={leftTab}
         onTab={setLeftTab}
         onView={viewFile}

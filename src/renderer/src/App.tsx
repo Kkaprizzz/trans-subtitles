@@ -64,9 +64,15 @@ export default function App(): React.JSX.Element {
   const inEditor = projectId !== null && ed !== null
 
   // --- команды уровня приложения ---
+  /** Сохранить перед уходом из проекта; не вышло — спросить, а не терять правки молча. */
+  const saveBeforeLeave = useCallback(async (): Promise<boolean> => {
+    if (!cmds.current || !projectId) return true
+    if (await cmds.current.save()) return true
+    return window.confirm('Не удалось сохранить проект. Всё равно продолжить?')
+  }, [projectId])
   const newProject = useCallback(async () => {
     try {
-      if (cmds.current && projectId) await cmds.current.save()
+      if (!(await saveBeforeLeave())) return
       const pr = await window.api.createProject(
         `Проект ${new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
       )
@@ -75,7 +81,7 @@ export default function App(): React.JSX.Element {
     } catch (e) {
       setError(clean(e))
     }
-  }, [projectId])
+  }, [saveBeforeLeave])
   const openList = useCallback(async () => {
     if (cmds.current && projectId) await cmds.current.close()
     else setListTick((n) => n + 1)
@@ -84,17 +90,17 @@ export default function App(): React.JSX.Element {
     try {
       const pr = await window.api.importProjectFile()
       if (!pr) return
-      if (cmds.current && projectId) await cmds.current.save()
+      if (!(await saveBeforeLeave())) return
       setEd(null)
       setProjectId(pr.id)
     } catch (e) {
       setError(clean(e))
     }
-  }, [projectId])
+  }, [saveBeforeLeave])
   const quit = useCallback(async () => {
-    if (cmds.current && projectId) await cmds.current.save()
+    if (!(await saveBeforeLeave())) return
     void window.api.quit()
-  }, [projectId])
+  }, [saveBeforeLeave])
   const closeEditor = useCallback(() => {
     cmds.current = null
     setEd(null)
@@ -249,7 +255,7 @@ export default function App(): React.JSX.Element {
           <button
             className="win-btn close"
             onClick={() => void (async () => {
-              if (cmds.current && projectId) await cmds.current.save()
+              if (!(await saveBeforeLeave())) return
               void window.api.winClose()
             })()}
             title="Закрыть"

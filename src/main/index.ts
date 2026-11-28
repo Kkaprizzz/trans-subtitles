@@ -149,6 +149,18 @@ async function openMedia(path: string): Promise<MediaInfo> {
   return info
 }
 
+/** Файлы проекта перед записью и экспортом: пропавший файл — понятная ошибка; существующий обязан быть выбран через приложение. */
+function checkMedia(p: Project, forExport: boolean): void {
+  const used = new Set([...p.items.map((i) => i.mediaId), ...p.clips.map((c) => c.mediaId)])
+  for (const m of p.media) {
+    if (!existsSync(m.path)) {
+      if (forExport && used.has(m.id)) throw new Error(`Файл не найден: ${m.name}. Найди его в «Медиа»`)
+      continue
+    }
+    if (!allowedMedia.has(m.path)) throw new Error(`Файл не был добавлен через приложение: ${m.name}`)
+  }
+}
+
 function registerIpc(): void {
   ipcMain.handle('media:pick', async () => {
     if (!win) return null
@@ -284,7 +296,7 @@ function registerIpc(): void {
     // писать можно только проект, файлы которого уже разрешены (открыты через диалог или проверены)
     const clean = sanitizeProject(p)
     if (!clean) throw new Error('Некорректный проект')
-    for (const m of clean.media) if (!allowedMedia.has(m.path)) throw new Error(`Файл не был добавлен через приложение: ${m.name}`)
+    checkMedia(clean, false)
     return writeProject(clean)
   })
   ipcMain.handle('projects:delete', (_e, id: string) => deleteProject(id))
@@ -453,7 +465,7 @@ function registerIpc(): void {
     if (renderCancel) throw new Error('Экспорт уже идёт')
     const clean = sanitizeProject(p)
     if (!clean) throw new Error('Некорректный проект')
-    for (const m of clean.media) if (!allowedMedia.has(m.path)) throw new Error(`Файл не был добавлен через приложение: ${m.name}`)
+    checkMedia(clean, true)
     const ext =
       req.format === 'prores422' ? 'mov' : req.format === 'overlay' ? (req.overlayFormat === 'h264-green' ? 'mp4' : 'mov') : 'mp4'
     const suffix = req.format === 'overlay' ? '_subs' : ''
@@ -547,7 +559,7 @@ function registerIpc(): void {
     if (renderCancel) throw new Error('Экспорт уже идёт')
     const clean = sanitizeProject(p)
     if (!clean) throw new Error('Некорректный проект')
-    for (const m of clean.media) if (!allowedMedia.has(m.path)) throw new Error(`Файл не был добавлен через приложение: ${m.name}`)
+    checkMedia(clean, true)
     const ids = Array.isArray(req?.clipIds) ? req.clipIds.filter((x): x is string => typeof x === 'string') : []
     // TS_RENDER_OUT — только для автотестов окна: папка без диалога
     let parent = process.env['TS_RENDER_OUT']

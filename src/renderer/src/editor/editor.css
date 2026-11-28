@@ -473,7 +473,14 @@ textarea {
 }
 .media-row.lost {
   cursor: default;
+}
+.media-row.lost .media-thumb {
   opacity: 0.6;
+}
+.media-relink {
+  white-space: nowrap;
+  justify-self: start;
+  margin-top: 4px;
 }
 .media-row.lost .media-name {
   color: var(--err);

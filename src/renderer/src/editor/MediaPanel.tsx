@@ -28,6 +28,8 @@ interface Props {
   dlThumbs: Record<string, string>
   onDlCancel(id: string): void
   onRemove(id: string): void
+  /** пропавший файл: выбрать новый на его место */
+  onRelink(id: string): void
   tab: LeftTab
   onTab(t: LeftTab): void
   /** щелчок по файлу: показать его в главном окне просмотра */
@@ -333,6 +335,17 @@ function MediaPanel(p: Props): React.JSX.Element {
                         ? `${m.width}×${m.height}${m.fps ? ` · ${Math.round(m.fps)} fps` : ''}`
                         : 'звук'}
                 </span>
+                {lost && (
+                  <button
+                    className="btn small media-relink"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      p.onRelink(m.id)
+                    }}
+                  >
+                    Найти файл…
+                  </button>
+                )}
               </div>
               {!p.usedIds.has(m.id) && (
                 <button className="media-x" onClick={() => p.onRemove(m.id)} title="Убрать из проекта" aria-label="Убрать из проекта">

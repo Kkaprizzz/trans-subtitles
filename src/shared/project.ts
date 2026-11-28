@@ -439,7 +439,7 @@ export function addMedia(p: Project, m: Omit<MediaRef, 'id'> & { id?: string }):
   let next: Project = { ...p, media: [...p.media, ref] }
   // кадр и fps проекта — по первому видео
   if (!next.canvas && ref.hasVideo && ref.width && ref.height) {
-    next = { ...next, canvas: { w: even(ref.width), h: even(ref.height) }, fps: ref.fps && ref.fps >= 1 ? Math.round(ref.fps * 1000) / 1000 : 30 }
+    next = { ...next, canvas: { w: capSide(ref.width), h: capSide(ref.height) }, fps: ref.fps && ref.fps >= 1 ? Math.round(ref.fps * 1000) / 1000 : 30 }
   }
   return { p: next, id: ref.id }
 }
@@ -615,6 +615,16 @@ export function deleteItems(p: Project, ids: string[], ripple = false): Project 
     markers = markers.map((m) => (byTrack.has(m.trackId) ? { ...m, t: r3(Math.max(0, m.t - shift(m.trackId, m.t))) } : m))
   }
   return finish({ ...p, items, markers })
+}
+
+/** Подменяет файл в проекте (пропавший нашёлся в другом месте): все куски, слова и клипы остаются на месте. */
+export function relinkMedia(p: Project, mediaId: string, ref: Omit<MediaRef, 'id'>): { p: Project; error?: string } {
+  const m = p.media.find((x) => x.id === mediaId)
+  if (!m) return { p }
+  if (p.media.some((x) => x.id !== mediaId && x.path === ref.path)) return { p, error: 'Этот файл уже есть в проекте' }
+  if ((m.hasVideo && !ref.hasVideo) || (m.hasAudio && !ref.hasAudio)) return { p, error: 'В этом файле нет видео или звука, которые были в прежнем' }
+  if (ref.duration < m.duration - 0.5) return { p, error: 'Этот файл короче прежнего' }
+  return { p: finish({ ...p, media: p.media.map((x) => (x.id === mediaId ? { ...ref, id: mediaId } : x)) }) }
 }
 
 /** Убирает файл из проекта вместе с его кусками (и субтитрами), словами и покрытием. */
@@ -972,6 +982,13 @@ function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
 }
 
 /** Проверка проекта из файла: битое выбрасываем, инварианты восстанавливаем. Формат v3 (с «Основной» дорожкой) переносится. */
+/** Пределы при загрузке проекта: чужой или битый файл не должен класть экспорт кадром в миллиард пикселей или миллионом кусков. */
+export const MAX_SIDE = 8192
+export const MAX_MEDIA = 2000
+export const MAX_ITEMS = 20000
+export const MAX_WORDS = 300000
+const capSide = (v: number): number => Math.min(MAX_SIDE, Math.max(16, even(v)))
+
 export function sanitizeProject(raw: unknown): Project | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -979,6 +996,7 @@ export function sanitizeProject(raw: unknown): Project | null {
   if (ver < 3 || ver > 12) return null
   const media: MediaRef[] = Array.isArray(r.media)
     ? (r.media as Array<Record<string, unknown>>)
+        .slice(0, MAX_MEDIA)
         .filter((m) => m && typeof m.path === 'string' && typeof m.id === 'string' && num(m.duration, 0) > 0)
         .map((m) => ({
           id: m.id as string,
@@ -1010,6 +1028,7 @@ export function sanitizeProject(raw: unknown): Project | null {
   const legacySubs: string[] = []
   const items: Item[] = Array.isArray(r.items)
     ? (r.items as Array<Record<string, unknown>>)
+        .slice(0, MAX_ITEMS)
         .filter((i) => i && typeof i.id === 'string' && (mediaIds.has(i.mediaId as string) || i.kind === 'text' || i.kind === 'shape') && trackIds.has(i.trackId as string))
         .map((i) => {
           const kind: ItemKind = i.kind === 'subs' ? 'subs' : i.kind === 'freeze' ? 'freeze' : i.kind === 'text' ? 'text' : i.kind === 'shape' ? 'shape' : 'media'
@@ -1054,6 +1073,7 @@ export function sanitizeProject(raw: unknown): Project | null {
     for (const [k, v] of Object.entries(r.words as Record<string, unknown>)) {
       if (!mediaIds.has(k) || !Array.isArray(v)) continue
       words[k] = (v as Array<Record<string, unknown>>)
+        .slice(0, MAX_WORDS)
         .filter((w) => typeof w?.text === 'string' && num(w.end, -1) > num(w.start, 0))
         .map((w, id) => ({ id, text: w.text as string, start: num(w.start, 0), end: num(w.end, 0) }))
     }
@@ -1082,7 +1102,7 @@ export function sanitizeProject(raw: unknown): Project | null {
     : []
   const canvas =
     r.canvas && typeof r.canvas === 'object' && num((r.canvas as Canvas).w, 0) >= 16 && num((r.canvas as Canvas).h, 0) >= 16
-      ? { w: even((r.canvas as Canvas).w), h: even((r.canvas as Canvas).h) }
+      ? { w: capSide((r.canvas as Canvas).w), h: capSide((r.canvas as Canvas).h) }
       : null
   let p: Project = {
     version: 12,

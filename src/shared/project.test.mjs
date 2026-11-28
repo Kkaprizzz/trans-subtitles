@@ -27,6 +27,7 @@ import {
   newProject,
   patchMarker,
   projectDuration,
+  relinkMedia,
   removeMedia,
   removeTrack,
   sanitizeProject,
@@ -525,6 +526,29 @@ assert.deepEqual(broken.words.m1.map((w) => w.text), ['а'])
   const first = cutQ.items.filter((i) => i.kind === 'media').sort((a, b) => a.start - b.start)[0]
   const rip = deleteItems(cutQ, [first.id], true)
   assert.deepEqual(rip.items.filter((i) => i.kind === 'subs').map((i) => [i.start, i.out - i.in]), [[0, 60]], 'субтитры уехали вместе с видео')
+}
+
+// битый или чужой проект: кадр и списки ограничены
+{
+  const base = newProject('x')
+  const big = sanitizeProject({ ...base, canvas: { w: 1e9, h: 1e9 } })
+  assert.deepEqual(big.canvas, { w: 8192, h: 8192 }, 'кадр не больше 8192')
+  const many = sanitizeProject({ ...base, media: Array.from({ length: 5000 }, (_, i) => ({ id: 'm' + i, path: '/a' + i, name: 'a', duration: 5, hasVideo: true, hasAudio: false })) })
+  assert.equal(many.media.length, 2000, 'файлов не больше 2000')
+}
+
+// «Найти файл…»: путь подменяется во всём проекте, куски остаются
+{
+  let q = newProject('t')
+  const mr = addMedia(q, { path: '/old.mp4', name: 'old', duration: 10, hasVideo: true, hasAudio: true, needsPreview: false })
+  q = insertMedia(mr.p, mr.id, 0).p
+  const ok = relinkMedia(q, mr.id, { path: '/new/old.mp4', name: 'old', duration: 10, hasVideo: true, hasAudio: true, needsPreview: false })
+  assert.equal(ok.error, undefined)
+  assert.equal(ok.p.media[0].path, '/new/old.mp4')
+  assert.equal(ok.p.media[0].id, mr.id, 'id файла прежний')
+  assert.equal(ok.p.items.length, q.items.length, 'куски на месте')
+  assert.ok(relinkMedia(q, mr.id, { path: '/s.mp4', name: 's', duration: 5, hasVideo: true, hasAudio: true, needsPreview: false }).error, 'короче прежнего — отказ')
+  assert.ok(relinkMedia(q, mr.id, { path: '/a.wav', name: 'a', duration: 10, hasVideo: false, hasAudio: true, needsPreview: false }).error, 'без видео — отказ')
 }
 
 console.log('project.ts: все проверки прошли')
