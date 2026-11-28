@@ -73,7 +73,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
           <span />
         </div>
         {list === null && <p className="empty">Загружаю…</p>}
-        {list?.length === 0 && <p className="empty">Проектов пока нет. Создай новый — и перетащи в него видео.</p>}
+        {list?.length === 0 && <p className="empty">Проектов пока нет</p>}
         {list?.map((pr) => (
           <div key={pr.id} className="start-row" onClick={() => p.onOpen(pr.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && p.onOpen(pr.id)}>
             <span className="start-name">{pr.name}</span>

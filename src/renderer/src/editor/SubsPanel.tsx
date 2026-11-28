@@ -55,7 +55,7 @@ function SubsPanel(p: Props): React.JSX.Element {
               {p.words.length} {plural(p.words.length, 'слово', 'слова', 'слов')}
             </span>
           </div>
-          <WordList words={p.words} shownIdx={active} selected={sel} scrollIdx={active} emptyText="Слов нет: нажми «Субтитры» на выделенном видео" onPick={pick} />
+          <WordList words={p.words} shownIdx={active} selected={sel} scrollIdx={active} emptyText="Слов нет" onPick={pick} />
           <WordEditor
             word={sel >= 0 ? p.words[sel] : null}
             canMerge={sel >= 0 && sel < p.words.length - 1}

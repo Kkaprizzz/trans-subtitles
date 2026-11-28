@@ -24,7 +24,6 @@ export interface EffectParam {
 
 export interface EffectInfo {
   title: string
-  description: string
   /** анимация (у начала или конца куска) — действует и на надписи; остальные — фильтры картинки */
   anim?: boolean
   params: EffectParam[]
@@ -49,17 +48,14 @@ export interface Effect {
 export const EFFECTS: Record<EffectType, EffectInfo> = {
   blur: {
     title: 'Блюр',
-    description: 'Размывает картинку куска',
     params: [{ key: 'strength', title: 'Сила', min: 0, max: 100, default: 50, unit: '%' }]
   },
   bw: {
     title: 'Чёрно-белый',
-    description: 'Убирает цвет: от лёгкого до полного',
     params: [{ key: 'strength', title: 'Сила', min: 0, max: 100, default: 100, unit: '%' }]
   },
   color: {
     title: 'Цветокоррекция',
-    description: 'Яркость, контраст, насыщенность',
     params: [
       { key: 'brightness', title: 'Яркость', min: -100, max: 100, default: 0 },
       { key: 'contrast', title: 'Контраст', min: -100, max: 100, default: 0 },
@@ -68,19 +64,16 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
   },
   fadeIn: {
     title: 'Появление',
-    description: 'Плавно проявляется в начале куска',
     anim: true,
     params: [{ key: 'dur', title: 'Длительность', min: 0.1, max: 10, default: 0.5, step: 0.1, unit: 'с' }]
   },
   fadeOut: {
     title: 'Исчезновение',
-    description: 'Плавно гаснет в конце куска',
     anim: true,
     params: [{ key: 'dur', title: 'Длительность', min: 0.1, max: 10, default: 0.5, step: 0.1, unit: 'с' }]
   },
   zoom: {
     title: 'Зум',
-    description: 'Приближение или отдаление в начале куска',
     anim: true,
     params: [
       { key: 'dir', title: 'Тип', min: 0, max: 1, default: 0, options: ['Приближение', 'Отдаление'] },
@@ -90,7 +83,6 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
   },
   slideIn: {
     title: 'Выезд',
-    description: 'Въезжает в кадр со стороны',
     anim: true,
     params: [
       { key: 'side', title: 'Откуда', min: 0, max: 3, default: 0, options: ['Слева', 'Справа', 'Сверху', 'Снизу'] },
@@ -99,7 +91,6 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
   },
   slideOut: {
     title: 'Уход',
-    description: 'Уезжает из кадра в сторону',
     anim: true,
     params: [
       { key: 'side', title: 'Куда', min: 0, max: 3, default: 1, options: ['Влево', 'Вправо', 'Вверх', 'Вниз'] },
@@ -108,7 +99,6 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
   },
   pop: {
     title: 'Поп',
-    description: 'Выброс масштаба в начале куска',
     anim: true,
     params: [
       { key: 'dur', title: 'Длительность', min: 0.1, max: 2, default: 0.3, step: 0.05, unit: 'с' },

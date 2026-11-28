@@ -156,7 +156,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               </label>
               <label className="check">
                 <input type="checkbox" checked={writeText} disabled={busy} onChange={(e) => setWriteText(e.target.checked)} />
-                <span>Положить рядом .txt: заголовок, описание, хэштеги</span>
+                <span>Файл .txt с описанием</span>
               </label>
               {busy && p.progress?.stage === 'render' && (
                 <div className="exp-progress">
@@ -186,9 +186,9 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           <label className="insp-row">
             <span>Формат</span>
             <select value={s.format} onChange={(e) => setS({ ...s, format: e.target.value as ExportRequest['format'] })} disabled={busy}>
-              <option value="h264">MP4 · H.264 — для публикации</option>
-              <option value="prores422">MOV · ProRes 422 — мастер-копия</option>
-              <option value="overlay">Только субтитры — для наложения в другом редакторе</option>
+              <option value="h264">MP4 · H.264</option>
+              <option value="prores422">MOV · ProRes 422</option>
+              <option value="overlay">Только субтитры</option>
             </select>
           </label>
           {s.format === 'overlay' && (

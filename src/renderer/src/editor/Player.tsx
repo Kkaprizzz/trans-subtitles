@@ -714,7 +714,6 @@ export default function Player(p: Props): React.JSX.Element {
         ))}
         {fadeBlack > 0 && <div className="pl-fade" style={{ opacity: fadeBlack }} />}
       </div>
-      {empty && <p className="pl-empty">Перетащи видео из «Медиа» на таймлайн</p>}
       {nothingNow && <p className="pl-empty dim">Здесь на таймлайне пусто</p>}
       {p.editWord && pop && (
         <EditPop key={`${p.editWord.itemId}-${p.editWord.idx}`} text={p.editWord.text} x={pop.x} y={pop.y} stageW={box.w} onCommit={p.onEditCommit} onCancel={p.onEditCancel} />

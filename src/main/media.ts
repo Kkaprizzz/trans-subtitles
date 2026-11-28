@@ -36,13 +36,13 @@ export async function probeMedia(file: string): Promise<MediaInfo> {
   try {
     raw = await collect(FFPROBE, ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file])
   } catch {
-    throw new Error(`Не удалось прочитать «${basename(file)}»: файл повреждён, не дописан или формат не поддерживается`)
+    throw new Error(`Не открылся «${basename(file)}»`)
   }
   const j = JSON.parse(raw) as { format?: { duration?: string; format_name?: string }; streams?: ProbeStream[] }
   const streams = j.streams ?? []
   const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic)
   const hasAudio = streams.some((s) => s.codec_type === 'audio')
-  if (!video && !hasAudio) throw new Error('В файле нет ни видео, ни звука')
+  if (!video && !hasAudio) throw new Error(`Не открылся «${basename(file)}»: нет видео и звука`)
 
   let fps: number | undefined
   if (video?.r_frame_rate) {

@@ -102,7 +102,6 @@ export default function StylePanel({ style: s, onChange, onReset }: Props): Reac
           </button>
         ))}
       </div>
-      <p className="hint tight">{MODES.find((m) => m.id === s.mode)?.hint}</p>
 
       {s.mode !== 'word' && (
         <Group title="Фразы">
@@ -220,9 +219,7 @@ export default function StylePanel({ style: s, onChange, onReset }: Props): Reac
       </Group>
 
       <Group title="Анимация">
-        {s.mode === 'typewriter' ? (
-          <p className="hint tight">В режиме «Машинка» фраза не анимируется: буквы просто набираются.</p>
-        ) : (
+        {s.mode !== 'typewriter' && (
           <>
             <label className="row">
               <span>Появление</span>

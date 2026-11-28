@@ -33,7 +33,6 @@ export const DEFAULT_PLATE_LEN = 3
 export interface PlateStyle {
   id: string
   title: string
-  description: string
   plate: Omit<Plate, 'text'>
 }
 
@@ -41,19 +40,16 @@ export const PLATE_STYLES: PlateStyle[] = [
   {
     id: 'title',
     title: 'Заголовок',
-    description: 'Крупный жирный, вверху, с обводкой',
     plate: { font: 'montserrat', weight: 800, size: 8, color: '#ffffff', align: 'center', strokeOn: true, strokeColor: '#000000', stroke: 12, shadowOn: false, shadowColor: '#000000', x: 50, y: 18, width: 84 }
   },
   {
     id: 'caption',
     title: 'Подпись',
-    description: 'Мелкий, внизу, с тенью',
     plate: { font: 'commissioner', weight: 600, size: 4.5, color: '#ffffff', align: 'left', strokeOn: false, strokeColor: '#000000', stroke: 10, shadowOn: true, shadowColor: '#000000', x: 50, y: 88, width: 84 }
   },
   {
     id: 'text',
     title: 'Текст',
-    description: 'Обычный, в центре',
     plate: { font: 'commissioner', weight: 700, size: 6, color: '#ffffff', align: 'center', strokeOn: false, strokeColor: '#000000', stroke: 10, shadowOn: true, shadowColor: '#000000', x: 50, y: 50, width: 80 }
   }
 ]

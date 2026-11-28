@@ -53,7 +53,6 @@ export default function EditPop(p: Props): React.JSX.Element {
         }}
         aria-label="Текст слова"
       />
-      <span className="hint tight">Enter — сохранить · Esc — отмена · Tab — следующее · пробел делит слово</span>
     </div>
   )
 }

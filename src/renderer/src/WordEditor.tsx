@@ -59,7 +59,7 @@ export default function WordEditor(p: Props): React.JSX.Element {
   if (!w) {
     return (
       <div className="word-editor empty">
-        <p className="hint tight">Выбери слово в списке или кликни по подписи на видео, чтобы поправить текст и время.</p>
+        
       </div>
     )
   }

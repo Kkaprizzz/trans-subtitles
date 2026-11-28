@@ -155,7 +155,6 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                     ))}
                   </select>
                 </label>
-                {model && <p className="hint">{model.note}</p>}
                 {model && !model.installed && (
                   <div className="set-actions">
                     <button className="btn" onClick={() => void download()} disabled={downloading}>
@@ -219,7 +218,7 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                     Проверить
                   </button>
                 </div>
-                {ai.weakKeyStorage && <p className="hint warn">В системе нет хранилища ключей: ключ сохранится почти открытым текстом в профиле приложения.</p>}
+                {ai.weakKeyStorage && <p className="hint warn">Нет системного хранилища ключей: ключ сохранится в профиле почти открытым текстом</p>}
               </>
             )}
 
@@ -259,7 +258,6 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                     <option value="small">Малый размер</option>
                   </select>
                 </label>
-                <p className="hint">С этими значениями открывается окно экспорта; в нём их можно поменять для конкретного файла.</p>
               </>
             )}
 
@@ -307,7 +305,6 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                     ))}
                   </select>
                 </label>
-                <p className="hint">Действует на новые проекты. В открытом проекте кадр и FPS меняются в инспекторе, когда ничего не выделено.</p>
               </>
             )}
 
@@ -321,7 +318,6 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                   <dt>Волны звука</dt>
                   <dd>{mb(cache.peaks)}</dd>
                 </dl>
-                <p className="hint">Всё это пересоздаётся само при следующем открытии файлов. Проекты, модели и настройки не трогаются.</p>
                 <div className="set-actions">
                   <button
                     className="btn"

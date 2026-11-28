@@ -167,6 +167,12 @@ function clampLayout(l: Layout): Layout {
 
 const reducer = histReducer as (h: Hist<Project>, a: HistAction<Project>) => Hist<Project>
 const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+/** Несколько файлов не открылись: одной строкой «Не открылись: a, b». */
+const openErrors = (errors: string[]): string => {
+  const names = errors.map((e) => /^Не открылся «(.+)»$/.exec(e)?.[1])
+  return errors.length > 1 && names.every(Boolean) ? `Не открылись: ${names.join(', ')}` : errors.join('; ')
+}
+
 const omitKey = <T,>(o: Record<string, T>, k: string): Record<string, T> => {
   const { [k]: _gone, ...rest } = o
   return rest
@@ -523,7 +529,7 @@ export default function Editor(p: Props): React.JSX.Element {
   )
   useEffect(() => {
     const off = window.api.onMediaDropped((r) => {
-      if (r.errors.length) p.onError(r.errors.join('; '))
+      if (r.errors.length) p.onError(openErrors(r.errors))
       // на вкладке «Баннеры» брошенные файлы попадают в библиотеку, а не в проект
       if (leftTabRef.current === 'banners') window.api.addBannerFiles(r.infos.map((i) => i.path)).then(applyBanners, (e: unknown) => p.onError(clean(e)))
       else addFiles(r.infos)
@@ -1507,7 +1513,7 @@ export default function Editor(p: Props): React.JSX.Element {
           <button className={`btn icon ghost${flipState.v ? ' on' : ''}`} onClick={() => flipSel('v')} disabled={!flipState.can} aria-pressed={flipState.v} title="Отзеркалить по вертикали" aria-label="Отзеркалить по вертикали">
             <Icon d={I.flipV} />
           </button>
-          <button className="btn ghost" onClick={() => del(false)} disabled={selected.length === 0} title="Удалить выделенное, дыра остаётся (Delete). Shift+Delete — удалить и закрыть дыру">
+          <button className="btn ghost" onClick={() => del(false)} disabled={selected.length === 0} title="Удалить (Delete). Shift+Delete — со сдвигом">
             <Icon d={I.del} /> Удалить
           </button>
           <span className="tl-sep" />
@@ -1522,11 +1528,11 @@ export default function Editor(p: Props): React.JSX.Element {
             className="btn"
             onClick={() => (asrBusy ? cancelWork() : void subtitles())}
             disabled={clipsBusy || (!asrBusy && project.items.length === 0)}
-            title="Распознать речь выделенного видео (без выделения — видео на самой нижней дорожке) и положить субтитры отдельным куском"
+            title="Распознать речь в субтитры"
           >
             {asrBusy ? 'Отменить' : 'Субтитры'}
           </button>
-          <button className="btn" onClick={openClips} disabled={project.items.length === 0 || clipsBusy} title="ИИ найдёт цельные моменты в выделенном видео (без выделения — в видео на самой нижней дорожке) и поставит рамки на строку «Клипы»">
+          <button className="btn" onClick={openClips} disabled={project.items.length === 0 || clipsBusy} title="ИИ найдёт клипы">
             Нарезка
           </button>
           <button className="btn ghost" onClick={addClipHere} disabled={project.items.length === 0} title="Поставить рамку клипа на 30 с от курсора">

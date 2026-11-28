@@ -242,7 +242,7 @@ function MediaPanel(p: Props): React.JSX.Element {
       )}
       {p.tab === 'banners' && (
         <ul className="media-list">
-          {p.banners.length === 0 && <li className="empty">Добавь свои готовые баннеры: «+ Добавить» или перетащи файлы в окно. Они будут доступны в любом проекте</li>}
+          {p.banners.length === 0 && <li className="empty">Перетащи файлы сюда</li>}
           {p.banners.map((b) => (
             <BannerRow key={b.id} b={b} thumb={p.bannerThumbs[b.id]} viewing={p.viewingPath === b.path} onView={p.onView} onRemove={p.onBannerRemove} onRename={p.onBannerRename} />
           ))}
@@ -251,13 +251,12 @@ function MediaPanel(p: Props): React.JSX.Element {
       {p.tab === 'text' && (
         <ul className="fx-list">
           {PLATE_STYLES.map((st) => (
-            <li key={st.id} className="fx-card" onClick={() => p.onText(st.id)} title="Щёлкни — поставить надпись на курсор">
+            <li key={st.id} className="fx-card" onClick={() => p.onText(st.id)} title="Поставить надпись на курсор">
               <span className="fx-swatch text-sw" style={{ fontWeight: st.plate.weight, WebkitTextStroke: st.plate.strokeOn ? '1px #000' : undefined }}>
                 Аа
               </span>
               <span className="fx-meta">
                 <span className="fx-name">{st.title}</span>
-                <span className="dim">{st.description}</span>
               </span>
             </li>
           ))}
@@ -282,12 +281,11 @@ function MediaPanel(p: Props): React.JSX.Element {
                       e.dataTransfer.effectAllowed = 'copy'
                     }}
                     onClick={() => p.onEffect(t)}
-                    title="Щёлкни — наложить на выделенные куски, или перетащи на кусок"
+                    title="Щелчок — на выделенное, или перетащи на кусок"
                   >
                     <span className={`fx-swatch ${t}`} />
                     <span className="fx-meta">
                       <span className="fx-name">{EFFECTS[t].title}</span>
-                      <span className="dim">{EFFECTS[t].description}</span>
                     </span>
                   </li>
                 ))}
@@ -297,7 +295,7 @@ function MediaPanel(p: Props): React.JSX.Element {
         </>
       )}
       <ul className="media-list" hidden={p.tab !== 'media'}>
-        {p.media.length === 0 && p.downloads.length === 0 && <li className="empty">Добавь видео или звук: «+ Импорт», «Скачать» по ссылке или перетащи файлы в окно</li>}
+        {p.media.length === 0 && p.downloads.length === 0 && <li className="empty">Перетащи файлы сюда</li>}
         {p.downloads.map((t) => (
           <DownloadRow key={t.id} t={t} thumb={p.dlThumbs[t.id]} onCancel={p.onDlCancel} />
         ))}

@@ -138,7 +138,7 @@ export default function FaceDialog(p: Props): React.JSX.Element {
           {step === 'init' && <p className="fd-hint dim">Проверяю модель…</p>}
           {step === 'model' && (
             <>
-              <p className="fd-hint">Для поиска лиц нужна небольшая модель (около 0,2 МБ). Она скачивается один раз и работает без интернета на процессоре.</p>
+              <p className="fd-hint">Нужна модель поиска лиц, 0,2 МБ</p>
               {pct > 0 && pct < 1 && (
                 <span className="note-bar">
                   <span style={{ transform: `scaleX(${pct})` }} />
@@ -164,12 +164,12 @@ export default function FaceDialog(p: Props): React.JSX.Element {
               </div>
               <p className="fd-hint">
                 {prev.boxes.length === 0
-                  ? 'На этом кадре лиц не нашлось. Попробуй другой кадр.'
+                  ? 'Лиц на кадре нет'
                   : mode === 'speaker'
-                    ? 'Кадр будет на том, кто говорит (по движению губ и звуку). Лицо можно отметить, чтобы начать с него.'
+                    ? 'Можно отметить лицо, с которого начать'
                     : prev.boxes.length === 1
-                      ? 'Нашлось одно лицо. Нажми «Начать».'
-                      : 'Щёлкни по лицу, за которым следить.'}
+                      ? 'Одно лицо'
+                      : 'Щёлкни по лицу'}
               </p>
               <div className="fd-frame" style={{ aspectRatio: `${prev.width} / ${prev.height}` }}>
                 <img src={prev.image} alt="" draggable={false} />
@@ -184,7 +184,7 @@ export default function FaceDialog(p: Props): React.JSX.Element {
                   />
                 ))}
               </div>
-              <p className="fd-meta">Кусок {len.toFixed(1).replace('.', ',')} с · поиск займёт около {Math.max(1, Math.round(len * (mode === 'speaker' ? 0.4 : 0.2)))} с на процессоре</p>
+              <p className="fd-meta">Кусок {len.toFixed(1).replace('.', ',')} с · ≈ {Math.max(1, Math.round(len * (mode === 'speaker' ? 0.4 : 0.2)))} с</p>
               <div className="modal-actions">
                 <button className="btn" onClick={() => load(nextT)}>
                   Другой кадр
