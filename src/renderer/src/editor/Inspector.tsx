@@ -1,6 +1,6 @@
 /** Инспектор: свойства выделенного куска или, если ничего не выделено, — проекта. */
 import { memo, useRef, useState } from 'react'
-import { deleteClip, patchClip, placement } from '../../../shared/cut'
+import { clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
 import { hasKeys, KEY_PROPS, type KeyProp } from '../../../shared/anim'
 import { EFFECTS, type Effect } from '../../../shared/effects'
 import { FONTS, fontById } from '../../../shared/fonts'
@@ -8,7 +8,8 @@ import { FRAME_LIMITS, isDefaultFrame, type FrameKey } from '../../../shared/fra
 import { MAX_PLATE_TEXT, PLATE_LIMITS, plateLabel, type Plate } from '../../../shared/plate'
 import { SHAPE_LIMITS, shapeLabel } from '../../../shared/shape'
 import { canHaveEffects, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
-import { itemDur, itemEnd, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type Item, type Project } from '../../../shared/project'
+import { itemDur, itemEnd, LOOK_RANGES, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type ClipLook, type Item, type Project } from '../../../shared/project'
+import StylePanel from '../StylePanel'
 import { MARKER_PALETTE } from './Tracks'
 import { fmtTime } from '../format'
 
@@ -54,12 +55,28 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
   const media = mediaOf(pr, c.mediaId)
   const [tags, setTags] = useState(c.hashtags.join(' '))
   const patch = (x: Parameters<typeof patchClip>[2], key?: string): void => p.onCommit(patchClip(pr, c.id, x), key)
+  const [tab, setTab] = useTab('clip', ['clip', 'look', 'subs'])
   return (
-    <aside className="inspector">
-      <div className="pane-head">
-        <span>Клип</span>
-      </div>
-      <div className="insp-body">
+    <Shell
+      name={c.title || 'Клип'}
+      tabs={[
+        { id: 'clip', label: 'Клип' },
+        { id: 'look', label: 'Вид' },
+        { id: 'subs', label: 'Субтитры' }
+      ]}
+      tab={tab}
+      onTab={setTab}
+    >
+      {tab === 'look' && <ClipLookTab project={pr} clip={c} onCommit={p.onCommit} />}
+      {tab === 'subs' && (
+        <StylePanel
+          style={clipStyleFor(pr.style, c.look)}
+          onChange={(x) => p.onCommit(patchLook(pr, c.id, { style: { ...(c.look?.style ?? {}), ...x } }), `cs-${c.id}-${Object.keys(x).join(',')}`)}
+          onReset={() => p.onCommit(patchLook(pr, c.id, { style: null }))}
+        />
+      )}
+      {tab === 'clip' && (
+      <>
         <label className="insp-col">
           <span>Заголовок</span>
           <input type="text" value={c.title} maxLength={120} placeholder="Название ролика" onChange={(e) => patch({ title: e.target.value }, `ct-${c.id}`)} />
@@ -137,8 +154,66 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
             Удалить рамку
           </button>
         </div>
+      </>
+      )}
+    </Shell>
+  )
+}
+
+const LOOK_ROWS: Array<{ key: Exclude<keyof ClipLook, 'style'>; title: string; unit: string; step?: number; max?: number }> = [
+  { key: 'blur', title: 'Блюр', unit: '%' },
+  { key: 'bw', title: 'Чёрно-белый', unit: '%' },
+  { key: 'brightness', title: 'Яркость', unit: '' },
+  { key: 'contrast', title: 'Контраст', unit: '' },
+  { key: 'saturation', title: 'Насыщенность', unit: '' },
+  { key: 'fadeIn', title: 'Из чёрного', unit: 'с', step: 0.1, max: 5 },
+  { key: 'fadeOut', title: 'В чёрный', unit: 'с', step: 0.1, max: 5 },
+  { key: 'volume', title: 'Громкость', unit: '%' }
+]
+
+/** Вкладка «Вид» клипа: фильтры картинки, появление и исчезновение, громкость. */
+function ClipLookTab(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void }): React.JSX.Element {
+  const look = p.clip.look ?? {}
+  const touched = LOOK_ROWS.some((r) => look[r.key] !== undefined)
+  const row = (r: (typeof LOOK_ROWS)[number]): React.JSX.Element => {
+    const val = look[r.key] ?? (r.key === 'volume' ? 100 : 0)
+    return (
+      <label key={r.key} className="fx-param">
+        <span>{r.title}</span>
+        <input
+          type="range"
+          min={LOOK_RANGES[r.key][0]}
+          max={r.max ?? LOOK_RANGES[r.key][1]}
+          step={r.step ?? 1}
+          value={val}
+          onChange={(e) => p.onCommit(patchLook(p.project, p.clip.id, { [r.key]: Number(e.target.value) }), `cl-${p.clip.id}-${r.key}`)}
+          aria-label={r.title}
+        />
+        <span className="mono fx-val">
+          {String(val).replace('.', ',')}
+          {r.unit ? (r.unit === '%' ? '%' : ` ${r.unit}`) : ''}
+        </span>
+      </label>
+    )
+  }
+  const reset = (): void => {
+    const blank = Object.fromEntries(LOOK_ROWS.map((r) => [r.key, r.key === 'volume' ? 100 : 0]))
+    p.onCommit(patchLook(p.project, p.clip.id, blank))
+  }
+  return (
+    <>
+      <h3 className="set-h">Картинка</h3>
+      {LOOK_ROWS.slice(0, 5).map(row)}
+      <h3 className="set-h">Начало и конец</h3>
+      {LOOK_ROWS.slice(5, 7).map(row)}
+      <h3 className="set-h">Звук</h3>
+      {LOOK_ROWS.slice(7).map(row)}
+      <div className="insp-link">
+        <button className="btn small" onClick={reset} disabled={!touched}>
+          Сбросить
+        </button>
       </div>
-    </aside>
+    </>
   )
 }
 

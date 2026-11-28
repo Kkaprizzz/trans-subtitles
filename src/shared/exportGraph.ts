@@ -57,6 +57,8 @@ export interface GraphOpts {
   textLayers?: TextLayerInput[]
   /** запасной декодер AV1 (ffmpeg без libdav1d): им читаются видео с кодеком av1, остальные — как обычно */
   av1Decoder?: string
+  /** клип: общая громкость и плавное появление/исчезновение готового ролика (картинка и звук) */
+  master?: { volume: number; fadeIn: number; fadeOut: number }
 }
 
 export interface ExportCommand {
@@ -319,12 +321,25 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
   }
   layers.sort((a, b) => b.z - a.z || a.sort - b.sort).forEach((l) => l.apply())
 
-  graph.push(`[${last}]format=${o.format === 'prores422' ? 'yuv422p10le' : 'yuv420p'}[vout]`)
+  const mst = o.master
+  const fadeIn = mst ? Math.min(mst.fadeIn, total) : 0
+  const fadeOut = mst ? Math.min(mst.fadeOut, total) : 0
+  const vFades = [
+    ...(fadeIn > 0 ? [`fade=t=in:st=0:d=${f3(fadeIn)}`] : []),
+    ...(fadeOut > 0 ? [`fade=t=out:st=${f3(total - fadeOut)}:d=${f3(fadeOut)}`] : [])
+  ]
+  graph.push(`[${last}]format=${o.format === 'prores422' ? 'yuv422p10le' : 'yuv420p'}${vFades.map((f) => `,${f}`).join('')}[vout]`)
 
+  const aTail = [
+    ...(mst && mst.volume < 1 ? [`volume=${mst.volume.toFixed(3)}`] : []),
+    ...(fadeIn > 0 ? [`afade=t=in:st=0:d=${f3(fadeIn)}`] : []),
+    ...(fadeOut > 0 ? [`afade=t=out:st=${f3(total - fadeOut)}:d=${f3(fadeOut)}`] : [])
+  ]
+  const aEnd = `${aTail.map((f) => `,${f}`).join('')}[aout]`
   if (aLabels.length > 0) {
-    graph.push(`${aLabels.map((l) => `[${l}]`).join('')}amix=inputs=${aLabels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}[aout]`)
+    graph.push(`${aLabels.map((l) => `[${l}]`).join('')}amix=inputs=${aLabels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}${aEnd}`)
   } else {
-    graph.push(`anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}[aout]`)
+    graph.push(`anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${aEnd}`)
   }
 
   const enc =

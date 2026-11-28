@@ -3,7 +3,13 @@ import {
   CLIP_H,
   CLIP_W,
   addClip,
+  clipEffects,
+  clipFade,
   clipFileBase,
+  clipMaster,
+  clipStyleFor,
+  patchLook,
+  withClipLook,
   clipSubtitleStyle,
   clipSourceProject,
   clipText,
@@ -261,6 +267,59 @@ assert.equal(xToTime(100, z), xToTime(100, v), 'время под курсоро
   // экспорт собирается как обычно: картинка и звук от 0 до 20 с
   const cmd = buildExport(cp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [], framing: { mediaId: a.id, mode: 'crop', offsetX: 0.5 } }, '/o.mp4')
   assert.equal(cmd.total, 20)
+}
+
+// --- свои настройки клипа
+{
+  let q = newProject('Н')
+  q = addMedia(q, V('/pod.mp4', 100)).p
+  const m = q.media[0].id
+  q = insertMedia(q, m, 0).p
+  q = addClip(q, m, 10, 20).p
+  const id = q.clips[0].id
+  assert.equal(q.clips[0].look ?? null, null, 'у нового клипа настроек нет')
+  // правки зажимаются, нейтральные значения не хранятся
+  q = patchLook(q, id, { blur: 140, brightness: -30, contrast: 0, volume: 100, fadeIn: 0.5 })
+  assert.deepEqual(q.clips[0].look, { blur: 100, brightness: -30, fadeIn: 0.5 })
+  q = patchLook(q, id, { volume: 40, blur: 0 })
+  assert.deepEqual(q.clips[0].look, { brightness: -30, fadeIn: 0.5, volume: 40 })
+  // стиль: только то, что отличается; сброс стиля не трогает остальное
+  q = patchLook(q, id, { style: { size: 120, color: '#ff0000' } })
+  q = patchLook(q, id, { style: { ...q.clips[0].look.style, uppercase: true } })
+  assert.deepEqual(q.clips[0].look.style, { size: 120, color: '#ff0000', uppercase: true })
+  const st = clipStyleFor(q.style, q.clips[0].look)
+  assert.equal(st.size, 120)
+  assert.equal(st.posY, 72, 'положение клипа остаётся как у клипов')
+  assert.equal(st.mode, 'word', 'остальное — из стиля проекта')
+  assert.equal(clipStyleFor(q.style, null).size, clipSubtitleStyle(clipStyleFor(q.style, undefined)).size)
+  q = patchLook(q, id, { style: null })
+  assert.equal(q.clips[0].look.style, undefined)
+  // файл проекта: мусор и неизвестные поля выбрасываются, старые проекты без настроек читаются
+  const back = sanitizeProject(JSON.parse(JSON.stringify({ ...q, clips: [{ ...q.clips[0], look: { blur: 'x', fadeOut: 99, junk: 1, style: { size: 'big', nope: 1, color: '#00ff00' } } }] })))
+  assert.deepEqual(back.clips[0].look, { fadeOut: 10, style: { color: '#00ff00' } })
+  const old = JSON.parse(JSON.stringify(q)); delete old.clips[0].look
+  assert.equal(sanitizeProject(old).clips[0].look, null)
+  // фильтры ложатся на куски с картинкой, исходный проект не меняется
+  const fx = clipEffects({ blur: 30, bw: 100, brightness: 10 })
+  assert.deepEqual(fx.map((e) => e.type), ['blur', 'bw', 'color'])
+  const lp = withClipLook(q, { blur: 30 })
+  assert.equal(lp.items[0].effects.length, 1)
+  assert.equal(q.items[0].effects.length, 0)
+  assert.equal(withClipLook(q, null), q)
+  // громкость и появление/исчезновение
+  assert.equal(clipMaster(null), undefined)
+  assert.equal(clipMaster({ blur: 10 }), undefined)
+  assert.deepEqual(clipMaster({ volume: 40, fadeIn: 1 }), { volume: 0.4, fadeIn: 1, fadeOut: 0 })
+  const mm = clipMaster({ fadeIn: 1, fadeOut: 2 })
+  assert.deepEqual([0, 0.5, 1, 5, 8, 9, 10].map((t) => clipFade(mm, 0, 10, t)), [0, 0.5, 1, 1, 1, 0.5, 0])
+  assert.equal(clipFade(undefined, 0, 10, 0), 1)
+  // граф экспорта: громкость и затемнение на готовом ролике
+  const ex = buildExport(lp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [], master: { volume: 0.4, fadeIn: 1, fadeOut: 2 } }, '/o.mp4')
+  const g = ex.args[ex.args.indexOf('-filter_complex') + 1]
+  assert.match(g, /format=yuv420p,fade=t=in:st=0:d=1\.000,fade=t=out:st=\d+\.\d{3}:d=2\.000\[vout\]/)
+  assert.match(g, /volume=0\.400,afade=t=in:st=0:d=1\.000,afade=t=out:st=\d+\.\d{3}:d=2\.000\[aout\]/)
+  const plain = buildExport(lp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [] }, '/o.mp4')
+  assert.doesNotMatch(plain.args.join(' '), /fade|afade/)
 }
 
 console.log('cut.ts: все проверки прошли')

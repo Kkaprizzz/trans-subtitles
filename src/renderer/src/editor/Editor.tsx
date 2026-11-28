@@ -362,7 +362,7 @@ export default function Editor(p: Props): React.JSX.Element {
   const focusRange = focusAt ? { start: focusAt.start, end: focusAt.end } : null
   const focusRef = useRef(focusRange)
   focusRef.current = focusRange
-  const clipView = useMemo(() => (focusClip && focusAt ? { mediaId: focusClip.mediaId, mode: focusClip.framing, offsetX: focusClip.offsetX } : null), [focusClip?.mediaId, focusClip?.framing, focusClip?.offsetX, !!focusAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  const clipView = useMemo(() => (focusClip && focusAt ? { mediaId: focusClip.mediaId, mode: focusClip.framing, offsetX: focusClip.offsetX, look: focusClip.look ?? null, start: focusAt.start, end: focusAt.end } : null), [focusClip?.mediaId, focusClip?.framing, focusClip?.offsetX, focusClip?.look, focusAt?.start, focusAt?.end, !!focusAt]) // eslint-disable-line react-hooks/exhaustive-deps
   // у выделенного одного куска картинки (видео, оверлей, стоп-кадр) в превью рамка: тянуть — положение, угол — масштаб
   const frameItemId = useMemo(() => {
     const it = selected.length === 1 && !selectedClip ? project.items.find((i) => i.id === selected[0]) : undefined

@@ -3,11 +3,12 @@
  * поэтому едет за видео; где она стоит на таймлайне, считает placement. Для экспорта проект обрезается под рамку
  * (cropProject), и дальше работает обычный экспорт таймлайна.
  */
-import { shiftAll } from './project.ts'
+import { shiftAll, cleanLook, type ClipLook } from './project.ts'
+import { newEffect, type Effect } from './effects.ts'
 import { sliceEffects } from './anim.ts'
 import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project } from './project.ts'
 import type { ClipCandidate } from './clips.ts'
-import type { SubtitleStyle } from './timeline.ts'
+import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
 
 export type { Clip, Framing }
@@ -214,6 +215,64 @@ export function patchClip(p: Project, id: string, patch: Partial<Pick<Clip, 'tit
   const safe = { ...patch }
   if (safe.offsetX !== undefined) safe.offsetX = clamp(safe.offsetX, 0, 1)
   return { ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, ...safe } : c)) }
+}
+
+/** Правка своих настроек клипа: пустые и нейтральные значения не хранятся; style: null — вернуть стиль проекта. */
+export function patchLook(p: Project, id: string, patch: Omit<Partial<ClipLook>, 'style'> & { style?: Partial<SubtitleStyle> | null }): Project {
+  return {
+    ...p,
+    clips: p.clips.map((c) => {
+      if (c.id !== id) return c
+      const merged = { ...(c.look ?? {}), ...patch } as Record<string, unknown>
+      if (patch.style === null) delete merged.style
+      return { ...c, look: cleanLook(merged) }
+    })
+  }
+}
+
+/** Фильтры клипа как эффекты куска (блюр, чёрно-белый, цветокоррекция) — те же, что в инспекторе куска. */
+export function clipEffects(look: ClipLook | null | undefined): Effect[] {
+  const out: Effect[] = []
+  if (!look) return out
+  if (look.blur) out.push({ ...newEffect('blur'), values: { strength: look.blur } })
+  if (look.bw) out.push({ ...newEffect('bw'), values: { strength: look.bw } })
+  if (look.brightness || look.contrast || look.saturation) {
+    out.push({ ...newEffect('color'), values: { brightness: look.brightness ?? 0, contrast: look.contrast ?? 0, saturation: look.saturation ?? 0 } })
+  }
+  return out
+}
+
+/** Стиль субтитров клипа: стиль проекта в кадре 9:16, поверх него — свои правки клипа. */
+export function clipStyleFor(projectStyle: SubtitleStyle | null | undefined, look: ClipLook | null | undefined): SubtitleStyle {
+  return normalizeStyle({ ...clipSubtitleStyle(normalizeStyle(projectStyle ?? DEFAULT_STYLE)), ...(look?.style ?? {}) })
+}
+
+/** Общая громкость и появление/исчезновение готового ролика; undefined — ничего не меняется. */
+export interface ClipMaster {
+  volume: number
+  fadeIn: number
+  fadeOut: number
+}
+export function clipMaster(look: ClipLook | null | undefined): ClipMaster | undefined {
+  if (!look) return undefined
+  const m = { volume: (look.volume ?? 100) / 100, fadeIn: look.fadeIn ?? 0, fadeOut: look.fadeOut ?? 0 }
+  return m.volume < 1 || m.fadeIn > 0 || m.fadeOut > 0 ? m : undefined
+}
+
+/** Множитель появления/исчезновения в момент t (секунды таймлайна) для клипа на отрезке start–end: 0 — чёрный, 1 — как есть. */
+export function clipFade(m: ClipMaster | undefined, start: number, end: number, t: number): number {
+  if (!m) return 1
+  let f = 1
+  if (m.fadeIn > 0) f = Math.min(f, (t - start) / m.fadeIn)
+  if (m.fadeOut > 0) f = Math.min(f, (end - t) / m.fadeOut)
+  return Math.min(1, Math.max(0, f))
+}
+
+/** Фильтры клипа ложатся на картинку всех его кусков (субтитры и надписи рисуются отдельно и остаются чистыми). */
+export function withClipLook(p: Project, look: ClipLook | null | undefined): Project {
+  const fx = clipEffects(look)
+  if (fx.length === 0) return p
+  return { ...p, items: p.items.map((i) => (i.kind === 'media' || i.kind === 'freeze' ? { ...i, effects: [...i.effects, ...fx] } : i)) }
 }
 
 export function deleteClip(p: Project, id: string): Project {

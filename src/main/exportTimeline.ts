@@ -7,8 +7,8 @@ import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CLIP_H, CLIP_W, clipFileBase, clipSourceProject, clipSubtitleStyle, clipText, cropProject, orderedClips } from '../shared/cut'
-import { buildExport, type FramingOpt, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
+import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
+import { buildExport, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
 import { itemEnd, mediaOf, projectDuration, subtitleLayers, timelineWords, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
 import type { ClipsExportRequest, ClipsExportResult, ExportRequest, ExportResult, ProgressEvent } from '../shared/types'
@@ -28,6 +28,7 @@ interface Core {
   burn: boolean
   style: SubtitleStyle
   framing?: FramingOpt
+  master?: GraphOpts['master']
 }
 
 /** Один проход: слои субтитров во временные ролики, затем ffmpeg собирает всё в outPath. Прогресс — на шкале 0..1. */
@@ -79,7 +80,7 @@ async function renderCore(p: Project, o: Core, outPath: string, emit: (e: Progre
     }
     // сборка ffmpeg без libdav1d (Windows): AV1 читаем запасным декодером, иначе поток пустой и экспорт падает
     const av1 = (await av1Fallback()) ? AV1_FALLBACK : undefined
-    const cmd = buildExport(av1 ? await withCodecs(p) : p, { W: o.W, H: o.H, fps: o.fps, format: o.format, quality: o.quality, subLayers, framing: o.framing, textLayers, av1Decoder: av1 }, outPath)
+    const cmd = buildExport(av1 ? await withCodecs(p) : p, { W: o.W, H: o.H, fps: o.fps, format: o.format, quality: o.quality, subLayers, framing: o.framing, master: o.master, textLayers, av1Decoder: av1 }, outPath)
     const ff = spawn(FFMPEG, cmd.args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let err = ''
     ff.stderr.on('data', (d) => (err += d))
@@ -148,7 +149,6 @@ export async function exportClips(
   const missing = chosen.find((c) => !c.at && !mediaOf(p, c.clip.mediaId))
   if (missing) throw new Error(`Файла клипа «${missing.clip.title || 'без названия'}» уже нет в проекте — сними галочку`)
   await mkdir(dir, { recursive: true })
-  const style = clipSubtitleStyle(normalizeStyle(p.style ?? DEFAULT_STYLE))
   const files: string[] = []
   let bytes = 0
 
@@ -157,10 +157,10 @@ export async function exportClips(
     const { clip, at } = chosen[k]
     const base = clipFileBase(k, clip)
     const out = join(dir, `${base}.mp4`)
-    const cp = at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project)
+    const cp = withClipLook(at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project), clip.look)
     await renderCore(
       cp,
-      { W: CLIP_W, H: CLIP_H, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style, framing: { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX } },
+      { W: CLIP_W, H: CLIP_H, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style: clipStyleFor(p.style, clip.look), framing: { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX }, master: clipMaster(clip.look) },
       out,
       (e) => emit({ stage: 'render', value: (k + e.value) / chosen.length, label: e.label }),
       cancel,

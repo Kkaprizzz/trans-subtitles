@@ -25,7 +25,7 @@ import { cleanPlate, type Plate } from './plate.ts'
 import { cleanFace, type FaceTrack } from './face.ts'
 import { cleanShape, type Shape } from './shape.ts'
 import * as E from './edit.ts'
-import type { SubtitleStyle } from './timeline.ts'
+import { DEFAULT_STYLE, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
 
 export interface MediaRef {
@@ -102,6 +102,61 @@ export interface Item {
 export type Framing = 'crop' | 'fit-blur'
 
 /** Рамка клипа «Нарезки»: отрезок файла (секунды исходника) + тексты и способ кадрирования в 9:16. */
+/**
+ * Свои настройки клипа. Все поля необязательные: чего нет — как у проекта (стиль) или без изменений (остальное).
+ * Фильтры лежат на картинке клипа (не на субтитрах и надписях), появление и исчезновение — на готовом ролике целиком.
+ */
+export interface ClipLook {
+  /** только то, что отличается от стиля проекта (поверх него) */
+  style?: Partial<SubtitleStyle>
+  /** блюр и чёрно-белый, 0–100 % */
+  blur?: number
+  bw?: number
+  /** цветокоррекция, −100…100 */
+  brightness?: number
+  contrast?: number
+  saturation?: number
+  /** плавно из чёрного / в чёрный: длительность, с (картинка и звук) */
+  fadeIn?: number
+  fadeOut?: number
+  /** громкость клипа, 0–100 % (нет — 100) */
+  volume?: number
+}
+
+export const LOOK_RANGES: Record<Exclude<keyof ClipLook, 'style'>, [number, number]> = {
+  blur: [0, 100],
+  bw: [0, 100],
+  brightness: [-100, 100],
+  contrast: [-100, 100],
+  saturation: [-100, 100],
+  fadeIn: [0, 10],
+  fadeOut: [0, 10],
+  volume: [0, 100]
+}
+
+/** Настройки из файла проекта: неизвестное выбрасывается, числа зажимаются, нейтральные значения не хранятся; пусто — null. */
+export function cleanLook(raw: unknown): ClipLook | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const out: ClipLook = {}
+  for (const k of Object.keys(LOOK_RANGES) as Array<keyof typeof LOOK_RANGES>) {
+    const v = Number(r[k])
+    if (r[k] === undefined || r[k] === null || !Number.isFinite(v)) continue
+    const [a, b] = LOOK_RANGES[k]
+    const x = Math.round(Math.min(b, Math.max(a, v)) * 100) / 100
+    if (k === 'volume' ? x < 100 : x !== 0) out[k] = x
+  }
+  if (r.style && typeof r.style === 'object') {
+    const st: Record<string, unknown> = {}
+    const def = DEFAULT_STYLE as unknown as Record<string, unknown>
+    for (const [k, v] of Object.entries(r.style as Record<string, unknown>)) {
+      if (k in def && typeof v === typeof def[k] && (typeof v !== 'number' || Number.isFinite(v))) st[k] = typeof v === 'string' ? v.slice(0, 300) : v
+    }
+    if (Object.keys(st).length > 0) out.style = st as Partial<SubtitleStyle>
+  }
+  return Object.keys(out).length > 0 ? out : null
+}
+
 export interface Clip {
   id: string
   mediaId: string
@@ -125,6 +180,8 @@ export interface Clip {
   enabled: boolean
   /** где рамка стояла на таймлайне, когда видео с него убрали (секунды таймлайна); рамка остаётся серой на этом месте */
   lastAt?: { start: number; end: number } | null
+  /** свои настройки ролика (стиль субтитров, фильтры, появление/исчезновение, громкость); нет — клип экспортируется как обычно */
+  look?: ClipLook | null
 }
 
 export const MARKER_COLORS = 6
@@ -894,7 +951,8 @@ function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
       framing: c.framing === 'fit-blur' ? 'fit-blur' : 'crop',
       offsetX: Math.min(1, Math.max(0, num(c.offsetX, 0.5))),
       enabled: c.enabled !== false,
-      lastAt: sanitizeLastAt(c.lastAt)
+      lastAt: sanitizeLastAt(c.lastAt),
+      look: cleanLook(c.look)
     })
   }
   // рамки одного файла не пересекаются: нахлёст обрезаем по началу следующей

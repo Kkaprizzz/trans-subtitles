@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { fontFamilyOf } from '../../../shared/fonts'
-import { CLIP_H, CLIP_W, clipSubtitleStyle } from '../../../shared/cut'
+import { CLIP_H, CLIP_W, clipEffects, clipFade, clipMaster, clipStyleFor } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
 import { faceAt, faceFrameAt, faceKeys, followOffset } from '../../../shared/face'
 import { gainAt } from '../../../shared/audio'
@@ -15,7 +15,7 @@ import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/
 import { fillPlate, loadPlateFont } from '../plateDom'
 import { fillShape } from '../shapeDom'
 import type { Shape } from '../../../shared/shape'
-import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type Framing, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
+import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Framing, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
 import { buildPhrases, captionAt, DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../../../shared/timeline'
 import { createCaptionView, setupStage, type CaptionView } from '../caption'
 import EditPop from '../EditPop'
@@ -37,7 +37,7 @@ interface Props {
   onEditCommit(text: string, move: -1 | 0 | 1): void
   onEditCancel(): void
   /** режим фокуса на клипе: кадр 9:16 с кропом или видео на размытом фоне; null — обычное превью */
-  clipView?: { mediaId: string; mode: Framing; offsetX: number } | null
+  clipView?: { mediaId: string; mode: Framing; offsetX: number; look: ClipLook | null; start: number; end: number } | null
   /** сдвиг кропа, потянутый мышью в кадре */
   onOffset?(v: number): void
   /** выделенный кусок, у которого можно двигать и масштабировать кадр мышью в превью (null — нет) */
@@ -338,6 +338,11 @@ export default function Player(p: Props): React.JSX.Element {
     return () => ro.disconnect()
   }, [])
 
+  // свои настройки клипа в фокусе: фильтры на картинку, громкость и появление/исчезновение
+  const clipFx = useMemo(() => clipEffects(cv?.look), [cv?.look])
+  const clipMst = useMemo(() => clipMaster(cv?.look), [cv?.look])
+  const fadeBlack = cv ? 1 - clipFade(clipMst, cv.start, cv.end, p.time) : 0
+
   // --- синхронизация элементов с часами ---
   const trackOrder = useMemo(() => new Map(p.project.tracks.map((t, i) => [t.id, i])), [p.project.tracks])
   const muted = useMemo(() => new Set(p.project.tracks.filter((t) => t.muted).map((t) => t.id)), [p.project.tracks])
@@ -460,7 +465,7 @@ export default function Player(p: Props): React.JSX.Element {
         }
         el.style.objectPosition = framed && cv.mode === 'crop' ? `${posX * 100}% 50%` : '50% 50%'
         // эффекты куска (блюр — в долях высоты кадра, как в экспорте)
-        el.style.filter = cssFilter(it.effects, frameH)
+        el.style.filter = cssFilter(clipFx.length > 0 ? [...it.effects, ...clipFx] : it.effects, frameH)
         // кадр куска: кроп режет края вписанной картинки (clip-path в px элемента); положение, масштаб и прозрачность — по времени
         // куска (ключи и анимации, одна функция с экспортом), от центра кадра
         const fr = it.frame
@@ -487,7 +492,7 @@ export default function Player(p: Props): React.JSX.Element {
       el.muted = muted.has(it.trackId) || !it.audio
       // громкость куска по его линии в этот момент × общая громкость предпросмотра
       const own = gainAt(it.gain, it.volume, activeIds.has(it.id) ? sourceTime(it, t) : it.in)
-      el.volume = Math.min(1, Math.max(0, own * p.masterVolume))
+      el.volume = Math.min(1, Math.max(0, own * p.masterVolume * (clipMst?.volume ?? 1) * clipFade(clipMst, cv?.start ?? 0, cv?.end ?? 0, t)))
       const isActive = activeIds.has(it.id)
       if (el instanceof HTMLVideoElement) {
         // скрытая дорожка картинки не даёт, а звук её куска продолжает играть
@@ -511,7 +516,7 @@ export default function Player(p: Props): React.JSX.Element {
     paintBg()
     const h = setTimeout(paintBg, 90)
     return () => clearTimeout(h)
-  }, [p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, cv?.mode, cv?.offsetX, cv?.mediaId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, cv?.mode, cv?.offsetX, cv?.mediaId, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Сторож зависшей картинки: идёт воспроизведение, видео не paused и не перематывается, а кадров нет дольше STALL_MS — ставим
   // декодер заново на текущую точку (повторная перемотка запускает его с ближайшего ключевого кадра)
@@ -548,7 +553,7 @@ export default function Player(p: Props): React.JSX.Element {
   }, [])
 
   // --- субтитры поверх кадра (тот же код, что в экспорте), по слою на дорожку ---
-  const style = useMemo(() => (cv ? clipSubtitleStyle(normalizeStyle(p.project.style ?? DEFAULT_STYLE)) : normalizeStyle(p.project.style ?? DEFAULT_STYLE)), [p.project.style, !!cv]) // eslint-disable-line react-hooks/exhaustive-deps
+  const style = useMemo(() => (cv ? clipStyleFor(p.project.style, cv.look) : normalizeStyle(p.project.style ?? DEFAULT_STYLE)), [p.project.style, !!cv, cv?.look]) // eslint-disable-line react-hooks/exhaustive-deps
   const register = useMemo(
     () => (trackId: string, view: CaptionView | null) => {
       if (view) views.current.set(trackId, view)
@@ -707,6 +712,7 @@ export default function Player(p: Props): React.JSX.Element {
             onClick={p.onWordClick}
           />
         ))}
+        {fadeBlack > 0 && <div className="pl-fade" style={{ opacity: fadeBlack }} />}
       </div>
       {empty && <p className="pl-empty">Перетащи видео из «Медиа» на таймлайн</p>}
       {nothingNow && <p className="pl-empty dim">Здесь на таймлайне пусто</p>}
