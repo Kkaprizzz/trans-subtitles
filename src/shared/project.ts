@@ -316,6 +316,15 @@ export function trackName(p: Project, id: string): string {
   if (!t) return ''
   const same = p.tracks.filter((x) => x.kind === t.kind)
   const i = same.findIndex((x) => x.id === id)
+  // дорожка, на которой лежат только субтитры, так и называется
+  const onlySubs = (tr: Track): boolean => {
+    const on = p.items.filter((it) => it.trackId === tr.id)
+    return on.length > 0 && on.every((it) => it.kind === 'subs')
+  }
+  if (t.kind === 'video' && onlySubs(t)) {
+    const subsTracks = same.filter(onlySubs)
+    return subsTracks.length > 1 ? `Субтитры ${subsTracks.length - subsTracks.indexOf(t)}` : 'Субтитры'
+  }
   return t.kind === 'video' ? `Видео ${same.length - i}` : `Звук ${i + 1}`
 }
 

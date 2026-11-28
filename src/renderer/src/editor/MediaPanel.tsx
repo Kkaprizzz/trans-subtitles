@@ -324,7 +324,14 @@ function MediaPanel(p: Props): React.JSX.Element {
                 <span className="media-dur mono">{fmtTime(m.duration).replace(/\.\d+$/, '')}</span>
               </div>
               <div className="media-meta">
-                <span className="media-name">{m.name}</span>
+                <span className="media-name">
+                  {p.usedIds.has(m.id) && (
+                    <svg className="media-used" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-label="На таймлайне">
+                      <path d="M5 12.5l4.5 4.5L19 7.5" />
+                    </svg>
+                  )}
+                  {m.name}
+                </span>
                 <span className="dim mono">
                   {lost
                     ? 'файл не найден'

@@ -28,6 +28,7 @@ import {
   patchMarker,
   projectDuration,
   placeNewMedia,
+  trackName,
   relinkMedia,
   removeMedia,
   removeTrack,
@@ -564,6 +565,18 @@ assert.deepEqual(broken.words.m1.map((w) => w.text), ['а'])
   assert.equal(at(v2.id), 5, 'второе видео сразу за первым')
   assert.equal(at(a.id), 0, 'звук с начала')
   assert.equal(q.items.length, 3)
+}
+
+// дорожка с одними субтитрами называется «Субтитры»
+{
+  let q = newProject('t')
+  const mr = addMedia(q, { path: '/x.mp4', name: 'x', duration: 10, hasVideo: true, hasAudio: true, needsPreview: false })
+  q = insertMedia(mr.p, mr.id, 0).p
+  const v = q.items.find((i) => i.kind === 'media')
+  const withSubs = addSubtitles(q, [v.id])
+  const st = withSubs.items.find((i) => i.kind === 'subs')
+  assert.equal(trackName(withSubs, st.trackId), 'Субтитры')
+  assert.equal(trackName(withSubs, v.trackId), 'Видео 1')
 }
 
 console.log('project.ts: все проверки прошли')

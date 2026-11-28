@@ -475,6 +475,12 @@ textarea {
 .media-row.lost .media-thumb {
   opacity: 0.6;
 }
+.media-used {
+  display: inline-block;
+  margin-right: 5px;
+  color: var(--accent);
+  vertical-align: -1px;
+}
 .media-relink {
   white-space: nowrap;
   justify-self: start;
