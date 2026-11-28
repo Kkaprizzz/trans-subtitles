@@ -189,13 +189,14 @@ function BannerRow(p: {
 function MediaPanel(p: Props): React.JSX.Element {
   return (
     <aside className="media-panel">
-      {/* узкая колонка вкладок слева: только значки, подпись — при наведении */}
+      {/* колонка вкладок слева: значок и подпись под ним */}
       <nav className="side-tabs" role="tablist" aria-orientation="vertical">
         {TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={p.tab === t.id} aria-label={t.label} data-label={t.label} className={p.tab === t.id ? 'on' : ''} onClick={() => p.onTab(t.id)}>
+          <button key={t.id} role="tab" aria-selected={p.tab === t.id} className={p.tab === t.id ? 'on' : ''} onClick={() => p.onTab(t.id)}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d={t.d} />
             </svg>
+            <span>{t.label}</span>
           </button>
         ))}
       </nav>

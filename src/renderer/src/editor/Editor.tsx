@@ -140,7 +140,7 @@ interface Layout {
   th: number
 }
 const LAYOUT_KEY = 'layout-v1'
-const LAYOUT_DEFAULT: Layout = { mw: 260, iw: 340, th: 300 }
+const LAYOUT_DEFAULT: Layout = { mw: 280, iw: 340, th: 300 }
 function loadLayout(): Layout {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY)
@@ -148,6 +148,8 @@ function loadLayout(): Layout {
       const l = { ...LAYOUT_DEFAULT, ...(JSON.parse(raw) as Partial<Layout>) }
       // раньше умолчание было 300: если ширину не меняли, берём новую
       if (l.iw === 300) l.iw = LAYOUT_DEFAULT.iw
+      // левая панель стала шире из-за подписей у вкладок
+      if (l.mw === 260) l.mw = LAYOUT_DEFAULT.mw
       return l
     }
   } catch {
@@ -159,7 +161,7 @@ function loadLayout(): Layout {
 function clampLayout(l: Layout): Layout {
   const W = window.innerWidth
   const H = window.innerHeight
-  const mw = Math.min(Math.max(260, l.mw), Math.max(260, Math.min(560, W - 420 - Math.max(220, l.iw))))
+  const mw = Math.min(Math.max(280, l.mw), Math.max(280, Math.min(560, W - 420 - Math.max(220, l.iw))))
   const iw = Math.min(Math.max(220, l.iw), Math.max(220, Math.min(600, W - 420 - mw)))
   const th = Math.min(Math.max(150, l.th), Math.max(150, H - 44 - 200))
   return { mw: Math.round(mw), iw: Math.round(iw), th: Math.round(th) }
