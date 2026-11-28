@@ -67,21 +67,7 @@ body {
 }
 
 /* Панель инструментов */
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-}
-.filename {
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40vw;
-}
+
 .spacer {
   flex: 1;
 }
@@ -158,28 +144,9 @@ textarea:focus-visible {
   background: var(--panel-sunk);
   overflow: hidden;
 }
-.progress-bar {
-  height: 100%;
-  background: var(--accent);
-  transform-origin: left;
-  transform: scaleX(0);
-  transition: transform var(--t-fast) linear;
-}
 
 /* Рабочая область: сцена гибкая, расшифровка фиксированная */
-.workspace {
-  display: grid;
-  grid-template-columns: 1fr 360px;
-  min-height: 0;
-}
-.stage-col {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding: 12px;
-  gap: 8px;
-}
+
 .stage {
   position: relative;
   flex: 1;
@@ -197,14 +164,6 @@ textarea:focus-visible {
   height: 100%;
   object-fit: contain;
 }
-.stage video.audio-only {
-  display: none;
-}
-.stage-empty {
-  position: absolute;
-  margin: 0;
-  color: #9d9a92;
-}
 .transport {
   display: flex;
   align-items: center;
@@ -213,11 +172,6 @@ textarea:focus-visible {
 .seek {
   flex: 1;
   accent-color: var(--accent);
-}
-.timecode {
-  min-width: 150px;
-  text-align: right;
-  color: var(--ink-2);
 }
 
 /* Боковая колонка: расшифровка тянется, рендер фиксирован снизу */
@@ -270,22 +224,9 @@ textarea:focus-visible {
 }
 
 /* Подпись поверх видимого кадра */
-.caption-frame {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
 
 /* Панель рендера */
-.render-panel {
-  border-top: 1px solid var(--line);
-  background: var(--panel);
-}
-.render-panel .panel-title {
-  border-top: 0;
-}
+
 .form {
   display: grid;
   gap: 6px;
@@ -325,20 +266,9 @@ textarea:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.render-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px 12px;
-}
 .btn.wide {
   flex: 1;
   justify-content: center;
-}
-.render-status {
-  flex: 1;
-  color: var(--ink-2);
-  font-size: 12px;
 }
 .render-result {
   display: flex;
@@ -399,18 +329,6 @@ textarea:focus-visible {
 }
 
 /* Строка состояния */
-.statusbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 12px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-  color: var(--ink-2);
-}
-.statusbar.error {
-  color: var(--err);
-}
 
 @media (prefers-reduced-motion: reduce) {
   * {
@@ -468,9 +386,6 @@ textarea:focus-visible {
   background: var(--accent);
   color: var(--accent-ink);
 }
-.hint.tight {
-  margin: 0;
-}
 .group {
   display: grid;
   gap: 6px;
@@ -504,16 +419,9 @@ textarea:focus-visible {
   height: 28px;
   padding: 0 12px;
 }
-.stage video.dimmed {
-  visibility: hidden;
-}
 
 /* Редактор слов */
-.title-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+
 .btn.icon.small {
   width: 26px;
   height: 26px;
@@ -616,21 +524,7 @@ textarea:focus-visible {
 }
 
 /* Превью: копия готовится */
-.stage-note {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 4;
-  display: grid;
-  gap: 8px;
-  width: min(420px, 80%);
-  padding: 12px 14px;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
+
 .note-bar {
   display: block;
   height: 2px;
@@ -646,93 +540,12 @@ textarea:focus-visible {
 }
 
 /* Перетаскивание файла в окно */
-.drop-overlay {
-  position: fixed;
-  inset: 8px;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  background: rgba(236, 233, 228, 0.86);
-  border: 2px dashed var(--accent);
-  border-radius: var(--radius);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-}
 
 /* ===== Режимы и «Нарезка» ===== */
-.workspace[hidden] {
-  display: none;
-}
 
 /* Переключатель режимов: текстовые кнопки, активная подчёркнута акцентом */
-.modes {
-  display: flex;
-  align-self: stretch;
-  margin-right: 4px;
-}
-.modes button {
-  padding: 0 10px;
-  font: 500 13px var(--font-ui);
-  color: var(--ink-2);
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  transition: color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
-}
-.modes button:hover:not(:disabled) {
-  color: var(--ink);
-}
-.modes button.on {
-  color: var(--ink);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
-}
-.modes button:disabled {
-  color: var(--ink-3);
-  cursor: default;
-}
 
 /* Сцена: кадр холста (9:16 и др.) по центру */
-.cut-frame {
-  position: relative;
-  overflow: hidden;
-  background: #000;
-  container-type: size;
-}
-.cut-frame[hidden] {
-  display: none;
-}
-.cut-frame .cut-bg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.stage .cut-frame video {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.cut-captions {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.crumbs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* Таймлайн */
 .timeline {
@@ -745,158 +558,9 @@ textarea:focus-visible {
   user-select: none;
   touch-action: none;
 }
-.tl-canvas {
-  position: absolute;
-  inset: 0;
-}
-.tl-clip {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  min-width: 2px;
-  background: var(--panel-sunk);
-  border: 1px solid var(--ink-2);
-  border-radius: var(--radius);
-  cursor: grab;
-  overflow: hidden;
-}
-.tl-clip:active {
-  cursor: grabbing;
-}
-.tl-clip.sel {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.tl-clip.dim {
-  opacity: 0.45;
-}
-.tl-clip.off {
-  border-style: dashed;
-}
-.tl-clip.ghost {
-  border-style: dashed;
-  border-color: var(--accent);
-  background: transparent;
-  pointer-events: none;
-}
-.tl-label {
-  flex: 1;
-  min-width: 0;
-  padding: 0 10px;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-.tl-label .mono {
-  color: var(--ink-2);
-}
-.tl-edge {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 7px;
-  cursor: ew-resize;
-}
-.tl-edge.l {
-  left: 0;
-}
-.tl-edge.r {
-  right: 0;
-}
-.tl-clip.sel .tl-edge {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-}
-.tl-playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: var(--accent);
-  pointer-events: none;
-}
 
 /* Правая панель «Нарезки» */
-.cut-panel {
-  display: flex;
-  flex-direction: column;
-}
-.cut-panel .render-actions .link {
-  margin-left: auto;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ai-settings {
-  margin: 8px 12px 0;
-}
-.ai-settings .form,
-.ai-settings .render-actions {
-  padding-left: 0;
-  padding-right: 0;
-}
-.clip-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  max-height: 40vh;
-}
-.clip-row {
-  display: grid;
-  grid-template-columns: auto 22px 1fr auto;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--panel-sunk);
-  cursor: pointer;
-}
-.clip-row:hover {
-  background: var(--panel-sunk);
-}
-.clip-row.sel {
-  background: var(--panel-sunk);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.clip-row.off .clip-title {
-  color: var(--ink-3);
-}
-.clip-title {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.clip-card {
-  margin: 8px 12px 12px;
-}
-.clip-card input[type='text'],
-.clip-card textarea {
-  width: 100%;
-  box-sizing: border-box;
-  font: 13px var(--font-ui);
-  color: var(--ink);
-  background: var(--panel-sunk);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 5px 7px;
-  resize: vertical;
-}
-.clip-card .clip-name {
-  font-weight: 600;
-}
-.clip-card .row {
-  grid-template-columns: 96px 1fr;
-}
-.clip-card .render-actions,
-.clip-card .hint {
-  padding-left: 0;
-  padding-right: 0;
-  margin-left: 0;
-  margin-right: 0;
-}
+
 .hint.warn {
   color: var(--err);
 }

@@ -113,8 +113,7 @@ export const EFFECT_TYPES = Object.keys(EFFECTS) as EffectType[]
 export const FILTER_TYPES = EFFECT_TYPES.filter((t) => !EFFECTS[t].anim)
 export const ANIM_TYPES = EFFECT_TYPES.filter((t) => EFFECTS[t].anim)
 export const isAnimType = (t: EffectType): boolean => !!EFFECTS[t]?.anim
-/** Анимации у начала куска (у левой половины при резке) и у конца (у правой). */
-export const START_ANIMS: EffectType[] = ['fadeIn', 'zoom', 'slideIn', 'pop']
+/** Анимации у конца куска (у правой половины при резке). */
 export const END_ANIMS: EffectType[] = ['fadeOut', 'slideOut']
 export const EFFECT_MIME = 'application/x-ts-effect'
 

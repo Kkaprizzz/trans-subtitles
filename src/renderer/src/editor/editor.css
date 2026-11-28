@@ -771,11 +771,6 @@ textarea {
   gap: 10px;
   overflow-y: auto;
 }
-.insp-title {
-  margin: 0;
-  font-weight: 600;
-  word-break: break-word;
-}
 .insp-grid {
   display: grid;
   grid-template-columns: 100px 1fr;
@@ -1713,9 +1708,6 @@ textarea {
   display: grid;
   gap: 6px;
 }
-.crumb-btn {
-  margin-left: auto;
-}
 
 .exp-clips {
   margin: 0;
@@ -1922,21 +1914,6 @@ textarea {
 .media-list[hidden] {
   display: none;
 }
-.fx-row {
-  display: grid;
-  grid-template-columns: 22px auto 1fr 28px 22px;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--panel-sunk);
-  border-radius: var(--radius);
-}
-.fx-row.off {
-  opacity: 0.55;
-}
-.fx-row input[type='range'] {
-  min-width: 0;
-}
 .fx-title {
   font-size: 12px;
 }
@@ -1956,9 +1933,6 @@ textarea {
 }
 .fx-eye {
   color: var(--accent);
-}
-.fx-row.off .fx-eye {
-  color: var(--ink-3);
 }
 .fx-del:hover {
   color: var(--ink);
@@ -2003,26 +1977,6 @@ textarea {
   bottom: -6px;
   cursor: nesw-resize;
 }
-
-.fx-box {
-  display: grid;
-  gap: 6px;
-  padding: 8px;
-  background: var(--panel-sunk);
-  border-radius: var(--radius);
-}
-.fx-box.off {
-  opacity: 0.55;
-}
-.fx-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.fx-head .fx-title {
-  flex: 1;
-  font-weight: 600;
-}
 .fx-param {
   display: grid;
   grid-template-columns: 92px 1fr 46px;
@@ -2033,38 +1987,6 @@ textarea {
 }
 .fx-param input[type='range'] {
   min-width: 0;
-}
-.frame-grid {
-  display: grid;
-  gap: 4px;
-}
-.frame-field {
-  display: grid;
-  grid-template-columns: 96px 1fr 52px 22px;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--ink-2);
-}
-.frame-field:not(.has-kf)::after {
-  content: '';
-}
-.frame-field input[type='range'] {
-  min-width: 0;
-}
-.frame-field input[type='text'] {
-  width: 100%;
-  padding: 4px 6px;
-  color: var(--ink);
-  background: var(--panel-sunk);
-  border: 1px solid var(--line-2);
-  border-radius: var(--radius);
-  font-size: 12px;
-  text-align: right;
-}
-.frame-field input[type='text']:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 /* надпись в кадре предпросмотра */
@@ -2082,7 +2004,6 @@ textarea {
   color: #fff;
   font-size: 16px;
 }
-
 
 /* широкая панель: содержимое вкладок раскладывается плитками в сетку (число колонок — по ширине) */
 @container mbody (min-width: 300px) {
@@ -2152,9 +2073,6 @@ textarea {
   min-width: 0;
   padding: 5px 2px;
   font-size: 11px;
-}
-.fx-box {
-  min-width: 0;
 }
 .fx-param > * {
   min-width: 0;

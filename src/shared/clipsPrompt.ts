@@ -11,8 +11,6 @@ export interface PromptOpts {
   maxDur: number
 }
 
-export const PROMPT_VERSION = 3
-
 export function systemPrompt(o: PromptOpts): string {
   return `Ты монтажёр коротких вертикальных видео (Shorts, Reels, TikTok) и работаешь с расшифровкой русскоязычного подкаста. Выбери фрагменты, которые хорошо работают как самостоятельные ролики.
 

@@ -19,6 +19,7 @@ import { exportClips, exportTimeline } from './exportTimeline'
 import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
+import { FACE_FPS } from '../shared/face'
 import { newProject, sanitizeProject, type Project } from '../shared/project'
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { transcribe, transcribeRange } from './asr'
@@ -408,7 +409,7 @@ function registerIpc(): void {
     const ac = new AbortController()
     faceAborts.add(ac)
     try {
-      return await detectFaces(mediaPath, Math.max(0, Number(from) || 0), Math.max(0, Number(to) || 0), 4, send, ac.signal, speaker === true)
+      return await detectFaces(mediaPath, Math.max(0, Number(from) || 0), Math.max(0, Number(to) || 0), FACE_FPS, send, ac.signal, speaker === true)
     } finally {
       faceAborts.delete(ac)
     }

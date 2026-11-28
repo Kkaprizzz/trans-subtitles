@@ -270,7 +270,6 @@ export function newProject(name: string, now = new Date().toISOString()): Projec
 }
 
 export const trackOf = (p: Project, id: string): Track | undefined => p.tracks.find((t) => t.id === id)
-export const trackIndex = (p: Project, id: string): number => p.tracks.findIndex((t) => t.id === id)
 export const mediaOf = (p: Project, id: string): MediaRef | undefined => p.media.find((m) => m.id === id)
 export const itemsOn = (p: Project, trackId: string): Item[] =>
   p.items.filter((i) => i.trackId === trackId).sort((a, b) => a.start - b.start)

@@ -45,10 +45,6 @@ const r2 = (x: number): number => Math.round(x * 100) / 100
 export const noKeys = (): Keys => ({ x: [], y: [], scale: [], opacity: [] })
 export const hasKeys = (k: Keys): boolean => KEY_PROPS.some((p) => k[p].length > 0)
 
-export function sameKeys(a: Keys, b: Keys): boolean {
-  return KEY_PROPS.every((p) => a[p].length === b[p].length && a[p].every((k, i) => Math.abs(k.t - b[p][i].t) < 1e-6 && Math.abs(k.v - b[p][i].v) < 1e-6 && k.ease === b[p][i].ease))
-}
-
 /** Ключи из файла проекта: мусор выбрасывается, значения зажимаются, время по возрастанию без дублей. */
 export function cleanKeys(raw: unknown): Keys {
   const out = noKeys()
