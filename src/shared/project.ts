@@ -463,6 +463,14 @@ export function insertMedia(p: Project, mediaId: string, at: number, trackId?: s
   return { p: finish({ ...placed.p, items: [...placed.p.items, { ...it, trackId: placed.id }] }), id: it.id }
 }
 
+/** Первые файлы в пустом проекте: видео друг за другом, звуковые файлы с начала на своих дорожках. */
+export function placeNewMedia(p: Project, ids: string[]): Project {
+  let next = p
+  for (const id of ids) if (mediaOf(next, id)?.hasVideo) next = insertMedia(next, id, projectDuration(next)).p
+  for (const id of ids) if (mediaOf(next, id) && !mediaOf(next, id)?.hasVideo) next = insertMedia(next, id, 0).p
+  return next
+}
+
 // --- правка кусков ---
 
 const lockedItem = (p: Project, it: Item): boolean => !!trackOf(p, it.trackId)?.locked

@@ -27,6 +27,7 @@ import {
   newProject,
   patchMarker,
   projectDuration,
+  placeNewMedia,
   relinkMedia,
   removeMedia,
   removeTrack,
@@ -549,6 +550,20 @@ assert.deepEqual(broken.words.m1.map((w) => w.text), ['а'])
   assert.equal(ok.p.items.length, q.items.length, 'куски на месте')
   assert.ok(relinkMedia(q, mr.id, { path: '/s.mp4', name: 's', duration: 5, hasVideo: true, hasAudio: true, needsPreview: false }).error, 'короче прежнего — отказ')
   assert.ok(relinkMedia(q, mr.id, { path: '/a.wav', name: 'a', duration: 10, hasVideo: false, hasAudio: true, needsPreview: false }).error, 'без видео — отказ')
+}
+
+// первые файлы в пустом проекте: видео подряд, звук с нуля
+{
+  let q = newProject('t')
+  const a = addMedia(q, { path: '/a.wav', name: 'a', duration: 7, hasVideo: false, hasAudio: true, needsPreview: false })
+  const v1 = addMedia(a.p, { path: '/v1.mp4', name: 'v1', duration: 5, hasVideo: true, hasAudio: true, needsPreview: false })
+  const v2 = addMedia(v1.p, { path: '/v2.mp4', name: 'v2', duration: 4, hasVideo: true, hasAudio: false, needsPreview: false })
+  q = placeNewMedia(v2.p, [a.id, v1.id, v2.id])
+  const at = (mid) => q.items.find((i) => i.mediaId === mid).start
+  assert.equal(at(v1.id), 0)
+  assert.equal(at(v2.id), 5, 'второе видео сразу за первым')
+  assert.equal(at(a.id), 0, 'звук с начала')
+  assert.equal(q.items.length, 3)
 }
 
 console.log('project.ts: все проверки прошли')

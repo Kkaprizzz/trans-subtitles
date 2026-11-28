@@ -25,7 +25,6 @@ import {
   deleteTracks,
   deleteTlWord,
   editTlText,
-  insertMedia,
   itemEnd,
   itemTrackKind,
   mediaOf,
@@ -33,6 +32,7 @@ import {
   neededRanges,
   newProject,
   projectDuration,
+  placeNewMedia,
   relinkMedia,
   removeMedia,
   setTlWordTiming,
@@ -42,7 +42,6 @@ import {
   subtitleLayers,
   timelineWordRefs,
   videoTracks,
-  type MediaRef,
   type Project,
   type TlWord
 } from '../../../shared/project'
@@ -51,6 +50,7 @@ import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../../../shar
 import type { MediaInfo, ProgressEvent } from '../../../shared/types'
 import { loadCustomFont } from '../customFont'
 import ClipsDialog, { type ClipsParams } from './ClipsDialog'
+import { toRef } from './mediaRef'
 import ExportDialog from './ExportDialog'
 import Inspector from './Inspector'
 import MediaPanel, { type LeftTab } from './MediaPanel'
@@ -180,19 +180,6 @@ const omitKey = <T,>(o: Record<string, T>, k: string): Record<string, T> => {
   return rest
 }
 
-const toRef = (m: MediaInfo): Omit<MediaRef, 'id'> => ({
-  path: m.path,
-  name: m.name,
-  duration: m.duration,
-  hasVideo: m.hasVideo,
-  hasAudio: m.hasAudio,
-  width: m.width,
-  height: m.height,
-  fps: m.fps,
-  videoCodec: m.videoCodec,
-  needsPreview: m.needsPreview,
-  hasAlpha: m.hasAlpha
-})
 
 function Icon({ d }: { d: string }): React.JSX.Element {
   return (
@@ -518,13 +505,8 @@ export default function Editor(p: Props): React.JSX.Element {
         next = r.p
         ids.push(r.id)
       }
-      // пустой таймлайн — сразу кладём видео друг за другом (как удобно в начале работы)
-      if (wasEmpty) {
-        for (const id of ids) {
-          const m = next.media.find((x) => x.id === id)
-          if (m?.hasVideo) next = insertMedia(next, id, projectDuration(next)).p
-        }
-      }
+      // пустой таймлайн — сразу кладём файлы: видео друг за другом, звук с начала
+      if (wasEmpty) next = placeNewMedia(next, ids)
       commit(next)
     },
     [commit]

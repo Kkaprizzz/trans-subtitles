@@ -266,6 +266,8 @@ export interface Api {
   winIsMax(): Promise<boolean>
   onWinState(cb: (s: { maximized: boolean }) => void): () => void
   listProjects(): Promise<ProjectSummary[]>
+  /** картинка-обложка проекта (первый кадр первого видео) или null */
+  projectCover(id: string): Promise<string | null>
   createProject(name: string): Promise<Project>
   openProject(id: string): Promise<OpenedProject>
   /** сохраняет проект; возвращает его с обновлённой датой */

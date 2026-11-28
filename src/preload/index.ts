@@ -46,6 +46,7 @@ const api: Api = {
     return () => ipcRenderer.removeListener('win-state', h)
   },
   listProjects: () => ipcRenderer.invoke('projects:list'),
+  projectCover: (id) => ipcRenderer.invoke('projects:cover', id),
   createProject: (name) => ipcRenderer.invoke('projects:create', name),
   openProject: (id) => ipcRenderer.invoke('projects:open', id),
   writeProject: (p) => ipcRenderer.invoke('projects:write', p),

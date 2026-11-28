@@ -242,7 +242,7 @@ textarea {
 }
 .start-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 150px 90px 70px 220px;
+  grid-template-columns: 96px minmax(0, 1fr) 150px 90px 70px 220px;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -255,6 +255,23 @@ textarea {
 }
 .start-row:not(.head):hover {
   background: var(--panel-2);
+}
+.start-cover {
+  width: 96px;
+  height: 54px;
+  background: var(--panel-sunk);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.start-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.start-row.head .start-cover {
+  height: auto;
+  background: none;
 }
 .start-name {
   font-size: 14px;

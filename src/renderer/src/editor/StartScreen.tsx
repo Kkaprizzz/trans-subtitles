@@ -1,6 +1,8 @@
 /** Стартовый экран: новый проект, импорт, список недавних (строками, не плиткой). */
 import { useCallback, useEffect, useState } from 'react'
+import { addMedia, placeNewMedia } from '../../../shared/project'
 import type { ProjectSummary } from '../../../shared/types'
+import { toRef } from './mediaRef'
 import { fmtTime } from '../format'
 
 interface Props {
@@ -13,6 +15,7 @@ const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e
 export default function StartScreen(p: Props): React.JSX.Element {
   const [list, setList] = useState<ProjectSummary[] | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [covers, setCovers] = useState<Record<string, string | null>>({})
 
   const refresh = useCallback(async () => {
     try {
@@ -24,6 +27,41 @@ export default function StartScreen(p: Props): React.JSX.Element {
   }, [p])
   useEffect(() => {
     void refresh()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // обложки догружаются по одной: список виден сразу
+  useEffect(() => {
+    let alive = true
+    for (const pr of list ?? []) {
+      if (pr.id in covers) continue
+      void window.api.projectCover(pr.id).then((c) => alive && setCovers((x) => ({ ...x, [pr.id]: c })), () => {})
+    }
+    return () => {
+      alive = false
+    }
+  }, [list]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // файлы, брошенные на стартовый экран, открывают новый проект с ними на таймлайне
+  useEffect(() => {
+    return window.api.onMediaDropped((r) => {
+      if (r.errors.length) p.onError(r.errors.join('; '))
+      if (r.infos.length === 0) return
+      void (async () => {
+        try {
+          const first = (r.infos.find((i) => i.hasVideo) ?? r.infos[0]).name.replace(/\.[^.]+$/, '')
+          let pr = await window.api.createProject(first || 'Без названия')
+          const ids: string[] = []
+          for (const info of r.infos) {
+            const added = addMedia(pr, toRef(info))
+            pr = added.p
+            ids.push(added.id)
+          }
+          await window.api.writeProject(placeNewMedia(pr, ids))
+          p.onOpen(pr.id)
+        } catch (e) {
+          p.onError(clean(e))
+        }
+      })()
+    })
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (): Promise<void> => {
@@ -66,6 +104,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
       </header>
       <section className="start-list">
         <div className="start-row head dim">
+          <span />
           <span>Проект</span>
           <span>Изменён</span>
           <span>Длина</span>
@@ -76,6 +115,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
         {list?.length === 0 && <p className="empty">Проектов пока нет</p>}
         {list?.map((pr) => (
           <div key={pr.id} className="start-row" onClick={() => p.onOpen(pr.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && p.onOpen(pr.id)}>
+            <span className="start-cover">{covers[pr.id] && <img src={window.api.mediaUrl(covers[pr.id] as string)} alt="" draggable={false} />}</span>
             <span className="start-name">{pr.name}</span>
             <span className="dim mono">{pr.updatedAt ? new Date(pr.updatedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }) : '—'}</span>
             <span className="dim mono">{fmtTime(pr.duration).replace(/\.\d+$/, '')}</span>

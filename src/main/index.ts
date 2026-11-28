@@ -14,7 +14,7 @@ import type { AiSettingsPatch, AnalyzeRequest, ClipsExportRequest, ExportRequest
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
 import { chat } from './llm'
 import { getPeaks } from './peaks'
-import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, readProject, writeProject } from './projectStore'
+import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, writeProject } from './projectStore'
 import { exportClips, exportTimeline } from './exportTimeline'
 import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
@@ -254,6 +254,17 @@ function registerIpc(): void {
   }
 
   ipcMain.handle('projects:list', () => listProjects())
+  ipcMain.handle('projects:cover', async (_e, id: string) => {
+    try {
+      const c = await projectCover(id)
+      if (!c || !existsSync(c.path)) return null
+      const t = await thumbnail(c.path, c.duration, false)
+      allowedMedia.add(t)
+      return t
+    } catch {
+      return null
+    }
+  })
   ipcMain.handle('projects:create', async (_e, name: unknown) => {
     const st = await getAppSettings()
     const p = newProject(typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : 'Без названия')

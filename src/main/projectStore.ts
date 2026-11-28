@@ -38,6 +38,14 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
 }
 
+/** Файл для обложки проекта: первое по времени видео на таймлайне. */
+export async function projectCover(id: string): Promise<{ path: string; duration: number } | null> {
+  const p = await readProject(id)
+  const first = [...p.items].filter((i) => i.kind === 'media').sort((a, b) => a.start - b.start).find((i) => p.media.find((m) => m.id === i.mediaId)?.hasVideo)
+  const m = first && p.media.find((x) => x.id === first.mediaId)
+  return m ? { path: m.path, duration: m.duration } : null
+}
+
 export async function readProject(id: string): Promise<Project> {
   const p = sanitizeProject(JSON.parse(await readFile(fileOf(id), 'utf8')))
   if (!p) throw new Error('Файл проекта повреждён')
