@@ -1,4 +1,5 @@
 /** Окно настроек с разделами: распознавание, ИИ, экспорт, новый проект, кэш, обновления. */
+import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useState } from 'react'
 import type {
   AiProvider,
@@ -52,7 +53,6 @@ const CANVASES = [
   { id: '1080x1080', label: '1:1 · 1080×1080' },
   { id: '1080x1350', label: '4:5 · 1080×1350' }
 ]
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 const mb = (b: number): string => (b < 1048576 ? `${Math.round(b / 1024)} КБ` : `${(b / 1048576).toFixed(b < 104857600 ? 1 : 0)} МБ`)
 
 export default function SettingsDialog(p: Props): React.JSX.Element {

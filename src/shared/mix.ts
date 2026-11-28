@@ -10,9 +10,9 @@ import { faceFrameAt, faceKeys, sameFace, type FaceTrack } from './face.ts'
 import { DEFAULT_PLATE_LEN, newPlate, patchPlateValues, type Plate } from './plate.ts'
 import { DEFAULT_SHAPE_LEN, newShape, patchShapeValues, type Shape, type ShapeKind } from './shape.ts'
 import { addMedia, addTrackOf, finish, fits, insertMedia, isLayer, itemDur, itemEnd, itemTrackKind, MAX_SPEED, MIN_ITEM, MIN_SPEED, mediaOf, NEW_TRACK, splitItem, subsOf, tlToSrc, trackOf, uid, placeFree, type Item, type MediaRef, type Project, type TrackKind } from './project.ts'
+import { r3 } from './num.ts'
 
 const EPS = 0.02
-const r3 = (x: number): number => Math.round(x * 1000) / 1000
 
 const find = (p: Project, id: string): Item | undefined => p.items.find((i) => i.id === id)
 const locked = (p: Project, it: Item): boolean => !!trackOf(p, it.trackId)?.locked

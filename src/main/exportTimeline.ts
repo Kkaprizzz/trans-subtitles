@@ -16,8 +16,8 @@ import { AV1_FALLBACK, ffmpegErrorText } from '../shared/ffmpeg'
 import { av1Fallback, withCodecs } from './decoder'
 import { FFMPEG } from './paths'
 import { renderLayerPng, renderOverlay, type CancelToken } from './render'
+import { even } from '../shared/num'
 
-const even = (n: number): number => Math.max(2, Math.floor(n / 2) * 2)
 
 interface Core {
   W: number

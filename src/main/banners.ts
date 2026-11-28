@@ -5,9 +5,9 @@
 import { app } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BannerEntry, MediaInfo } from '../shared/types'
+import { readJson, writeJson } from './jsonFile'
 
 type Stored = MediaInfo & { id: string }
 const file = (): string => join(app.getPath('userData'), 'banners.json')
@@ -40,19 +40,13 @@ function clean(raw: unknown): Stored[] {
 
 async function load(): Promise<Stored[]> {
   if (cache) return cache
-  try {
-    cache = clean(JSON.parse(await readFile(file(), 'utf8')))
-  } catch {
-    cache = []
-  }
+  cache = clean(await readJson(file()))
   return cache
 }
 
 async function save(list: Stored[]): Promise<void> {
   cache = list
-  const tmp = `${file()}.part`
-  await writeFile(tmp, JSON.stringify(list, null, 1), 'utf8')
-  await rename(tmp, file())
+  await writeJson(file(), list, { indent: 1 })
 }
 
 /** Список для окна: у каждого видно, на месте ли файл. */

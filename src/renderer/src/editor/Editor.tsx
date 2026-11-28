@@ -2,6 +2,7 @@
  * Монтажный стол: верхняя панель, медиа слева, плеер, инспектор справа, таймлайн с дорожками внизу.
  * Проект — в истории с отменой/повтором, автосохранение через 0.6 с после правки.
  */
+import { errorText as clean } from '../../../shared/errors'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { fmtTime, plural } from '../format'
 import { addEffect, applyFaceTrack, canHaveEffects, copyItems, dropOnTimeline, duplicateItems, hasFrameCrop, insertFreeze, insertText, joinSelected, pasteItems, patchPlate, patchShape, setPropAt, toggleFlip, type ClipEntry, type DropSpec } from '../../../shared/mix'
@@ -168,7 +169,6 @@ function clampLayout(l: Layout): Layout {
 }
 
 const reducer = histReducer as (h: Hist<Project>, a: HistAction<Project>) => Hist<Project>
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 /** Несколько файлов не открылись: одной строкой «Не открылись: a, b». */
 const openErrors = (errors: string[]): string => {
   const names = errors.map((e) => /^Не открылся «(.+)»$/.exec(e)?.[1])

@@ -2,6 +2,7 @@
  * Оболочка приложения: верхняя строка (меню, название, «Экспорт»), под ней стартовый экран или монтажный стол.
  * Здесь же окна настроек и справки, общие сочетания клавиш, заставка, ошибки и автообновление.
  */
+import { errorText as clean } from '../../shared/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ProgressEvent, UpdateEvent } from '../../shared/types'
 import './editor/editor.css'
@@ -14,7 +15,6 @@ import { hideSplash, splashStep } from './splash'
 import { BrandMark } from './BrandMark'
 
 type Dialog = null | { kind: 'settings'; section: SettingsSection } | { kind: 'hotkeys' } | { kind: 'about' }
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export default function App(): React.JSX.Element {
   const [projectId, setProjectId] = useState<string | null>(null)

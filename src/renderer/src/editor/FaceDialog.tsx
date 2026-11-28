@@ -3,6 +3,7 @@
  * поиск по отрезку куска (с прогрессом и отменой, на процессоре) → трек записывается на кусок. Режимы: «Говорящий» (кадр на том, у кого
  * двигаются губы, пока в звуке есть речь) и «Лицо по щелчку» (следим за выбранным человеком).
  */
+import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildTrack, type FaceTrack, type TrackMode } from '../../../shared/face'
 import { mediaOf, tlToSrc, itemDur, type Item, type Project } from '../../../shared/project'
@@ -18,7 +19,6 @@ interface Props {
   onApply(track: FaceTrack): { keyed: boolean }
 }
 
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export default function FaceDialog(p: Props): React.JSX.Element {
   const it = p.item

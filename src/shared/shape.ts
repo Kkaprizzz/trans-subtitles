@@ -4,6 +4,8 @@
  * блока — % ширины и высоты кадра, центр (x, y) — % кадра, поворот — градусы по часовой, толщины — % высоты кадра.
  * Масштаб, сдвиг, прозрачность, зеркало и анимации берутся у куска («Кадр», ключи, эффекты) — как у надписи.
  */
+import { clamp } from './num.ts'
+
 export type ShapeKind = 'rect' | 'round' | 'circle' | 'line' | 'arrow' | 'frame'
 
 export interface Shape {
@@ -52,7 +54,6 @@ export function newShape(kind: ShapeKind, aspect = 16 / 9): Shape {
   return s
 }
 
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x))
 const round2 = (x: number): number => Math.round(x * 100) / 100
 const color = (x: unknown, d: string): string => (typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x) ? x.toLowerCase() : d)
 const KINDS: ShapeKind[] = SHAPE_KINDS.map((k) => k.id)

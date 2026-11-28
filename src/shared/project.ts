@@ -27,6 +27,7 @@ import { cleanShape, type Shape } from './shape.ts'
 import * as E from './edit.ts'
 import { DEFAULT_STYLE, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
+import { r3, even } from './num.ts'
 
 export interface MediaRef {
   id: string
@@ -232,8 +233,6 @@ export const MIN_CLIP = 1
 /** «Новая дорожка»: при вставке/переносе туда заводится свежая дорожка нужного вида. */
 export const NEW_TRACK = '__new__'
 
-const r3 = (x: number): number => Math.round(x * 1000) / 1000
-const even = (n: number): number => Math.max(2, Math.floor(n / 2) * 2)
 
 let seq = 0
 export const uid = (p: string): string => `${p}${Date.now().toString(36)}${(seq++).toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`

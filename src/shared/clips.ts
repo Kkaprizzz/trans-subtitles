@@ -4,6 +4,7 @@
  * тогда границы всегда попадают на паузу или конец фразы, а точное время считаем сами по словам.
  */
 import type { Word } from './types.ts'
+import { r3 as round3 } from './num.ts'
 
 export interface Segment {
   id: number
@@ -27,7 +28,6 @@ export interface SegmentOpts {
 export const SEG_DEFAULTS: SegmentOpts = { gap: 0.9, sentenceGap: 0.1, maxWords: 45 }
 
 const SENT_END = /[.!?…]["»”)\]]*$/
-const round3 = (x: number): number => Math.round(x * 1000) / 1000
 
 export function buildSegments(words: Word[], o: SegmentOpts = SEG_DEFAULTS): Segment[] {
   const segs: Segment[] = []

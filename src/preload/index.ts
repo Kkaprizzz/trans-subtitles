@@ -1,11 +1,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { DlTask } from '../shared/download'
+import { errorText } from '../shared/errors'
 import type { Api, DlDone, MediaInfo, ProgressEvent, UpdateEvent } from '../shared/types'
 
 type DropResult = { infos: MediaInfo[]; errors: string[] }
 const dropListeners = new Set<(r: DropResult) => void>()
-const cleanError = (e: unknown): string =>
-  (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 // Перетаскивание файла в окно. Путь к файлу узнаём здесь, в preload: странице он недоступен,
 // и сама страница не может подсунуть произвольный путь (принимаем только настоящие события мыши).
@@ -20,7 +19,7 @@ window.addEventListener('drop', (e) => {
   if (paths.length === 0) return
   void Promise.allSettled(paths.map((p) => ipcRenderer.invoke('media:drop', p) as Promise<MediaInfo>)).then((rs) => {
     const infos = rs.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
-    const errors = rs.flatMap((r) => (r.status === 'rejected' ? [cleanError(r.reason)] : []))
+    const errors = rs.flatMap((r) => (r.status === 'rejected' ? [errorText(r.reason)] : []))
     dropListeners.forEach((cb) => cb({ infos, errors }))
   })
 })

@@ -1,8 +1,8 @@
 /** Общие операции над массивом слов после распознавания. Чистые функции. */
 import type { Word } from './types'
+import { r3 as round3 } from './num.ts'
 
 export const MIN_DUR = 0.04
-const round3 = (x: number): number => Math.round(x * 1000) / 1000
 
 /** Приводит слова к инвариантам: по порядку, конец позже начала, без наложений, id по порядку. */
 export function sanitizeWords(input: Word[]): Word[] {

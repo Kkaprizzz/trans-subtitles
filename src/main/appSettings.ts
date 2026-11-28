@@ -1,8 +1,9 @@
 /** Настройки приложения (userData/app-settings.json) и кэш: копии для просмотра, миниатюры, волны. */
 import { app } from 'electron'
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AppSettings, CacheInfo } from '../shared/types'
+import { readJson, writeJson } from './jsonFile'
 
 export const APP_DEFAULTS: AppSettings = {
   exportDir: null,
@@ -19,11 +20,8 @@ let cache: AppSettings | null = null
 
 export async function getAppSettings(): Promise<AppSettings> {
   if (cache) return cache
-  try {
-    cache = sanitize(JSON.parse(await readFile(file(), 'utf8')))
-  } catch {
-    cache = { ...APP_DEFAULTS }
-  }
+  const raw = await readJson(file())
+  cache = raw ? sanitize(raw) : { ...APP_DEFAULTS }
   return cache
 }
 
@@ -44,9 +42,7 @@ function sanitize(raw: unknown): AppSettings {
 export async function setAppSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
   const next = sanitize({ ...(await getAppSettings()), ...patch })
   cache = next
-  await mkdir(app.getPath('userData'), { recursive: true })
-  await writeFile(`${file()}.tmp`, JSON.stringify(next, null, 1))
-  await rename(`${file()}.tmp`, file())
+  await writeJson(file(), next, { indent: 1 })
   return next
 }
 

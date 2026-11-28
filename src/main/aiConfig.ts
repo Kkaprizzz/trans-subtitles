@@ -4,9 +4,9 @@
  * В страницу ключ не отдаётся никогда: только признак «ключ задан».
  */
 import { app, safeStorage } from 'electron'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AiProvider, AiSettings, AiSettingsPatch } from '../shared/types'
+import { readJson, writeJson } from './jsonFile'
 import { normalizeBaseUrl, type LlmConfig } from './llm'
 
 interface Stored {
@@ -32,26 +32,21 @@ let cache: Stored | null = null
 
 async function load(): Promise<Stored> {
   if (cache) return cache
-  try {
-    const j = JSON.parse(await readFile(file(), 'utf8')) as Partial<Stored>
-    cache = {
-      ...DEFAULT,
-      ...j,
-      provider: j.provider === 'groq' || j.provider === 'custom' || j.provider === 'deepseek' ? j.provider : DEFAULT.provider,
-      keys: j.keys && typeof j.keys === 'object' ? j.keys : {}
-    }
-  } catch {
-    cache = { ...DEFAULT, keys: {} }
-  }
+  const j = (await readJson(file())) as Partial<Stored> | null
+  cache = j
+    ? {
+        ...DEFAULT,
+        ...j,
+        provider: j.provider === 'groq' || j.provider === 'custom' || j.provider === 'deepseek' ? j.provider : DEFAULT.provider,
+        keys: j.keys && typeof j.keys === 'object' ? j.keys : {}
+      }
+    : { ...DEFAULT, keys: {} }
   return cache
 }
 
 async function save(s: Stored): Promise<void> {
   cache = s
-  await mkdir(app.getPath('userData'), { recursive: true })
-  const tmp = `${file()}.tmp`
-  await writeFile(tmp, JSON.stringify(s, null, 1), { mode: 0o600 })
-  await rename(tmp, file())
+  await writeJson(file(), s, { indent: 1, mode: 0o600 })
 }
 
 function decrypt(b64: string | undefined): string {

@@ -6,6 +6,8 @@
  * Блюр считается в долях высоты кадра, поэтому в предпросмотре и в экспорте выглядит одинаково при любом размере.
  * Порядок эффектов — по списку на куске.
  */
+import { clamp } from './num.ts'
+
 export type EffectType = 'blur' | 'bw' | 'color' | 'fadeIn' | 'fadeOut' | 'zoom' | 'slideIn' | 'slideOut' | 'pop'
 
 export interface EffectParam {
@@ -118,7 +120,6 @@ export const EFFECT_MIME = 'application/x-ts-effect'
 
 let seq = 0
 const newId = (): string => `fx${Date.now().toString(36)}${(seq++).toString(36)}`
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x))
 
 export function newEffect(type: EffectType): Effect {
   const values: Record<string, number> = {}

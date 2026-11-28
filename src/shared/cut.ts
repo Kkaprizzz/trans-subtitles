@@ -10,11 +10,10 @@ import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MI
 import type { ClipCandidate } from './clips.ts'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
+import { clamp, r3, even } from './num.ts'
 
 export type { Clip, Framing }
 
-const r3 = (x: number): number => Math.round(x * 1000) / 1000
-const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x))
 const sameFile = (a: Clip, b: Clip): boolean => a.mediaId === b.mediaId
 
 export const DEFAULT_CLIP_LEN = 30
@@ -341,7 +340,6 @@ export function cropProject(p: Project, a: number, b: number): Project {
 
 // --- кадр 9:16 ---
 
-const even = (n: number): number => Math.max(2, Math.floor(n / 2) * 2)
 
 /**
  * Цепочка фильтров, превращающая вход label в кадр W×H для кусков файла рамки.

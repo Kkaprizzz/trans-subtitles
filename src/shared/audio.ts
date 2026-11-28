@@ -5,6 +5,7 @@
  * Точки лежат во времени ИСХОДНИКА, поэтому подрезка краёв куска их не сдвигает, а резка делит линию на две
  * с точкой на стыке (звук не прыгает), склейка собирает обратно.
  */
+import { r3 } from './num.ts'
 
 export interface GainPoint {
   /** секунды исходника */
@@ -14,7 +15,6 @@ export interface GainPoint {
 }
 
 export const MAX_POINTS = 200
-const r3 = (x: number): number => Math.round(x * 1000) / 1000
 export const clamp01 = (x: number): number => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
 
 /** Точки по возрастанию времени, уровни и время приведены к допустимым, лишние отброшены. */

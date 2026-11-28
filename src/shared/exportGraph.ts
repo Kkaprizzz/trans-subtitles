@@ -14,6 +14,7 @@ import { fitSize, flipFilters, frameFilters, isStillFrame } from './frame.ts'
 import { framingChain, type FaceFollow } from './cut.ts'
 import { faceKeys, type CropGeom } from './face.ts'
 import { itemDur, itemEnd, itemTrackKind, mediaOf, projectDuration, type Framing, type Project } from './project.ts'
+import { even } from './num.ts'
 
 export type ExportFormat = 'h264' | 'prores422'
 export type ExportQuality = 'high' | 'medium' | 'small'
@@ -160,7 +161,6 @@ function opacityStage(graph: string[], from: string, to: string, tag: string, op
     )
   } else graph.push(`[ps${tag}][ms${tag}]alphamerge[${to}]`)
 }
-const even = (n: number): number => Math.max(2, Math.floor(n / 2) * 2)
 const CRF: Record<ExportQuality, number> = { high: 16, medium: 20, small: 25 }
 
 export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCommand {

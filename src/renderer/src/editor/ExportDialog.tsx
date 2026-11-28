@@ -1,4 +1,5 @@
 /** Диалог экспорта таймлайна одним файлом. */
+import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { orderedClips } from '../../../shared/cut'
 import { mediaOf, projectDuration, timelineWords, type Project } from '../../../shared/project'
@@ -30,7 +31,6 @@ const FPS_LIST = [60, 50, 30, 25, 24]
 const evenPx = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
 
 const fmtMB = (b: number): string => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} МБ`
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export default function ExportDialog(p: Props): React.JSX.Element {
   const [s, setS] = useState<Saved>({ format: 'h264', quality: 'medium', burn: true, overlayFormat: 'animation', green: '#00FF00', side: 0, fps: 0 })

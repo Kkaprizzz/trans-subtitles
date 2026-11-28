@@ -17,6 +17,7 @@ import type { Shape } from '../shared/shape'
 import { buildPhrases, captionAt, frameKey, type SubtitleStyle } from '../shared/timeline'
 import type { ProgressEvent, RenderFormat, RenderRequest, RenderResult, Word } from '../shared/types'
 import { FFMPEG } from './paths'
+import { even } from '../shared/num'
 
 export interface CancelToken {
   cancelled: boolean
@@ -52,7 +53,6 @@ async function loadRenderPage(w: BrowserWindow): Promise<void> {
   else await w.loadFile(join(__dirname, '../renderer/render.html'))
 }
 
-const even = (n: number): number => Math.max(2, Math.floor(n / 2) * 2)
 
 export interface CaptionFrames {
   /** BGRA premultiplied, W×H; одинаковые кадры не перерисовываются, отдаётся тот же буфер */

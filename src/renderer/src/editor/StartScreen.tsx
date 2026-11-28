@@ -1,4 +1,5 @@
 /** Стартовый экран: новый проект, импорт, список недавних (строками, не плиткой). */
+import { errorText as clean } from '../../../shared/errors'
 import { useCallback, useEffect, useState } from 'react'
 import { addMedia, placeNewMedia } from '../../../shared/project'
 import type { ProjectSummary } from '../../../shared/types'
@@ -10,7 +11,6 @@ interface Props {
   onError(msg: string | null): void
 }
 
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export default function StartScreen(p: Props): React.JSX.Element {
   const [list, setList] = useState<ProjectSummary[] | null>(null)

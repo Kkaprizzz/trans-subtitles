@@ -2,6 +2,8 @@
  * Текстовая плашка (надпись поверх видео): параметры и готовые стили. Рисуется одним и тем же кодом в предпросмотре и в
  * экспорте (renderer/plateDom.ts), поэтому выглядит одинаково. Размеры — доли высоты кадра, положение и ширина — доли кадра.
  */
+import { clamp } from './num.ts'
+
 export type PlateAlign = 'left' | 'center' | 'right'
 
 export interface Plate {
@@ -59,7 +61,6 @@ export function newPlate(styleId = 'text', text = 'Текст'): Plate {
   return { ...st.plate, text }
 }
 
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x))
 const round1 = (x: number): number => Math.round(x * 10) / 10
 const color = (x: unknown, d: string): string => (typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x) ? x.toLowerCase() : d)
 

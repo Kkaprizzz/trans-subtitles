@@ -3,10 +3,11 @@
  * копия, удаление, экспорт в файл и импорт из файла.
  */
 import { app } from 'electron'
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { projectDuration, sanitizeProject, uid, type Project } from '../shared/project'
 import type { ProjectSummary } from '../shared/types'
+import { writeJson } from './jsonFile'
 
 const dir = (): string => join(app.getPath('userData'), 'projects-v3')
 const SAFE_ID = /^[a-z0-9]{4,40}$/i
@@ -56,10 +57,7 @@ export async function writeProject(p: Project): Promise<Project> {
   const clean = sanitizeProject(p)
   if (!clean) throw new Error('Некорректный проект')
   const next = { ...clean, updatedAt: new Date().toISOString() }
-  await mkdir(dir(), { recursive: true })
-  const f = fileOf(next.id)
-  await writeFile(`${f}.tmp`, JSON.stringify(next))
-  await rename(`${f}.tmp`, f)
+  await writeJson(fileOf(next.id), next)
   return next
 }
 

@@ -8,6 +8,7 @@
  * кропа клипа «Нарезки».
  */
 import { ease } from './anim.ts'
+import { clamp, r3 } from './num.ts'
 
 /** Рамка лица в долях картинки (0..1), x, y — левый верхний угол. */
 export interface FaceBox {
@@ -53,9 +54,7 @@ export const FACE_FPS = 4
 export const FACE_INPUT = 640
 export const MAX_FACE_POINTS = 4000
 
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x))
 const r4 = (x: number): number => Math.round(x * 10000) / 10000
-const r3 = (x: number): number => Math.round(x * 1000) / 1000
 
 export const boxCx = (b: FaceBox): number => b.x + b.w / 2
 export const boxCy = (b: FaceBox): number => b.y + b.h / 2

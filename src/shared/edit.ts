@@ -3,14 +3,13 @@
  * Инварианты: слова упорядочены по началу, не заходят друг на друга, у каждого конец позже начала.
  */
 import type { Word } from './types'
+import { clamp, r3 as round3 } from './num.ts'
 
 /** Минимальная длительность слова, с. */
 export const MIN_DUR = 0.04
 /** Шаг кнопок ± , с. */
 export const NUDGE = 0.02
 
-const round3 = (x: number): number => Math.round(x * 1000) / 1000
-const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x))
 
 function newId(words: Word[]): number {
   return words.reduce((m, w) => Math.max(m, w.id), -1) + 1

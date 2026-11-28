@@ -3,6 +3,7 @@
  * загрузка идёт в фоне, строка с процентами появляется в «Медиа», а готовый файл попадает в библиотеку проекта.
  * При первом разе сам скачивается загрузчик видео (yt-dlp) — прогресс виден здесь же.
  */
+import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useRef, useState } from 'react'
 import type { DlInfo } from '../../../shared/download'
 import type { ProgressEvent } from '../../../shared/types'
@@ -16,7 +17,6 @@ interface Props {
   onStarted(id: string, thumb: string | null): void
 }
 
-const clean = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 /** Что выбрать сразу: самое большое видео до 1080p, иначе первое в списке. */
 const defaultFormat = (i: DlInfo): number => {

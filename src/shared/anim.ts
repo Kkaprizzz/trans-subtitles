@@ -10,6 +10,7 @@
  */
 import { EFFECTS, END_ANIMS, sameEffects, type Effect, type EffectType } from './effects.ts'
 import type { Frame } from './frame.ts'
+import { clamp, r3 } from './num.ts'
 
 export type KeyProp = 'x' | 'y' | 'scale' | 'opacity'
 export const KEY_PROPS: KeyProp[] = ['x', 'y', 'scale', 'opacity']
@@ -39,9 +40,7 @@ export const KEY_GAP = 0.02
 export const SCALE_MIN = 0.05
 export const SCALE_MAX = 8
 
-const r3 = (x: number): number => Math.round(x * 1000) / 1000
 const r2 = (x: number): number => Math.round(x * 100) / 100
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x))
 
 export const noKeys = (): Keys => ({ x: [], y: [], scale: [], opacity: [] })
 export const hasKeys = (k: Keys): boolean => KEY_PROPS.some((p) => k[p].length > 0)

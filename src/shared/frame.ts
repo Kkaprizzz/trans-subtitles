@@ -3,6 +3,8 @@
  * Кроп режет края картинки (обрезанное место прозрачное, остаток не двигается и не растягивается); масштаб и положение
  * считаются от центра кадра. Порядок в экспорте: вписывание → эффекты → кроп → масштаб и положение.
  */
+import { clamp } from './num.ts'
+
 export interface Frame {
   /** масштаб, % (100 — как вписано) */
   scale: number
@@ -25,7 +27,6 @@ export const DEFAULT_FRAME: Frame = { scale: 100, x: 0, y: 0, cl: 0, cr: 0, ct: 
 export const FRAME_LIMITS = { scale: [10, 800], x: [-150, 150], y: [-100, 100], cl: [0, 90], cr: [0, 90], ct: [0, 90], cb: [0, 90], opacity: [0, 100], flipH: [0, 1], flipV: [0, 1] } as const
 export type FrameKey = keyof Frame
 
-const clamp = (x: number, a: number, b: number): number => Math.min(b, Math.max(a, x))
 const round = (x: number): number => Math.round(x * 100) / 100
 
 /** Кадр без движения: всё по умолчанию, кроме зеркала (оно рисуется в самой картинке слоя). */
