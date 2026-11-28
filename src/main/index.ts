@@ -241,9 +241,12 @@ function registerIpc(): void {
   const allowProjectMedia = async (p: Project): Promise<string[]> => {
     const missing: string[] = []
     for (const m of p.media) {
+      if (!existsSync(m.path)) {
+        missing.push(m.path)
+        continue
+      }
       if (allowedMedia.has(m.path)) continue
       try {
-        if (!existsSync(m.path)) throw new Error('нет файла')
         const info = await probeMedia(m.path)
         if (!info.hasVideo && !info.hasAudio) throw new Error('не медиа')
         allowedMedia.add(m.path)

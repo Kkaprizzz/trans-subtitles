@@ -34,5 +34,6 @@ npm run dist   # AppImage или установщик NSIS
 ```bash
 npm run typecheck
 npm test
+npx electron-vite build && npm run e2e   # сценарий в живом окне: файлы, правка, экспорт
 node scripts/ci-smoke.mjs <собранное приложение>
 ```

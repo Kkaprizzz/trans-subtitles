@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"src/**/*.test.mjs\"",
     "dist": "electron-vite build && electron-builder",
-    "pack": "electron-vite build && electron-builder --dir"
+    "pack": "electron-vite build && electron-builder --dir",
+    "e2e": "node scripts/e2e/scenario.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/commissioner": "^5.3.0",
