@@ -517,10 +517,11 @@ textarea:focus-visible {
   line-height: 1.3;
 }
 
-/* Длинные расшифровки: строки вне экрана не отрисовываются */
+/* Список слов рисует только видимые строки: все они одной высоты (ROW_H в WordList.tsx) */
 .word-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 24px;
+  height: 26px;
+  box-sizing: border-box;
+  align-items: center;
 }
 
 /* Превью: копия готовится */

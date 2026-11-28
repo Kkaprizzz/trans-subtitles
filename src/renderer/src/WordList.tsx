@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { Word } from '../../shared/types'
 import { fmtTime } from './format'
 
@@ -37,24 +37,54 @@ interface Props {
   onPick(i: number): void
 }
 
+/** Высота строки и запас строк за краем экрана: рисуется только видимая часть списка (на 85-минутной записи 15 тысяч слов). */
+const ROW_H = 26
+const OVERSCAN = 20
+const PAD = 4
+
 /**
  * Список слов отдельно от App: App перерисовывается на каждом кадре проигрывания, а список —
- * только при смене слова. На 30-минутной записи (4000+ слов) это убирает подвисания по 100 мс.
+ * только при смене слова. Строки одной высоты, поэтому окно видимых строк считается по прокрутке.
  */
 export default memo(function WordList(p: Props): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
+  const [view, setView] = useState({ top: 0, h: 400 })
 
   useEffect(() => {
-    if (p.scrollIdx < 0) return
-    ref.current?.querySelector<HTMLElement>(`[data-i="${p.scrollIdx}"]`)?.scrollIntoView({ block: 'nearest' })
+    const el = ref.current
+    if (!el) return
+    const read = (): void => setView({ top: el.scrollTop, h: el.clientHeight })
+    read()
+    el.addEventListener('scroll', read, { passive: true })
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => {
+      el.removeEventListener('scroll', read)
+      ro.disconnect()
+    }
+  }, [])
+
+  // подсвеченное слово всегда в видимой части
+  useEffect(() => {
+    const el = ref.current
+    if (!el || p.scrollIdx < 0) return
+    const top = PAD + p.scrollIdx * ROW_H
+    if (top < el.scrollTop) el.scrollTop = top
+    else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight
   }, [p.scrollIdx])
+
+  const n = p.words.length
+  const from = Math.max(0, Math.floor((view.top - PAD) / ROW_H) - OVERSCAN)
+  const to = Math.min(n, Math.ceil((view.top + view.h) / ROW_H) + OVERSCAN)
 
   return (
     <div className="word-list" role="list" ref={ref}>
-      {p.words.length === 0 && <p className="empty">{p.emptyText}</p>}
-      {p.words.map((w, i) => (
-        <Row key={w.id} w={w} i={i} active={i === p.shownIdx} selected={i === p.selected} onPick={p.onPick} />
+      {n === 0 && <p className="empty">{p.emptyText}</p>}
+      <div style={{ height: from * ROW_H }} aria-hidden="true" />
+      {p.words.slice(from, to).map((w, k) => (
+        <Row key={w.id} w={w} i={from + k} active={from + k === p.shownIdx} selected={from + k === p.selected} onPick={p.onPick} />
       ))}
+      <div style={{ height: Math.max(0, n - to) * ROW_H }} aria-hidden="true" />
     </div>
   )
 })
