@@ -575,12 +575,29 @@ export default function Editor(p: Props): React.JSX.Element {
 
   // --- часы воспроизведения ---
   const clock = useRef({ t0: 0, p0: 0 })
+  /** плеер ждёт подгрузки файла: часы стоят */
+  const bufferingRef = useRef(false)
   useEffect(() => {
-    if (!playing) return
+    if (!playing) {
+      bufferingRef.current = false
+      return
+    }
     clock.current = { t0: time, p0: performance.now() }
     let raf = 0
+    let holdAt: number | null = null
     const tick = (): void => {
-      const t = clock.current.t0 + (performance.now() - clock.current.p0) / 1000
+      const now = performance.now()
+      // ждём подгрузки файла: время не идёт, а потом продолжается с того же места
+      if (bufferingRef.current) {
+        if (holdAt === null) holdAt = now
+        raf = requestAnimationFrame(tick)
+        return
+      }
+      if (holdAt !== null) {
+        clock.current = { t0: clock.current.t0, p0: clock.current.p0 + (now - holdAt) }
+        holdAt = null
+      }
+      const t = clock.current.t0 + (now - clock.current.p0) / 1000
       const end = projectDuration(projectRef.current)
       // фокус на клипе: проигрываем по кругу в границах рамки
       const f = focusRef.current
@@ -1613,6 +1630,9 @@ export default function Editor(p: Props): React.JSX.Element {
           onEditCancel={() => setEditWord(null)}
           clipView={clipView}
           safeZone={safeZone}
+          onBuffering={(b) => {
+            bufferingRef.current = b
+          }}
           frameItemId={frameItemId}
           plateItemId={plateItemId}
           shapeItemId={shapeItemId}

@@ -675,10 +675,14 @@ void app.whenReady().then(() => {
   // Приложению не нужны камера, микрофон, геопозиция и т.п. — отказываем во всём.
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
-  protocol.handle('media', (req) => {
+  protocol.handle('media', async (req) => {
     const file = decodeURIComponent(new URL(req.url).pathname.slice(1))
     if (!allowedMedia.has(file)) return new Response('forbidden', { status: 403 })
-    return serveFile(file, req.headers.get('range'))
+    const range = req.headers.get('range')
+    // TS_MEDIA_DELAY=<мс> — для проверки: перемотка отдаёт данные с задержкой, как медленный диск (так видно сбои при подгрузке)
+    const delay = Number(process.env['TS_MEDIA_DELAY'] ?? 0)
+    if (delay > 0 && range && !/^bytes=0-/.test(range)) await new Promise((r) => setTimeout(r, delay))
+    return serveFile(file, range)
   })
   protocol.handle('font', (req) => {
     const file = decodeURIComponent(new URL(req.url).pathname.slice(1))

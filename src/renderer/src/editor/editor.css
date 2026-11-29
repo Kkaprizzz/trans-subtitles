@@ -2860,3 +2860,29 @@ textarea {
 .tr-join.over {
   box-shadow: 0 0 0 2px var(--accent);
 }
+
+/* --- ожидание подгрузки файла в плеере --- */
+.pl-wait {
+  position: absolute;
+  z-index: 6000;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 3px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: pl-spin 0.9s linear infinite;
+}
+@keyframes pl-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-wait {
+    animation: none;
+  }
+}

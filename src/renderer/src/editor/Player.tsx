@@ -37,6 +37,8 @@ interface Props {
   /** слово, которое сейчас правят окошком, и обработчики */
   editWord: TlWord | null
   onWordClick(w: TlWord): void
+  /** воспроизведение ждёт подгрузки файла (часы таймлайна должны стоять) */
+  onBuffering?(waiting: boolean): void
   onEditCommit(text: string, move: -1 | 0 | 1): void
   onEditCancel(): void
   /** режим фокуса на клипе: кадр 9:16 с кропом или видео на размытом фоне; null — обычное превью */
@@ -314,6 +316,8 @@ function ShapeView(p: {
 
 const PRELOAD = 2
 const DRIFT = 0.25
+/** Дольше этого (мс) воспроизведение не ждёт подгрузки файла. */
+const WAIT_MAX = 10000
 /** видео не выдаёт кадров дольше этого времени при идущем воспроизведении — считаем, что декодер завис (после перемотки в длинный файл звук уже идёт, а картинка стоит) */
 const STALL_MS = 1500
 
@@ -325,6 +329,13 @@ export default function Player(p: Props): React.JSX.Element {
   const views = useRef(new Map<string, CaptionView>())
   const pool = useRef(new Map<string, { el: El; src: string; lastFrame: number }>())
   const [box, setBox] = useState({ w: 0, h: 0 })
+  /** Ждём подгрузки: нужный кусок ещё перематывается или не набрал данных. Часы таймлайна на это время стоят. */
+  const [waiting, setWaiting] = useState(false)
+  const holdRef = useRef(false)
+  /** когда начали ждать; дольше WAIT_MAX не ждём (файл не грузится — играем как раньше, без зависания) */
+  const waitSince = useRef(0)
+  const gaveUp = useRef(false)
+  const [waitTick, setWaitTick] = useState(0)
 
   const cv = p.clipView ?? null
   const canvas = cv ? { w: CLIP_W, h: CLIP_H } : (p.project.canvas ?? { w: 1920, h: 1080 })
@@ -393,6 +404,8 @@ export default function Player(p: Props): React.JSX.Element {
       pool.current.delete(id)
     }
 
+    // ждём ли подгрузки: хоть один играющий сейчас кусок не готов (перематывается или мало данных)
+    let stall = false
     for (const it of wanted.values()) {
       const m = mediaOf(p.project, it.mediaId)
       if (!m) continue
@@ -509,17 +522,44 @@ export default function Player(p: Props): React.JSX.Element {
       if (freeze) el.muted = true
       if (!src) continue
       if (isActive && p.playing && !freeze) {
-        if (Math.abs(el.currentTime - want) > DRIFT * Math.max(1, it.speed)) el.currentTime = want
-        if (el.paused) void el.play().catch(() => {})
+        // не готов — ждём: перематывать ещё раз, пока он перематывается, нельзя (каждая перемотка начинает загрузку заново)
+        if (el.error || el.seeking || el.readyState < 3) stall = true
+        if (holdRef.current) {
+          if (!el.paused) el.pause()
+          if (!el.seeking && Math.abs(el.currentTime - want) > 0.05) el.currentTime = want
+        } else {
+          if (!el.seeking && Math.abs(el.currentTime - want) > DRIFT * Math.max(1, it.speed)) el.currentTime = want
+          if (el.paused) void el.play().catch(() => {})
+        }
       } else {
         if (!el.paused) el.pause()
         if (Math.abs(el.currentTime - want) > (isActive && !freeze ? 0.02 : freeze ? 0.01 : 0.2)) el.currentTime = want
       }
     }
+    // решение об ожидании: останавливаем часы, пока нужное не готово; через WAIT_MAX сдаёмся
+    if (!p.playing) gaveUp.current = false
+    let hold = p.playing && stall && !gaveUp.current
+    if (hold && !holdRef.current) waitSince.current = performance.now()
+    if (hold && performance.now() - waitSince.current > WAIT_MAX) {
+      gaveUp.current = true
+      hold = false
+    }
+    if (hold !== holdRef.current) {
+      holdRef.current = hold
+      setWaiting(hold)
+      p.onBuffering?.(hold)
+    }
     paintBg()
     const h = setTimeout(paintBg, 90)
     return () => clearTimeout(h)
-  }, [p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, cv?.mode, cv?.offsetX, cv?.mediaId, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waiting, waitTick, p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, cv?.mode, cv?.offsetX, cv?.mediaId, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // пока ждём подгрузки, раз в 100 мс перепроверяем готовность (часы стоят, p.time не меняется)
+  useEffect(() => {
+    if (!waiting) return
+    const h = setInterval(() => setWaitTick((n) => n + 1), 100)
+    return () => clearInterval(h)
+  }, [waiting])
 
   // Сторож зависшей картинки: идёт воспроизведение, видео не paused и не перематывается, а кадров нет дольше STALL_MS — ставим
   // декодер заново на текущую точку (повторная перемотка запускает его с ближайшего ключевого кадра)
@@ -716,6 +756,7 @@ export default function Player(p: Props): React.JSX.Element {
           />
         ))}
         {fadeBlack > 0 && <div className="pl-fade" style={{ opacity: fadeBlack }} />}
+        {waiting && <div className="pl-wait" role="status" aria-label="Загрузка" />}
         {p.safeZone && canvas.h > canvas.w && (
           <div className="pl-safe" style={{ left: `${SAFE_ZONE.left}%`, right: `${SAFE_ZONE.right}%`, top: `${SAFE_ZONE.top}%`, bottom: `${SAFE_ZONE.bottom}%` }} aria-hidden="true" />
         )}
