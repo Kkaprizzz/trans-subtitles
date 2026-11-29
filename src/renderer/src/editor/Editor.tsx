@@ -43,6 +43,7 @@ import {
   subtitleLayers,
   timelineWordRefs,
   videoTracks,
+  type Item,
   type Project,
   type TlWord
 } from '../../../shared/project'
@@ -53,6 +54,8 @@ import { loadCustomFont } from '../customFont'
 import ClipsDialog, { type ClipsParams } from './ClipsDialog'
 import { toRef } from './mediaRef'
 import ExportDialog from './ExportDialog'
+import PausesDialog from './PausesDialog'
+import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector from './Inspector'
 import MediaPanel, { type LeftTab } from './MediaPanel'
 import FaceDialog from './FaceDialog'
@@ -263,6 +266,8 @@ export default function Editor(p: Props): React.JSX.Element {
   leftTabRef.current = leftTab
   const [focusClipId, setFocusClipId] = useState<string | null>(null)
   const [clipsOpen, setClipsOpen] = useState(false)
+  /** окно «Паузы»: id кусков, в которых ищем */
+  const [pauseIds, setPauseIds] = useState<string[] | null>(null)
   const [clipsBusy, setClipsBusy] = useState(false)
   const [clipsError, setClipsError] = useState<string | null>(null)
   // отмена нажата: следующие шаги цепочки (распознавание → ИИ) не начинаются
@@ -791,7 +796,7 @@ export default function Editor(p: Props): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null
       if (el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'button'].includes((el as HTMLInputElement).type)))) return
-      if (exportOpen || clipsOpen || faceItemId || dlOpen || p.blocked) return
+      if (exportOpen || clipsOpen || pauseIds || faceItemId || dlOpen || p.blocked) return
       if (e.code === 'Escape' && markerPopId) {
         setMarkerPopId(null)
         return
@@ -967,6 +972,57 @@ export default function Editor(p: Props): React.JSX.Element {
         setProgress(null)
       }
     }
+  }
+
+  // --- «Паузы» ---
+  /** Где искать: выделенное; иначе видео на таймлайне; иначе звуковые файлы. */
+  const pauseTargets = (pr: Project): Item[] => {
+    const withAudio = pr.items.filter((i) => i.kind === 'media' && mediaOf(pr, i.mediaId)?.hasAudio)
+    const sel = withAudio.filter((i) => selected.includes(i.id))
+    if (sel.length > 0) return sel
+    const video = withAudio.filter((i) => mediaOf(pr, i.mediaId)?.hasVideo)
+    return video.length > 0 ? video : withAudio
+  }
+  const openPauses = async (): Promise<void> => {
+    if (asrBusy) return
+    const pr = projectRef.current
+    const targets = pauseTargets(pr)
+    if (targets.length === 0) {
+      p.onError('Нет видео или звука со звуковой дорожкой: положи файл на таймлайн')
+      return
+    }
+    const jobs = neededRanges(pr, targets)
+    if (jobs.length > 0) {
+      if (!(await ensureModel())) return
+      cancelledRef.current = false
+      setAsrBusy(true)
+      setProgress(null)
+      p.onError(null)
+      try {
+        const results = await recognize(pr, jobs, 'Паузы')
+        if (!mounted.current) return
+        if (cancelledRef.current) throw new Error('Отменено')
+        commit(applyAll(projectRef.current, results))
+      } catch (e) {
+        if (mounted.current) {
+          if (clean(e) === 'Отменено') flash('Отменено')
+          else p.onError(clean(e))
+        }
+        return
+      } finally {
+        if (mounted.current) {
+          setAsrBusy(false)
+          setProgress(null)
+        }
+      }
+    }
+    setPauseIds(targets.map((i) => i.id))
+  }
+  const applyPauses = (cuts: Cut[]): void => {
+    commit(applyCuts(projectRef.current, cuts))
+    setPauseIds(null)
+    setSelected([])
+    flash(`Вырезано мест: ${cuts.length}`)
   }
 
   // --- «Нарезка» ---
@@ -1516,6 +1572,9 @@ export default function Editor(p: Props): React.JSX.Element {
           >
             {asrBusy ? 'Отменить' : 'Субтитры'}
           </button>
+          <button className="btn" onClick={() => void openPauses()} disabled={project.items.length === 0 || asrBusy || clipsBusy} title="Вырезать паузы и «эээ»">
+            Паузы
+          </button>
           <button className="btn" onClick={openClips} disabled={project.items.length === 0 || clipsBusy} title="ИИ найдёт клипы">
             Нарезка
           </button>
@@ -1571,6 +1630,15 @@ export default function Editor(p: Props): React.JSX.Element {
         />
       </section>
 
+      {pauseIds && (
+        <PausesDialog
+          project={project}
+          targets={project.items.filter((i) => pauseIds.includes(i.id))}
+          onSeek={seek}
+          onApply={applyPauses}
+          onClose={() => setPauseIds(null)}
+        />
+      )}
       {clipsOpen && clipsTarget && (
         <ClipsDialog
           project={project}

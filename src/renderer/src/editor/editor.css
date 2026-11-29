@@ -1726,6 +1726,31 @@ textarea {
   padding: 3px 0;
 }
 
+.pause-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pause-slider input {
+  flex: 1;
+}
+.pause-slider .mono {
+  width: 54px;
+  text-align: right;
+}
+.pause-list {
+  max-height: 320px;
+  padding-right: 10px;
+}
+.pause-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.pause-total {
+  margin-right: auto;
+  align-self: center;
+}
 .exp-clips .mono {
   white-space: nowrap;
 }
