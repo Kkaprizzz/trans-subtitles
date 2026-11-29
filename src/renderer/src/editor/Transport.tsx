@@ -84,6 +84,8 @@ interface Props {
   onToggleMute(): void
   /** подпись справа (разрешение и fps) */
   info: string
+  /** кнопка безопасной зоны: есть только в вертикальном кадре */
+  safeZone?: { on: boolean; toggle(): void }
 }
 
 export default function Transport(p: Props): React.JSX.Element {
@@ -165,6 +167,11 @@ export default function Transport(p: Props): React.JSX.Element {
       </div>
 
       <Volume level={p.level} volume={p.volume} muted={p.muted} onVolume={p.onVolume} onToggleMute={p.onToggleMute} />
+      {p.safeZone && (
+        <button className={`btn small ghost tp-safe${p.safeZone.on ? ' on' : ''}`} onClick={p.safeZone.toggle} aria-pressed={p.safeZone.on} title="Безопасная зона TikTok / Shorts">
+          Зона
+        </button>
+      )}
       <span className="dim mono tp-info">{p.info}</span>
     </div>
   )

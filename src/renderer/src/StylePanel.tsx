@@ -1,10 +1,14 @@
 import { FONTS, fontById, nearestWeight, WEIGHT_LABELS } from '../../shared/fonts'
+import { safeWarning } from '../../shared/stylePresets'
 import type { CaptionMode, EnterType, SubtitleStyle } from '../../shared/timeline'
+import StylePresetRow from './StylePresetRow'
 
 interface Props {
   style: SubtitleStyle
   onChange(patch: Partial<SubtitleStyle>): void
   onReset(): void
+  /** вертикальный кадр: показывать предупреждение о безопасной зоне */
+  portrait?: boolean
 }
 
 const MODES: Array<{ id: CaptionMode; label: string; hint: string }> = [
@@ -83,11 +87,12 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-export default function StylePanel({ style: s, onChange, onReset }: Props): React.JSX.Element {
+export default function StylePanel({ style: s, onChange, onReset, portrait }: Props): React.JSX.Element {
   const font = fontById(s.font)
 
   return (
     <div className="style-panel">
+      <StylePresetRow style={s} onChange={onChange} />
       <div className="segmented" role="radiogroup" aria-label="Режим показа">
         {MODES.map((m) => (
           <button
@@ -207,6 +212,7 @@ export default function StylePanel({ style: s, onChange, onReset }: Props): Reac
 
       <Group title="Положение">
         <Num label="По вертикали" value={s.posY} min={5} max={95} step={0.5} unit="%" title="Центр блока сверху вниз" onChange={(v) => onChange({ posY: v })} />
+        {portrait && safeWarning(s.posY) && <p className="hint warn">{safeWarning(s.posY)}</p>}
         <Num label="Ширина блока" value={s.blockWidth} min={30} max={100} unit="%" onChange={(v) => onChange({ blockWidth: Math.round(v) })} />
         <Num
           label="Макс. строк"

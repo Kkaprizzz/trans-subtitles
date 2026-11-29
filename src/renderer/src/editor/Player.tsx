@@ -4,6 +4,7 @@
  * стык был почти без запинки). Элементы создаются и двигаются напрямую, мимо React: так дешевле.
  * Картинка вписывается в кадр по центру — так же, как в экспорте (scale decrease + overlay по центру).
  */
+import { SAFE_ZONE } from '../../../shared/stylePresets'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { fontFamilyOf } from '../../../shared/fonts'
 import { CLIP_H, CLIP_W, clipEffects, clipFade, clipMaster, clipStyleFor } from '../../../shared/cut'
@@ -22,6 +23,8 @@ import EditPop from '../EditPop'
 
 interface Props {
   project: Project
+  /** рамка безопасной зоны (только в вертикальном кадре) */
+  safeZone?: boolean
   time: number
   playing: boolean
   /** id файла -> путь копии для предпросмотра (для форматов, которые окно не показывает) */
@@ -713,6 +716,9 @@ export default function Player(p: Props): React.JSX.Element {
           />
         ))}
         {fadeBlack > 0 && <div className="pl-fade" style={{ opacity: fadeBlack }} />}
+        {p.safeZone && canvas.h > canvas.w && (
+          <div className="pl-safe" style={{ left: `${SAFE_ZONE.left}%`, right: `${SAFE_ZONE.right}%`, top: `${SAFE_ZONE.top}%`, bottom: `${SAFE_ZONE.bottom}%` }} aria-hidden="true" />
+        )}
       </div>
       {nothingNow && <p className="pl-empty dim">Здесь на таймлайне пусто</p>}
       {p.editWord && pop && (

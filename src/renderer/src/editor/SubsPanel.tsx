@@ -25,6 +25,7 @@ interface Props {
   onPlay(i: number): void
   onStyle(patch: Partial<SubtitleStyle>): void
   onStyleReset(): void
+  portrait?: boolean
 }
 
 function SubsPanel(p: Props): React.JSX.Element {
@@ -72,7 +73,7 @@ function SubsPanel(p: Props): React.JSX.Element {
         </div>
       ) : (
         <div className="tab-body">
-          <StylePanel style={p.style} onChange={p.onStyle} onReset={p.onStyleReset} />
+          <StylePanel style={p.style} onChange={p.onStyle} onReset={p.onStyleReset} portrait={p.portrait} />
         </div>
       )}
     </aside>

@@ -268,6 +268,23 @@ export default function Editor(p: Props): React.JSX.Element {
   const [clipsOpen, setClipsOpen] = useState(false)
   /** окно «Паузы»: id кусков, в которых ищем */
   const [pauseIds, setPauseIds] = useState<string[] | null>(null)
+  /** рамка безопасной зоны в превью; помним выбор между запусками */
+  const [safeZone, setSafeZone] = useState(() => {
+    try {
+      return localStorage.getItem('safe-zone') === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleSafeZone = (): void =>
+    setSafeZone((v) => {
+      try {
+        localStorage.setItem('safe-zone', v ? '0' : '1')
+      } catch {
+        /* не критично */
+      }
+      return !v
+    })
   const [clipsBusy, setClipsBusy] = useState(false)
   const [clipsError, setClipsError] = useState<string | null>(null)
   // отмена нажата: следующие шаги цепочки (распознавание → ИИ) не начинаются
@@ -370,6 +387,8 @@ export default function Editor(p: Props): React.JSX.Element {
   const focusRef = useRef(focusRange)
   focusRef.current = focusRange
   const clipView = useMemo(() => (focusClip && focusAt ? { mediaId: focusClip.mediaId, mode: focusClip.framing, offsetX: focusClip.offsetX, look: focusClip.look ?? null, start: focusAt.start, end: focusAt.end } : null), [focusClip?.mediaId, focusClip?.framing, focusClip?.offsetX, focusClip?.look, focusAt?.start, focusAt?.end, !!focusAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** вертикальный кадр: проект 9:16 или режим клипа */
+  const portrait = !!clipView || (!!project.canvas && project.canvas.h > project.canvas.w)
   // у выделенного одного куска картинки (видео, оверлей, стоп-кадр) в превью рамка: тянуть — положение, угол — масштаб
   const frameItemId = useMemo(() => {
     const it = selected.length === 1 && !selectedClip ? project.items.find((i) => i.id === selected[0]) : undefined
@@ -1463,6 +1482,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onEditCommit={commitEdit}
           onEditCancel={() => setEditWord(null)}
           clipView={clipView}
+          safeZone={safeZone}
           frameItemId={frameItemId}
           plateItemId={plateItemId}
           shapeItemId={shapeItemId}
@@ -1485,6 +1505,7 @@ export default function Editor(p: Props): React.JSX.Element {
           muted={master.muted}
           onVolume={master.setVolume}
           onToggleMute={master.toggleMute}
+          safeZone={portrait ? { on: safeZone, toggle: toggleSafeZone } : undefined}
           info={clipView ? `1080×1920 · ${project.fps} fps` : `${project.canvas ? `${project.canvas.w}×${project.canvas.h}` : 'кадр — по первому видео'} · ${project.fps} fps`}
         />
         </div>
@@ -1510,6 +1531,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onDelete={deleteWord}
           onPlay={playWord}
           onStyle={patchStyle}
+          portrait={portrait}
           onStyleReset={() => commit({ ...projectRef.current, style: null }, 'style')}
         />
       ) : (

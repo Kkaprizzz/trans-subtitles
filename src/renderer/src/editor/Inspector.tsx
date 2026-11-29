@@ -73,6 +73,7 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
           style={clipStyleFor(pr.style, c.look)}
           onChange={(x) => p.onCommit(patchLook(pr, c.id, { style: { ...(c.look?.style ?? {}), ...x } }), `cs-${c.id}-${Object.keys(x).join(',')}`)}
           onReset={() => p.onCommit(patchLook(pr, c.id, { style: null }))}
+          portrait
         />
       )}
       {tab === 'clip' && (
