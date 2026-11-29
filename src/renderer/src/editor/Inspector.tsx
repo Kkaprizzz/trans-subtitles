@@ -11,6 +11,7 @@ import { canHaveEffects, clampSpeed, clearFace, disableKeys, enableKeys, frameVa
 import { itemDur, itemEnd, LOOK_RANGES, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type ClipLook, type Item, type Project } from '../../../shared/project'
 import StylePanel from '../StylePanel'
 import AudioRows from './AudioRows'
+import { TRANSITION_DUR, TRANSITIONS, type Join, type TransitionType } from '../../../shared/transitions'
 import { MARKER_PALETTE } from './Tracks'
 import { fmtTime } from '../format'
 
@@ -33,6 +34,11 @@ interface Props {
   clip: Clip | null
   onFocusClip(id: string): void
   onClipGone(): void
+  /** выбранный стык и действия над его переходом */
+  join: Join | null
+  onJoinType(type: TransitionType): void
+  onJoinDuration(dur: number): void
+  onJoinRemove(): void
   /** автолинии громкости куска: выровнять голос, приглушить под речь */
   onAutoLevel(itemId: string, strength: number): void
   onDuck(itemId: string, level: number, smooth: number): void
@@ -862,8 +868,43 @@ function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): n
   )
 }
 
+/** Стык двух кусков: тип и длительность перехода, «Убрать». */
+function JoinPanel(p: { join: Join; onType(t: TransitionType): void; onDuration(d: number): void; onRemove(): void }): React.JSX.Element {
+  const j = p.join
+  const real = j.tr ? 2 * j.half : 0
+  return (
+    <aside className="inspector">
+      <div className="pane-head">
+        <span>Стык · {fmtTime(j.t)}</span>
+      </div>
+      <div className="insp-body">
+        <div className="segmented" role="radiogroup" aria-label="Тип перехода">
+          {TRANSITIONS.map((t) => (
+            <button key={t.id} role="radio" aria-checked={j.tr?.type === t.id} className={j.tr?.type === t.id ? 'on' : ''} onClick={() => p.onType(t.id)}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {j.tr && (
+          <>
+            <label className="insp-row">
+              <span>Длина, с</span>
+              <input type="number" min={TRANSITION_DUR.min} max={TRANSITION_DUR.max} step={0.1} value={j.tr.dur} onChange={(e) => p.onDuration(Math.min(TRANSITION_DUR.max, Math.max(TRANSITION_DUR.min, Number(e.target.value) || TRANSITION_DUR.default)))} />
+            </label>
+            {real < j.tr.dur - 0.01 && <p className="hint">Выйдет {real.toFixed(1).replace('.', ',')} с: в файлах мало запаса</p>}
+            <button className="btn" onClick={p.onRemove}>
+              Убрать
+            </button>
+          </>
+        )}
+      </div>
+    </aside>
+  )
+}
+
 function Inspector(p: Props): React.JSX.Element {
   const pr = p.project
+  if (p.join && p.selected.length === 0 && !p.clip) return <JoinPanel join={p.join} onType={p.onJoinType} onDuration={p.onJoinDuration} onRemove={p.onJoinRemove} />
   if (p.clip) return <ClipPanel key={p.clip.id} project={pr} clip={p.clip} onCommit={p.onCommit} onSeek={p.onSeek} onFocus={p.onFocusClip} onGone={p.onClipGone} />
   const one = p.selected.length === 1 ? pr.items.find((i) => i.id === p.selected[0]) : undefined
   const m = one ? mediaOf(pr, one.mediaId) : undefined

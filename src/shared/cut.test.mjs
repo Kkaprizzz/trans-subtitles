@@ -35,6 +35,9 @@ import {
 import { addMedia, addSubtitles, applyRecognized, insertMedia, moveItem, newProject, removeMedia, sanitizeProject, splitAt, subtitleLayers, deleteItems } from './project.ts'
 import { buildExport } from './exportGraph.ts'
 
+// видео и звук идут отдельными -filter_complex
+const allGraphs = (args) => args.filter((a, i) => args[i - 1] === '-filter_complex').join(';')
+
 const V = (path, duration) => ({ path, name: path, duration, hasVideo: true, hasAudio: true, width: 1280, height: 720, fps: 25, needsPreview: false })
 
 let p = newProject('Н')
@@ -150,12 +153,12 @@ assert.deepEqual([half.items.find((i) => i.kind === 'media' && i.mediaId === pod
 // --- граф экспорта клипа
 const opts = { W: CLIP_W, H: CLIP_H, fps: 30, format: 'h264', quality: 'medium', subLayers: [] }
 let cmd = buildExport(cp, { ...opts, framing: { mediaId: pod, mode: 'crop', offsetX: 0.25 } }, '/o.mp4')
-let g = cmd.args[cmd.args.indexOf('-filter_complex') + 1]
+let g = allGraphs(cmd.args)
 assert.equal(cmd.total, 30, 'длина ролика = длине рамки')
 assert.match(g, /scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:\(iw-ow\)\*0\.2500/, 'подкаст обрезан в вертикаль со сдвигом')
 assert.match(g, /scale=1080:1920:force_original_aspect_ratio=decrease,setsar=1,fps=30/, 'оверлей вписан как обычно')
 cmd = buildExport(cp, { ...opts, framing: { mediaId: pod, mode: 'fit-blur', offsetX: 0.5 } }, '/o.mp4')
-g = cmd.args[cmd.args.indexOf('-filter_complex') + 1]
+g = allGraphs(cmd.args)
 assert.match(g, /boxblur/, 'блюр-фон')
 assert.match(g, /split=2\[bg\d+\]\[fg\d+\]/)
 assert.doesNotThrow(() => cmd)
@@ -315,7 +318,7 @@ assert.equal(xToTime(100, z), xToTime(100, v), 'время под курсоро
   assert.equal(clipFade(undefined, 0, 10, 0), 1)
   // граф экспорта: громкость и затемнение на готовом ролике
   const ex = buildExport(lp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [], master: { volume: 0.4, fadeIn: 1, fadeOut: 2 } }, '/o.mp4')
-  const g = ex.args[ex.args.indexOf('-filter_complex') + 1]
+  const g = allGraphs(ex.args)
   assert.match(g, /format=yuv420p,fade=t=in:st=0:d=1\.000,fade=t=out:st=\d+\.\d{3}:d=2\.000\[vout\]/)
   assert.match(g, /volume=0\.400,afade=t=in:st=0:d=1\.000,afade=t=out:st=\d+\.\d{3}:d=2\.000\[aout\]/)
   const plain = buildExport(lp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [] }, '/o.mp4')

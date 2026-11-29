@@ -2809,3 +2809,47 @@ textarea {
   justify-content: space-between;
   font-size: 11px;
 }
+
+/* --- переходы --- */
+.fx-swatch.tr-dissolve {
+  background: linear-gradient(90deg, var(--panel-3) 0%, var(--accent) 100%);
+  opacity: 0.85;
+}
+.fx-swatch.tr-dip {
+  background: linear-gradient(90deg, var(--accent) 0%, #000 50%, var(--accent) 100%);
+  opacity: 0.85;
+}
+.tr-join {
+  position: absolute;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin-left: -9px;
+  color: var(--ink);
+  background: var(--panel-3);
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  cursor: pointer;
+  opacity: 0;
+}
+.tracks:hover .tr-join {
+  opacity: 0.4;
+}
+.tr-join:hover,
+.tr-join.over,
+.tr-join.has,
+.tr-join.sel {
+  opacity: 1;
+}
+.tr-join.has {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.tr-join.sel,
+.tr-join.over {
+  box-shadow: 0 0 0 2px var(--accent);
+}

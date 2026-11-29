@@ -1,4 +1,5 @@
 /** Левая панель: «Медиа» (файлы проекта), «Баннеры» (общая библиотека), «Эффекты», «Текст», «Фигуры». Щелчок по файлу — просмотр, на таймлайн — только перетаскиванием. */
+import { TRANS_MIME, TRANSITIONS, type TransitionType } from '../../../shared/transitions'
 import { memo, useState } from 'react'
 import { ANIM_TYPES, EFFECT_MIME, EFFECTS, FILTER_TYPES, type EffectType } from '../../../shared/effects'
 import { PLATE_STYLES } from '../../../shared/plate'
@@ -11,7 +12,7 @@ import { BANNER_MIME, MEDIA_MIME, SHAPE_MIME } from './Tracks'
 import { beginDrag, endDrag } from './dragState'
 import type { ViewFile } from './FileView'
 
-export type LeftTab = 'media' | 'banners' | 'fx' | 'text' | 'shapes'
+export type LeftTab = 'media' | 'banners' | 'fx' | 'trans' | 'text' | 'shapes'
 
 interface Props {
   media: MediaRef[]
@@ -43,6 +44,8 @@ interface Props {
   onBannerRename(id: string, name: string): void
   /** щелчок по карточке фигуры: поставить на курсор */
   onShape(kind: ShapeKind): void
+  /** карточка перехода: щелчок — на выделенный стык */
+  onTransition(type: TransitionType): void
   /** щелчок по карточке стиля надписи: поставить на курсор */
   onText(styleId: string): void
   /** щелчок по карточке эффекта: наложить на выделенные куски */
@@ -53,6 +56,7 @@ const TABS: Array<{ id: LeftTab; label: string; d: string }> = [
   { id: 'media', label: 'Медиа', d: 'M3 6h13v12H3zM16 10l5-3v10l-5-3' },
   { id: 'banners', label: 'Баннеры', d: 'M3 7h18v10H3zM7 12h6M7 15h3' },
   { id: 'fx', label: 'Эффекты', d: 'M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z' },
+  { id: 'trans', label: 'Переходы', d: 'M3 7h8v10H3zM13 7h8v10h-8zM11 12h2' },
   { id: 'text', label: 'Текст', d: 'M5 6h14M12 6v13M9 19h6' },
   { id: 'shapes', label: 'Фигуры', d: 'M4 4h9v9H4zM15 11a4.5 4.5 0 100 9 4.5 4.5 0 000-9z' }
 ]
@@ -219,6 +223,28 @@ function MediaPanel(p: Props): React.JSX.Element {
           </button>
         )}
       </div>
+      {p.tab === 'trans' && (
+        <ul className="fx-list">
+          {TRANSITIONS.map((t) => (
+            <li
+              key={t.id}
+              className="fx-card"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(TRANS_MIME, t.id)
+                e.dataTransfer.effectAllowed = 'copy'
+              }}
+              onClick={() => p.onTransition(t.id)}
+              title="Щелчок — на выделенный стык, или перетащи на стык кусков"
+            >
+              <span className={`fx-swatch tr-${t.id}`} />
+              <span className="fx-meta">
+                <span className="fx-name">{t.label}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {p.tab === 'shapes' && (
         <ul className="fx-list">
           {SHAPE_KINDS.map((k) => (

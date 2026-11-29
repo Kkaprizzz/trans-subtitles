@@ -16,6 +16,9 @@ import { setSpeed, clampSpeed } from './mix.ts'
 import { addGainPoint, attachAudio, canJoin, deleteGainPoint, detachAudio, hasSound, itemGainAt, joinItems, joinSelected, joinWithNeighbor, moveGainPoint, neighbors, setBaseVolume } from './mix.ts'
 import { removeMedia, projectDuration, addMarker, addMedia, addSubtitles, applyRecognized, insertMedia, itemDur, itemEnd, moveItem, newProject, sanitizeProject, setTrack, splitAt, splitItem, subsOf, subtitleLayers, tlToSrc, trimItem, videoTracks } from './project.ts'
 
+// видео и звук идут отдельными -filter_complex
+const allGraphs = (args) => args.filter((a, i) => args[i - 1] === '-filter_complex').join(';')
+
 const V = (path, duration, extra = {}) => ({ path, name: path, duration, hasVideo: true, hasAudio: true, width: 1280, height: 720, fps: 25, needsPreview: false, ...extra })
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-3, `${msg}: ${a} != ${b}`)
 
@@ -90,7 +93,7 @@ assert.match(detachAudio(lockedTrack, ia.id).error, /закреплена/)
 const opts = { W: 1280, H: 720, fps: 25, format: 'h264', quality: 'medium', subLayers: [] }
 const graph = (pr) => {
   const c = buildExport(pr, opts, '/o.mp4')
-  return c.args[c.args.indexOf('-filter_complex') + 1]
+  return allGraphs(c.args)
 }
 const gAttached = graph(p)
 const gDetached = graph(det.p)
@@ -340,7 +343,7 @@ void subsOf
   const opts2 = { W: 1280, H: 720, fps: 25, format: 'h264', quality: 'medium', subLayers: [] }
   const gx = (pr) => {
     const c = buildExport(pr, opts2, '/o.mp4')
-    return { g: c.args[c.args.indexOf('-filter_complex') + 1], total: c.total, args: c.args }
+    return { g: allGraphs(c.args), total: c.total, args: c.args }
   }
   const e2 = gx(at2.p)
   near(e2.total, 20, 'длина экспорта: первый 10 с, второй 10 с')
@@ -493,7 +496,7 @@ void subsOf
   const optsF = { W: 1280, H: 720, fps: 25, format: 'h264', quality: 'medium', subLayers: [] }
   const gf = (pr) => {
     const c = buildExport(pr, optsF, '/o.mp4')
-    return { g: c.args[c.args.indexOf('-filter_complex') + 1], args: c.args, total: c.total }
+    return { g: allGraphs(c.args), args: c.args, total: c.total }
   }
   const x = gf(e1.p)
   assert.match(x.g, /trim=end_frame=1,setpts=PTS-STARTPTS,fps=25,loop=loop=74:size=1:start=0,setpts=PTS-STARTPTS\+10\.000\/TB/, 'стоп-кадр 3 с = 75 кадров')
@@ -504,7 +507,7 @@ void subsOf
   assert.match(gf(removeEffect(removeEffect(e1.p, a1.id, effId), r.id, e1.p.items.find((i) => i.id === r.id).effects[0].id)).g, /^((?!gblur).)*$/s, 'без эффектов блюра в графе нет')
   // кадрирование клипа: стоп-кадр тоже кадрируется
   const gc = buildExport(cropProject(clipP, 5, 18), { ...optsF, W: 1080, H: 1920, framing: { mediaId: qa, mode: 'crop', offsetX: 0.5 } }, '/o.mp4')
-  assert.match(gc.args[gc.args.indexOf('-filter_complex') + 1], /loop=loop=74:size=1:start=0,setpts=PTS-STARTPTS\+5\.000\/TB\[r\d\];\[r\d\]scale=1080:1920:force_original_aspect_ratio=increase/)
+  assert.match(allGraphs(gc.args), /loop=loop=74:size=1:start=0,setpts=PTS-STARTPTS\+5\.000\/TB\[r\d\];\[r\d\]scale=1080:1920:force_original_aspect_ratio=increase/)
 
   // сохранение и миграция
   const saved = sanitizeProject(JSON.parse(JSON.stringify(e1.p)))
@@ -580,7 +583,7 @@ void subsOf
   assert.match(joinItems(patchFrame(cutF, f2.id, { x: 0 }), f1.id, f2.id).error, /кадр/)
   // граф экспорта: кроп → масштаб → положение; эффекты до кропа
   const og = { W: 1280, H: 720, fps: 25, format: 'h264', quality: 'medium', subLayers: [] }
-  const gq = (pr) => { const c = buildExport(pr, og, '/o.mp4'); return c.args[c.args.indexOf('-filter_complex') + 1] }
+  const gq = (pr) => { const c = buildExport(pr, og, '/o.mp4'); return allGraphs(c.args) }
   assert.doesNotMatch(gq(q), /crop=|scale=trunc/, 'кадр по умолчанию — старый граф')
   const withAll = patchFrame(addEffect(q, [a1.id], 'bw').p, a1.id, { scale: 50, x: 10, cl: 20 })
   const g2 = gq(withAll)
@@ -658,7 +661,7 @@ void subsOf
   // экспорт: картинка надписи в своём слое над видео
   const og = { W: 1280, H: 720, fps: 25, format: 'h264', quality: 'medium', subLayers: [], textLayers: [{ trackId: tx.trackId, path: '/tmp/p0.png', start: 5, end: 8 }] }
   const c = buildExport(t1.p, og, '/o.mp4')
-  const g = c.args[c.args.indexOf('-filter_complex') + 1]
+  const g = allGraphs(c.args)
   const ip = c.args.indexOf('/tmp/p0.png')
   assert.deepEqual(c.args.slice(ip - 7, ip + 1), ['-loop', '1', '-framerate', '25', '-t', '3.000', '-i', '/tmp/p0.png'].slice(0, 8), 'вход картинки: -loop 1 -framerate -t')
   assert.match(g, /\[1:v\]format=rgba,setpts=PTS-STARTPTS\+5\.000\/TB\[x1\]/)

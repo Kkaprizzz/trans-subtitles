@@ -146,20 +146,32 @@ const needsOpacity = (e: Expr): boolean => e.e !== undefined || e.c < 1 - 1e-6
  * на неё). Считать выражение на каждый пиксель не приходится, поэтому это быстро.
  * from — метка картинки (размер уже окончательный до масштаба), to — метка результата.
  */
-function opacityStage(graph: string[], from: string, to: string, tag: string, op: Expr, fps: number, until: number, hasAlpha: boolean): void {
+function opacityStage(graph: string[], from: string, to: string, tag: string, op: Expr, fps: number, until: number, hasAlpha: boolean, size?: { w: number; h: number }): void {
+  // С известным размером маска растягивается обычным scale. Без него — scale2ref: он подгоняет маску под картинку сам,
+  // но на слое, за которым в графе идут другие, он вешает ffmpeg.
+  const ps = size ? `pa${tag}` : `ps${tag}`
+  const ms = `ms${tag}`
   graph.push(
     `[${from}]format=${hasAlpha ? 'rgba' : 'yuva420p'}[pa${tag}]`,
-    `color=c=white:s=64x64:r=${fps}:d=${f3(until)},format=gray,geq=lum='255*(${exprStr(op)})'[mk${tag}]`,
-    `[mk${tag}][pa${tag}]scale2ref=w=iw:h=ih[ms${tag}][ps${tag}]`
+    `color=c=white:s=64x64:r=${fps}:d=${f3(until)},format=gray,geq=lum='255*(${exprStr(op)})'${size ? `,scale=${size.w}:${size.h}` : ''}[mk${tag}]`
   )
+  if (size) graph.push(`[mk${tag}]null[${ms}]`)
+  else graph.push(`[mk${tag}][pa${tag}]scale2ref=w=iw:h=ih[${ms}][ps${tag}]`)
   if (hasAlpha) {
     graph.push(
-      `[ps${tag}]split[pb${tag}][pc${tag}]`,
+      `[${ps}]split[pb${tag}][pc${tag}]`,
       `[pc${tag}]alphaextract[ax${tag}]`,
-      `[ax${tag}][ms${tag}]blend=all_mode=multiply[am${tag}]`,
+      `[ax${tag}][${ms}]blend=all_mode=multiply[am${tag}]`,
       `[pb${tag}][am${tag}]alphamerge[${to}]`
     )
-  } else graph.push(`[ps${tag}][ms${tag}]alphamerge[${to}]`)
+  } else graph.push(`[${ps}][${ms}]alphamerge[${to}]`)
+}
+
+/** Размер кадра после scale=W:H:force_original_aspect_ratio=decrease — так же, как считает ffmpeg (округление до ближайшего). */
+function scaledSize(iw: number, ih: number, W: number, H: number): { w: number; h: number } {
+  const tw = Math.round((H * iw) / ih)
+  const th = Math.round((W * ih) / iw)
+  return { w: Math.min(tw, W), h: Math.min(th, H) }
 }
 const CRF: Record<ExportQuality, number> = { high: 16, medium: 20, small: 25 }
 
@@ -178,6 +190,8 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
 
   const inputs: string[] = []
   const graph: string[] = [`color=c=black:s=${W}x${H}:r=${o.fps}:d=${f3(total)},format=yuv420p[base]`]
+  /** звук — отдельным графом: видео и звук в одном графе вешают ffmpeg, когда слои перекрываются дольше ≈0,5 с */
+  const agraph: string[] = []
   const aLabels: string[] = []
   let inputCount = 0
   let last = 'base'
@@ -222,8 +236,10 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
           const hasAlpha = !!m.hasAlpha
           const scaleSteps = ff ? ff.scale : []
           // без прозрачности вся цепочка идёт одним куском (как раньше); с ней масштаб переносится после маски
-          const first = opaque ? pre : [...pre, ...scaleSteps]
-          const tail = opaque ? scaleSteps : []
+          // с прозрачностью маске нужен известный размер картинки, поэтому кроп (меняет размер) идёт после неё
+          const first = opaque ? [...fx, ...flipFilters(it.frame)] : [...pre, ...scaleSteps]
+          const tail = opaque ? [...(ff ? ff.crop : []), ...scaleSteps] : []
+          const maskSize = framed ? { w: W, h: H } : (m.width ?? 0) > 0 && (m.height ?? 0) > 0 ? scaledSize(m.width as number, m.height as number, W, H) : undefined
           const vOut = first.length || opaque ? `f${k}` : `v${k}`
           if (framed && o.framing) {
             // кроп клипа едет за лицом, если у куска есть трек: точки трека переводятся во время таймлайна (скорость учтена)
@@ -240,7 +256,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
           }
           if (opaque) {
             const nx = tail.length ? `h${k}` : `v${k}`
-            opacityStage(graph, cur, nx, String(k), op, o.fps, itemEnd(it) + 1, hasAlpha)
+            opacityStage(graph, cur, nx, String(k), op, o.fps, itemEnd(it) + 1, hasAlpha, maskSize)
             cur = nx
           }
           if (tail.length) graph.push(`[${cur}]${tail.join(',')}[v${k}]`)
@@ -252,7 +268,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     }
     if (useA) {
       const ms = Math.round(it.start * 1000)
-      graph.push(`[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${ms}:all=1[a${k}]`)
+      agraph.push(`[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${ms}:all=1[a${k}]`)
       aLabels.push(`a${k}`)
     }
   }
@@ -299,7 +315,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
           const ex = animExpr(it, len, it.start, 't')
           const op = animExpr(it, len, it.start, 'T').opacity
           if (needsOpacity(op)) {
-            opacityStage(graph, cur, `xo${k}`, `x${k}`, op, o.fps, tl.end + 1, true)
+            opacityStage(graph, cur, `xo${k}`, `x${k}`, op, o.fps, tl.end + 1, true, { w: W, h: H })
             cur = `xo${k}`
           }
           const S = ex.scale.e !== undefined ? `(${ex.scale.e})` : String(Math.round(ex.scale.c * 1e6) / 1e6)
@@ -337,9 +353,9 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
   ]
   const aEnd = `${aTail.map((f) => `,${f}`).join('')}[aout]`
   if (aLabels.length > 0) {
-    graph.push(`${aLabels.map((l) => `[${l}]`).join('')}amix=inputs=${aLabels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}${aEnd}`)
+    agraph.push(`${aLabels.map((l) => `[${l}]`).join('')}amix=inputs=${aLabels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}${aEnd}`)
   } else {
-    graph.push(`anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${aEnd}`)
+    agraph.push(`anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${aEnd}`)
   }
 
   const enc =
@@ -351,6 +367,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     '-hide_banner', '-loglevel', 'error', '-y', '-nostats', '-progress', 'pipe:1',
     ...inputs,
     '-filter_complex', graph.join(';'),
+    '-filter_complex', agraph.join(';'),
     '-map', '[vout]', '-map', '[aout]',
     '-r', String(o.fps), '-t', f3(total),
     ...enc,

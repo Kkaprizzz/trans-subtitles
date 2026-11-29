@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
+import { resolveTransitions } from '../shared/transitions'
 import { buildExport, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
 import { itemEnd, mediaOf, projectDuration, subtitleLayers, timelineWords, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
@@ -32,7 +33,9 @@ interface Core {
 }
 
 /** Один проход: слои субтитров во временные ролики, затем ffmpeg собирает всё в outPath. Прогресс — на шкале 0..1. */
-async function renderCore(p: Project, o: Core, outPath: string, emit: (e: ProgressEvent) => void, cancel: CancelToken, prefix = ''): Promise<number> {
+async function renderCore(project: Project, o: Core, outPath: string, emit: (e: ProgressEvent) => void, cancel: CancelToken, prefix = ''): Promise<number> {
+  // переходы на стыках действуют в экспорте так же, как в предпросмотре
+  const p = resolveTransitions(project)
   const layers = o.burn ? subtitleLayers(p) : []
   // надписи рисуются картинками (скрытая дорожка надпись скрывает)
   const hiddenTracks = new Set(p.tracks.filter((t) => t.hidden).map((t) => t.id))

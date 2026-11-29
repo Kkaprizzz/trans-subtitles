@@ -55,6 +55,7 @@ import ClipsDialog, { type ClipsParams } from './ClipsDialog'
 import { toRef } from './mediaRef'
 import ExportDialog from './ExportDialog'
 import PausesDialog from './PausesDialog'
+import { before, halfOf, joins, resolveTransitions, setTransition, TRANSITION_DUR, type TransitionType } from '../../../shared/transitions'
 import { duckLine, levelLine, speechCandidates, speechSpans } from '../../../shared/autoGain'
 import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector from './Inspector'
@@ -388,6 +389,8 @@ export default function Editor(p: Props): React.JSX.Element {
   const focusRef = useRef(focusRange)
   focusRef.current = focusRange
   const clipView = useMemo(() => (focusClip && focusAt ? { mediaId: focusClip.mediaId, mode: focusClip.framing, offsetX: focusClip.offsetX, look: focusClip.look ?? null, start: focusAt.start, end: focusAt.end } : null), [focusClip?.mediaId, focusClip?.framing, focusClip?.offsetX, focusClip?.look, focusAt?.start, focusAt?.end, !!focusAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** проект с развёрнутыми переходами: его показывает плеер */
+  const playProject = useMemo(() => resolveTransitions(project), [project])
   /** вертикальный кадр: проект 9:16 или режим клипа */
   const portrait = !!clipView || (!!project.canvas && project.canvas.h > project.canvas.w)
   // у выделенного одного куска картинки (видео, оверлей, стоп-кадр) в превью рамка: тянуть — положение, угол — масштаб
@@ -994,6 +997,45 @@ export default function Editor(p: Props): React.JSX.Element {
     }
   }
 
+  // --- переходы ---
+  const [selectedJoin, setSelectedJoin] = useState<string | null>(null)
+  useEffect(() => {
+    if (selected.length > 0 || selectedClip) setSelectedJoin(null)
+  }, [selected, selectedClip])
+  const joinInfo = useMemo(() => (selectedJoin ? joins(project).find((j) => j.id === selectedJoin) ?? null : null), [project, selectedJoin])
+  const selectJoin = (id: string | null): void => {
+    setSelectedJoin(id)
+    if (id) {
+      setSelected([])
+      setSelectedClip(null)
+    }
+  }
+  /** Поставить переход на стык перед куском (по умолчанию — на выделенный). Длительность прежняя, если переход уже был. */
+  const applyTransition = (type: TransitionType, id?: string): void => {
+    const bId = id ?? selectedJoin
+    if (!bId) return p.onError('Выдели стык кусков на таймлайне: значок между ними')
+    const pr = projectRef.current
+    const b = pr.items.find((i) => i.id === bId)
+    const a = b && before(pr, b)
+    if (!b || !a) return p.onError('Переход ставится на стык двух соседних кусков')
+    const tr = { type, dur: b.tin?.dur ?? TRANSITION_DUR.default }
+    const half = halfOf(pr, a, b, tr)
+    if (half < 0.03) return p.onError(type === 'dissolve' ? 'У краёв файлов нет запаса для наплыва: попробуй «Через чёрное»' : 'Куски слишком короткие для перехода')
+    const r = setTransition(pr, bId, tr)
+    if (r.error) return p.onError(r.error)
+    commit(r.p)
+    p.onError(null)
+    setSelectedJoin(bId)
+    if (half * 2 < tr.dur - 0.01) flash(`Запаса мало: переход ${(half * 2).toFixed(1).replace('.', ',')} с`)
+  }
+  const joinDuration = (dur: number): void => {
+    const b = joinInfo && projectRef.current.items.find((i) => i.id === joinInfo.b)
+    if (b?.tin) commit(setTransition(projectRef.current, b.id, { ...b.tin, dur }).p, `tr-${b.id}`)
+  }
+  const removeTransition = (): void => {
+    if (joinInfo) commit(setTransition(projectRef.current, joinInfo.b, null).p)
+  }
+
   // --- автолинии громкости ---
   const [audioBusy, setAudioBusy] = useState(false)
   /** «Выровнять голос»: линия громкости куска по громкости его фраз. */
@@ -1533,6 +1575,7 @@ export default function Editor(p: Props): React.JSX.Element {
         onBannerRemove={(id) => void window.api.removeBanner(id).then(applyBanners, (e: unknown) => p.onError(clean(e)))}
         onBannerRename={(id, name) => void window.api.renameBanner(id, name).then(applyBanners, (e: unknown) => p.onError(clean(e)))}
         onShape={addShapeHere}
+        onTransition={(t) => applyTransition(t)}
         onEffect={(t) => applyEffect(t)}
         onText={addTextHere}
       />
@@ -1540,7 +1583,7 @@ export default function Editor(p: Props): React.JSX.Element {
       <section className="ed-center">
         <div style={{ display: viewing ? 'none' : 'contents' }}>
         <Player
-          project={project}
+          project={playProject}
           time={time}
           playing={playing}
           previews={previews}
@@ -1605,7 +1648,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onStyleReset={() => commit({ ...projectRef.current, style: null }, 'style')}
         />
       ) : (
-        <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+        <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
       )}
 
       <section className="ed-timeline">
@@ -1710,6 +1753,9 @@ export default function Editor(p: Props): React.JSX.Element {
           onSelectClip={onSelectClip}
           onClipOpen={enterFocus}
           onMessage={(m) => p.onError(m)}
+          selectedJoin={selectedJoin}
+          onSelectJoin={selectJoin}
+          onDropTransition={(id, t) => applyTransition(t, id)}
           onDropEffect={(id, t) => applyEffect(t, id)}
           canPaste={clipCount > 0}
           onCopy={copySel}

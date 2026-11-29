@@ -8,6 +8,7 @@
  * на момент начала жеста, чтобы правки не накапливались. Метки — флажки на дорожке: тянутся по времени,
  * щелчок открывает окошко (текст, цвет, удалить).
  */
+import { TRANS_MIME, TRANSITIONS, joins, type TransitionType } from '../../../shared/transitions'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animSet } from '../../../shared/anim'
 import { gainAt } from '../../../shared/audio'
@@ -89,6 +90,10 @@ interface Props {
   onMessage(msg: string): void
   /** карточку эффекта бросили на кусок */
   onDropEffect(itemId: string, type: EffectType): void
+  /** выбранный стык (id куска после него) и действия со стыками */
+  selectedJoin: string | null
+  onSelectJoin(id: string | null): void
+  onDropTransition(itemId: string, type: TransitionType): void
   /** буфер копирования не пуст */
   canPaste: boolean
   onCopy(): void
@@ -375,6 +380,8 @@ function Tracks(p: Props): React.JSX.Element {
   const [view, setView] = useState<TimelineView>({ start: 0, pps: 20 })
   const [ghost, setGhost] = useState<{ id: string; trackId: string; start: number; top: number; height: number } | null>(null)
   const [fxOver, setFxOver] = useState<string | null>(null)
+  const [joinOver, setJoinOver] = useState<string | null>(null)
+  const joinList = useMemo(() => joins(p.project), [p.project])
   const [dropPrev, setDropPrev] = useState<DropPrev | null>(null)
   // вертикальная прокрутка дорожек (пикселей) и рамка выделения (углы: время и y по содержимому)
   const [scrollY, setScrollY] = useState(0)
@@ -1344,6 +1351,47 @@ function Tracks(p: Props): React.JSX.Element {
               </svg>
               {m.text && <span className="tr-marker-text">{m.text}</span>}
             </div>
+          )
+        })}
+        {joinList.map((j) => {
+          const row = rows.find((rr) => rr.track.id === j.trackId)
+          if (!row) return null
+          const x = timeToX(j.t, view)
+          if (x < -10 || x > w + 10) return null
+          const a = p.project.items.find((i) => i.id === j.a)
+          const b = p.project.items.find((i) => i.id === j.b)
+          // при сильном уменьшении значки сливаются в кашу: у стыка без перехода их не рисуем
+          if (!j.tr && a && b && (itemDur(a) * view.pps < 28 || itemDur(b) * view.pps < 28)) return null
+          return (
+            <button
+              key={j.id}
+              className={`tr-join${j.tr ? ' has' : ''}${p.selectedJoin === j.id ? ' sel' : ''}${joinOver === j.id ? ' over' : ''}`}
+              style={{ left: x, top: row.top + 4 }}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => p.onSelectJoin(j.id)}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes(TRANS_MIME)) return
+                e.preventDefault()
+                e.stopPropagation()
+                e.dataTransfer.dropEffect = 'copy'
+                setJoinOver(j.id)
+              }}
+              onDragLeave={() => setJoinOver((v) => (v === j.id ? null : v))}
+              onDrop={(e) => {
+                const type = e.dataTransfer.getData(TRANS_MIME)
+                if (!type) return
+                e.preventDefault()
+                e.stopPropagation()
+                setJoinOver(null)
+                p.onDropTransition(j.id, type as TransitionType)
+              }}
+              title={j.tr ? `${TRANSITIONS.find((t) => t.id === j.tr?.type)?.label} · ${j.tr.dur.toFixed(1)} с` : 'Стык: переход'}
+              aria-label="Переход на стыке"
+            >
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M2 4l5 4-5 4zM14 4L9 8l5 4z" />
+              </svg>
+            </button>
           )
         })}
         {p.focus && (

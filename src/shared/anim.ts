@@ -100,8 +100,9 @@ export function evalKeys(keys: Key[], base: number, t: number): number {
 
 /** d — длительность; sk — сколько уже прошло (анимации начала) или осталось после конца куска (анимации конца), см. Effect.skip. */
 export interface AnimSet {
-  fadeIn?: { d: number; sk: number }
-  fadeOut?: { d: number; sk: number }
+  /** lin — линейный ход (переходы между кусками); иначе плавный выход/вход */
+  fadeIn?: { d: number; sk: number; lin?: boolean }
+  fadeOut?: { d: number; sk: number; lin?: boolean }
   zoom?: { d: number; sk: number; a: number; dir: number }
   slideIn?: { d: number; sk: number; side: number }
   slideOut?: { d: number; sk: number; side: number }
@@ -120,8 +121,8 @@ export function animSet(effects: Effect[]): AnimSet {
     const d = Math.max(0.01, val('dur'))
     const t: EffectType = e.type
     const sk = t === 'fadeOut' || t === 'slideOut' ? (e.skipEnd ?? 0) : (e.skip ?? 0)
-    if (t === 'fadeIn') out.fadeIn = { d, sk }
-    else if (t === 'fadeOut') out.fadeOut = { d, sk }
+    if (t === 'fadeIn') out.fadeIn = { d, sk, lin: e.values.lin === 1 }
+    else if (t === 'fadeOut') out.fadeOut = { d, sk, lin: e.values.lin === 1 }
     else if (t === 'zoom') out.zoom = { d, sk, a: val('amount') / 100, dir: val('dir') >= 0.5 ? 1 : 0 }
     else if (t === 'slideIn') out.slideIn = { d, sk, side: Math.round(clamp(val('side'), 0, 3)) }
     else if (t === 'slideOut') out.slideOut = { d, sk, side: Math.round(clamp(val('side'), 0, 3)) }
@@ -159,9 +160,9 @@ export function animAt(src: AnimSource, len: number, t: number): Anim {
   let sc = evalKeys(src.keys.scale, f.scale, t) / 100
   let op = evalKeys(src.keys.opacity, f.opacity, t) / 100
   const a = animSet(src.effects)
-  if (a.fadeIn) op *= easeOut((t + a.fadeIn.sk) / a.fadeIn.d)
+  if (a.fadeIn) op *= a.fadeIn.lin ? clamp((t + a.fadeIn.sk) / a.fadeIn.d, 0, 1) : easeOut((t + a.fadeIn.sk) / a.fadeIn.d)
   // исчезновение: прозрачность падает по ease-in от прогресса выхода (1 − оставшаяся доля)
-  if (a.fadeOut) op *= 1 - easeIn(1 - clamp((len - t + a.fadeOut.sk) / a.fadeOut.d, 0, 1))
+  if (a.fadeOut) op *= a.fadeOut.lin ? clamp((len - t + a.fadeOut.sk) / a.fadeOut.d, 0, 1) : 1 - easeIn(1 - clamp((len - t + a.fadeOut.sk) / a.fadeOut.d, 0, 1))
   if (a.zoom) {
     const u = easeOut((t + a.zoom.sk) / a.zoom.d)
     sc *= 1 + a.zoom.a * (a.zoom.dir === 0 ? u : 1 - u)
@@ -434,8 +435,8 @@ export function animExpr(src: AnimSource, len: number, start: number, tv: 't' | 
 
   // прозрачность: база × появление × исчезновение
   const om: string[] = []
-  if (a.fadeIn) om.push(EOUT(CL01(`(${rel}+${f6(a.fadeIn.sk)})/${f6(a.fadeIn.d)}`)))
-  if (a.fadeOut) om.push(`(1-${EIN(`(1-${CL01(`(${L}-${rel}+${f6(a.fadeOut.sk)})/${f6(a.fadeOut.d)}`)})`)})`)
+  if (a.fadeIn) om.push(a.fadeIn.lin ? CL01(`(${rel}+${f6(a.fadeIn.sk)})/${f6(a.fadeIn.d)}`) : EOUT(CL01(`(${rel}+${f6(a.fadeIn.sk)})/${f6(a.fadeIn.d)}`)))
+  if (a.fadeOut) om.push(a.fadeOut.lin ? CL01(`(${L}-${rel}+${f6(a.fadeOut.sk)})/${f6(a.fadeOut.d)}`) : `(1-${EIN(`(1-${CL01(`(${L}-${rel}+${f6(a.fadeOut.sk)})/${f6(a.fadeOut.d)}`)})`)})`)
   const ko = keyed('opacity')
   const opacity: Expr = !ko && om.length === 0 ? { c: clamp(f.opacity / 100, 0, 1) } : { e: `clip((${ko ?? f6(f.opacity)})/100${om.map((m) => `*${m}`).join('')},0,1)` }
 

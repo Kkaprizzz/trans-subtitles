@@ -70,6 +70,22 @@ try {
   }
   cdp('eval', "document.querySelector('.modal button[aria-label=Закрыть]')?.click()")
 
+  // 3b. переход на стыке после разрезания: значок, карточка «Наплыв», экспорт не виснет
+  clickText('Переходы')
+  await sleep(300)
+  check(evalJs("(()=>{const j=document.querySelector('.tr-join'); if(!j) return false; j.click(); return true})()"), 'на стыке есть значок перехода')
+  await sleep(300)
+  evalJs("(()=>{[...document.querySelectorAll('.fx-card')].find(c=>c.innerText.includes('Наплыв')).click(); return true})()")
+  await sleep(400)
+  check((await bodyText()).includes('Длина, с'), 'у стыка появились тип и длительность')
+  for (const f of readdirSync(out)) rmSync(join(out, f))
+  cdp('click', '1715', '22')
+  await sleep(700)
+  clickText('Экспортировать')
+  for (let i = 0; i < 60 && !(await bodyText()).includes('Готово за'); i++) await sleep(500)
+  check((await bodyText()).includes('Готово за'), 'экспорт с наплывом завершился')
+  cdp('eval', "document.querySelector('.modal button[aria-label=Закрыть]')?.click()")
+
   // 4. пропавший файл: проект открывается, экспорт говорит правду, «Найти файл…» на месте
   cdp('key', 'KeyW', 'ctrl')
   await sleep(500)

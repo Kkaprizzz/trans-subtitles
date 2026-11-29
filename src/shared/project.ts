@@ -27,7 +27,7 @@ import { cleanShape, type Shape } from './shape.ts'
 import * as E from './edit.ts'
 import { DEFAULT_STYLE, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
-import { r3, even } from './num.ts'
+import { r3, even, clamp } from './num.ts'
 
 export interface MediaRef {
   id: string
@@ -64,6 +64,20 @@ export type ItemKind = 'media' | 'subs' | 'freeze' | 'text' | 'shape'
 /** Надпись или фигура: картинку рисует приложение (mediaId пустой, in = 0, out = длина). */
 export const isLayer = (it: { kind: ItemKind }): boolean => it.kind === 'text' || it.kind === 'shape'
 
+/** Переход на стыке кусков: «наплыв» или «через чёрное», длительность в секундах (логика — transitions.ts). */
+export interface Transition {
+  type: 'dissolve' | 'dip'
+  dur: number
+}
+
+/** Переход из файла проекта: мусор отбрасывается, длительность зажата в 0,1–2 с. */
+export const cleanTransition = (raw: unknown): Transition | null => {
+  if (!raw || typeof raw !== 'object') return null
+  const t = raw as Partial<Transition>
+  if (t.type !== 'dissolve' && t.type !== 'dip') return null
+  return { type: t.type, dur: r3(clamp(Number(t.dur) || 0.5, 0.1, 2)) }
+}
+
 export interface Item {
   id: string
   kind: ItemKind
@@ -97,6 +111,8 @@ export interface Item {
   face: FaceTrack | null
   /** для kind 'subs': id видеокуска, за которым едут субтитры; null — живут сами */
   link: string | null
+  /** переход на стыке с предыдущим куском дорожки (transitions.ts); действует, пока этот кусок стоит вплотную */
+  tin?: Transition | null
 }
 
 /** crop — кадр обрезается до вертикали; fit-blur — видео целиком поверх размытой копии самого себя */
@@ -569,7 +585,7 @@ export function splitItem(p: Project, id: string, t: number): { p: Project; id: 
     const k = splitKeys(it.keys, t - it.start)
     const fx = splitEffects(it.effects, itemDur(it), t - it.start)
     const l: Item = { ...it, out: r3(t - it.start), keys: k.left, effects: fx.left }
-    const r: Item = { ...it, id: uid('i'), start: r3(t), out: r3(itemEnd(it) - t), keys: k.right, effects: fx.right }
+    const r: Item = { ...it, id: uid('i'), start: r3(t), out: r3(itemEnd(it) - t), keys: k.right, effects: fx.right, tin: null }
     return { p: finish({ ...p, items: [...p.items.filter((x) => x.id !== id), l, r] }), id: r.id }
   }
   // стоп-кадр делится по длине: кадр (in) у обеих половин тот же
@@ -577,14 +593,14 @@ export function splitItem(p: Project, id: string, t: number): { p: Project; id: 
     const k = splitKeys(it.keys, t - it.start)
     const fx = splitEffects(it.effects, itemDur(it), t - it.start)
     const l: Item = { ...it, out: r3(it.in + (t - it.start)), keys: k.left, effects: fx.left }
-    const r: Item = { ...it, id: uid('i'), start: r3(t), out: r3(it.in + (itemEnd(it) - t)), keys: k.right, effects: fx.right }
+    const r: Item = { ...it, id: uid('i'), start: r3(t), out: r3(it.in + (itemEnd(it) - t)), keys: k.right, effects: fx.right, tin: null }
     return { p: finish({ ...p, items: [...p.items.filter((x) => x.id !== id), l, r] }), id: r.id }
   }
   const g = splitGain(it.gain, it.volume, cut)
   const k = splitKeys(it.keys, t - it.start)
   const fx = splitEffects(it.effects, itemDur(it), t - it.start)
   const left: Item = { ...it, out: cut, gain: g.left, keys: k.left, effects: fx.left }
-  const right: Item = { ...it, id: uid('i'), start: r3(t), in: cut, gain: g.right, keys: k.right, effects: fx.right }
+  const right: Item = { ...it, id: uid('i'), start: r3(t), in: cut, gain: g.right, keys: k.right, effects: fx.right, tin: null }
   // правая половина субтитров, связанных с этим видео, привязывается к правой половине видео
   const rightSubs: Item[] =
     it.kind === 'media'
@@ -1071,7 +1087,8 @@ export function sanitizeProject(raw: unknown): Project | null {
             speed: kind === 'media' ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, num(i.speed, 1))) : 1,
             volume: Math.min(1, Math.max(0, num(i.volume, 1))),
             gain: kind === 'media' ? cleanPoints(i.gain) : [],
-            link: kind === 'subs' && typeof i.link === 'string' ? i.link : null
+            link: kind === 'subs' && typeof i.link === 'string' ? i.link : null,
+            tin: kind === 'media' ? cleanTransition(i.tin) : null
           }
         })
         .filter((i) => i.out - i.in >= MIN_ITEM / 2)

@@ -5,7 +5,8 @@ import { addMedia, addSubtitles, applyRecognized, insertMedia, moveItem, newProj
 const V = (path, duration, extra = {}) => ({ path, name: path, duration, hasVideo: true, hasAudio: true, width: 1280, height: 720, fps: 25, needsPreview: false, ...extra })
 const MUSIC = { path: '/m.mp3', name: 'm', duration: 30, hasVideo: false, hasAudio: true, needsPreview: false }
 const argsOf = (cmd) => cmd.args
-const graphOf = (cmd) => cmd.args[cmd.args.indexOf('-filter_complex') + 1]
+// все графы команды (видео и звук идут отдельными -filter_complex)
+const graphOf = (cmd) => cmd.args.filter((a, i) => cmd.args[i - 1] === '-filter_complex').join(';')
 const inputsOf = (cmd) => cmd.args.flatMap((x, i) => (x === '-i' ? [cmd.args[i + 1]] : []))
 
 let p = newProject('E')

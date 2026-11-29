@@ -38,7 +38,7 @@ export function detachAudio(p: Project, id: string): { p: Project; id: string; e
   if (locked(p, it)) return { p, id: '', error: 'Дорожка закреплена: открепи её' }
   const placed = placeFree(p, 'audio', it.start, itemEnd(it))
   // у звукового куска картинки нет: эффекты, кадр и ключи остаются у видео
-  const sound: Item = { ...it, id: uid('i'), trackId: placed.id, audio: true, link: null, effects: [], frame: { ...DEFAULT_FRAME }, keys: noKeys(), face: null }
+  const sound: Item = { ...it, id: uid('i'), trackId: placed.id, audio: true, link: null, effects: [], frame: { ...DEFAULT_FRAME }, keys: noKeys(), face: null, tin: null }
   const video: Item = { ...it, audio: false, volume: 1, gain: [] }
   return { p: finish({ ...placed.p, items: [...placed.p.items.map((x) => (x.id === id ? video : x)), sound] }), id: sound.id }
 }
@@ -746,7 +746,7 @@ export function pasteItems(p: Project, entries: ClipEntry[], at: number): { p: P
     const end = start + itemDur(it)
     const own = cur.tracks.find((t) => t.id === it.trackId && t.kind === e.kind)
     const target = own && !own.locked && fits(cur, own.id, start, end) ? { p: cur, id: own.id } : placeFree(cur, e.kind, start, end, own?.id)
-    const copy: Item = { ...(JSON.parse(JSON.stringify(it)) as Item), id: uid('i'), trackId: target.id, start }
+    const copy: Item = { ...(JSON.parse(JSON.stringify(it)) as Item), id: uid('i'), trackId: target.id, start, tin: null }
     idMap.set(it.id, copy.id)
     ids.push(copy.id)
     cur = { ...target.p, items: [...target.p.items, copy] }
