@@ -5,7 +5,7 @@
 import { errorText as clean } from '../../../shared/errors'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { fmtTime, plural } from '../format'
-import { addEffect, applyFaceTrack, canHaveEffects, copyItems, dropOnTimeline, duplicateItems, hasFrameCrop, insertFreeze, insertText, joinSelected, pasteItems, patchPlate, patchShape, setPropAt, toggleFlip, type ClipEntry, type DropSpec } from '../../../shared/mix'
+import { addEffect, applyFaceTrack, canHaveEffects, copyItems, dropOnTimeline, duplicateItems, hasFrameCrop, insertFreeze, insertText, joinSelected, pasteItems, patchPlate, patchShape, setGainLine, setPropAt, toggleFlip, type ClipEntry, type DropSpec } from '../../../shared/mix'
 import { hasKeys } from '../../../shared/anim'
 import type { ShapeKind } from '../../../shared/shape'
 import type { DragKind } from './dragState'
@@ -55,6 +55,7 @@ import ClipsDialog, { type ClipsParams } from './ClipsDialog'
 import { toRef } from './mediaRef'
 import ExportDialog from './ExportDialog'
 import PausesDialog from './PausesDialog'
+import { duckLine, levelLine, speechCandidates, speechSpans } from '../../../shared/autoGain'
 import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector from './Inspector'
 import MediaPanel, { type LeftTab } from './MediaPanel'
@@ -993,6 +994,75 @@ export default function Editor(p: Props): React.JSX.Element {
     }
   }
 
+  // --- автолинии громкости ---
+  const [audioBusy, setAudioBusy] = useState(false)
+  /** «Выровнять голос»: линия громкости куска по громкости его фраз. */
+  const autoLevel = async (itemId: string, strength: number): Promise<void> => {
+    const pr = projectRef.current
+    const it = pr.items.find((i) => i.id === itemId)
+    const m = it && mediaOf(pr, it.mediaId)
+    if (!it || !m || !m.hasAudio) return
+    setAudioBusy(true)
+    p.onError(null)
+    try {
+      const wave = peaks[m.id] ?? (await window.api.peaks(m.path))
+      const line = levelLine(wave, pr.words[it.mediaId] ?? [], it.in, it.out, it.volume, strength)
+      if (!mounted.current) return
+      if (line.length === 0) return p.onError('Не нашлось речи, которую можно выровнять')
+      commit(setGainLine(projectRef.current, itemId, line))
+      flash('Громкость выровнена')
+    } catch (e) {
+      p.onError(clean(e))
+    } finally {
+      if (mounted.current) setAudioBusy(false)
+    }
+  }
+  /** «Приглушить под речь»: музыка тише, пока говорят в других файлах на таймлайне. Речь при необходимости распознаётся. */
+  const duckMusic = async (itemId: string, level: number, smooth: number): Promise<void> => {
+    if (asrBusy) return
+    let pr = projectRef.current
+    const it = pr.items.find((i) => i.id === itemId)
+    if (!it || it.kind !== 'media') return
+    const speakers = speechCandidates(pr, it)
+    if (speakers.length === 0) return p.onError('На таймлайне нет другого файла со звуком: приглушать не под что')
+    setAudioBusy(true)
+    p.onError(null)
+    try {
+      const jobs = neededRanges(pr, speakers)
+      if (jobs.length > 0) {
+        if (!(await ensureModel())) return
+        cancelledRef.current = false
+        setAsrBusy(true)
+        setProgress(null)
+        try {
+          const results = await recognize(pr, jobs, 'Речь для приглушения')
+          if (!mounted.current) return
+          if (cancelledRef.current) throw new Error('Отменено')
+          commit(applyAll(projectRef.current, results))
+        } finally {
+          if (mounted.current) {
+            setAsrBusy(false)
+            setProgress(null)
+          }
+        }
+      }
+      pr = projectRef.current
+      const cur = pr.items.find((i) => i.id === itemId)
+      if (!cur) return
+      const line = duckLine(speechSpans(pr, cur, speakers), cur.in, cur.out, cur.volume, level, smooth)
+      if (line.length === 0) return p.onError('В этом месте на таймлайне нет речи')
+      commit(setGainLine(projectRef.current, itemId, line))
+      flash('Музыка приглушена под речь')
+    } catch (e) {
+      if (mounted.current) {
+        if (clean(e) === 'Отменено') flash('Отменено')
+        else p.onError(clean(e))
+      }
+    } finally {
+      if (mounted.current) setAudioBusy(false)
+    }
+  }
+
   // --- «Паузы» ---
   /** Где искать: выделенное; иначе видео на таймлайне; иначе звуковые файлы. */
   const pauseTargets = (pr: Project): Item[] => {
@@ -1535,7 +1605,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onStyleReset={() => commit({ ...projectRef.current, style: null }, 'style')}
         />
       ) : (
-        <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} />
+        <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
       )}
 
       <section className="ed-timeline">

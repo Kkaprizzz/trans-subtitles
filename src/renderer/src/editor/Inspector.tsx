@@ -10,6 +10,7 @@ import { SHAPE_LIMITS, shapeLabel } from '../../../shared/shape'
 import { canHaveEffects, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
 import { itemDur, itemEnd, LOOK_RANGES, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type ClipLook, type Item, type Project } from '../../../shared/project'
 import StylePanel from '../StylePanel'
+import AudioRows from './AudioRows'
 import { MARKER_PALETTE } from './Tracks'
 import { fmtTime } from '../format'
 
@@ -32,6 +33,10 @@ interface Props {
   clip: Clip | null
   onFocusClip(id: string): void
   onClipGone(): void
+  /** автолинии громкости куска: выровнять голос, приглушить под речь */
+  onAutoLevel(itemId: string, strength: number): void
+  onDuck(itemId: string, level: number, smooth: number): void
+  audioBusy: boolean
 }
 
 const CANVASES = [
@@ -805,7 +810,7 @@ function ShapePanel(p: { project: Project; item: Item; time: number; getTime(): 
 }
 
 /** Видео, баннер, стоп-кадр: вкладки «Кусок», «Кадр», «Анимация», «Эффекты». */
-function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): number; onCommit(next: Project, key?: string): void; onMessage(msg: string): void; onFace(itemId: string): void }): React.JSX.Element | null {
+function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): number; onCommit(next: Project, key?: string): void; onMessage(msg: string): void; onFace(itemId: string): void; onAutoLevel(itemId: string, strength: number): void; onDuck(itemId: string, level: number, smooth: number): void; audioBusy: boolean }): React.JSX.Element | null {
   const pr = p.project
   const one = p.item
   const m = mediaOf(pr, one.mediaId)
@@ -835,6 +840,9 @@ function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): n
           </dl>
           <SpeedRow project={pr} ids={[one.id]} onCommit={p.onCommit} onMessage={p.onMessage} />
           {one.kind === 'freeze' && <FreezeRow key={one.id} project={pr} item={one} onCommit={p.onCommit} onMessage={p.onMessage} />}
+          {one.kind === 'media' && m.hasAudio && (
+            <AudioRows busy={p.audioBusy} canDuck={pr.items.some((i) => i.kind === 'media' && i.id !== one.id && !!mediaOf(pr, i.mediaId)?.hasAudio)} onLevel={(s) => p.onAutoLevel(one.id, s)} onDuck={(l, sm) => p.onDuck(one.id, l, sm)} />
+          )}
           {subsOf(pr, one.id).length > 0 && (
             <div className="insp-link">
               <span className="dim">Субтитры едут вместе с этим видео</span>
@@ -862,7 +870,7 @@ function Inspector(p: Props): React.JSX.Element {
   if (one && one.kind === 'shape') return <ShapePanel key={one.id} project={pr} item={one} time={p.time} getTime={p.getTime} onCommit={p.onCommit} />
   if (one && one.kind === 'text') return <TextPanel key={one.id} project={pr} item={one} time={p.time} getTime={p.getTime} onCommit={p.onCommit} />
 
-  if (one && m) return <ItemPanel key={one.id} project={pr} item={one} time={p.time} getTime={p.getTime} onCommit={p.onCommit} onMessage={p.onMessage} onFace={p.onFace} />
+  if (one && m) return <ItemPanel key={one.id} project={pr} item={one} time={p.time} getTime={p.getTime} onCommit={p.onCommit} onMessage={p.onMessage} onFace={p.onFace} onAutoLevel={p.onAutoLevel} onDuck={p.onDuck} audioBusy={p.audioBusy} />
 
   const cv = pr.canvas
   const cvId = cv ? `${cv.w}x${cv.h}` : ''

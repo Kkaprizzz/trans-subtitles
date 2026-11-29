@@ -2,7 +2,7 @@
  * Звук и склейка кусков: отделить звук от видео и вернуть, соединить разрезанные куски, линия громкости.
  * Операции чистые, как в project.ts; запрет на закреплённой дорожке и причину отказа возвращают сами.
  */
-import { addPoint, clamp01, gainAt, mergeGain, movePoint } from './audio.ts'
+import { addPoint, clamp01, cleanPoints, gainAt, mergeGain, movePoint, type GainPoint } from './audio.ts'
 import { cleanKeys, evalKeys, joinEffects, KEY_PROPS, keysJoinGap, mergeKeys, moveKey, noKeys, propAt, setKey, type Key, type KeyProp } from './anim.ts'
 import { clampParam, EFFECTS, newEffect, type EffectType } from './effects.ts'
 import { DEFAULT_FRAME, fitSize, patchFrameValues, sameFrame, type Frame, type FrameKey } from './frame.ts'
@@ -189,6 +189,12 @@ const put = (p: Project, it: Item): Project => ({ ...p, items: p.items.map((x) =
 export function setBaseVolume(p: Project, id: string, v: number): Project {
   const it = find(p, id)
   return editable(p, it) ? put(p, { ...it, volume: Math.round(clamp01(v) * 1000) / 1000 }) : p
+}
+
+/** Подменяет линию громкости целиком (автовыравнивание и приглушение). Куски без звука и закреплённые не меняются. */
+export function setGainLine(p: Project, id: string, points: GainPoint[]): Project {
+  const it = find(p, id)
+  return editable(p, it) ? put(p, { ...it, gain: cleanPoints(points) }) : p
 }
 
 /** Новая точка в момент t таймлайна (уровень — текущий на линии, если v не задан). index — её номер или -1. */

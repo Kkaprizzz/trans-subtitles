@@ -2803,3 +2803,9 @@ textarea {
 .tp-safe.on {
   color: var(--accent);
 }
+
+.audio-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
