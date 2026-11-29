@@ -998,6 +998,23 @@ export default function Editor(p: Props): React.JSX.Element {
   }
 
   // --- переходы ---
+  /** магнит таймлайна: привязка при перетаскивании и подрезке; выбор помним */
+  const [magnet, setMagnet] = useState(() => {
+    try {
+      return localStorage.getItem('magnet') !== '0'
+    } catch {
+      return true
+    }
+  })
+  const toggleMagnet = (): void =>
+    setMagnet((v) => {
+      try {
+        localStorage.setItem('magnet', v ? '0' : '1')
+      } catch {
+        /* не критично */
+      }
+      return !v
+    })
   const [selectedJoin, setSelectedJoin] = useState<string | null>(null)
   useEffect(() => {
     if (selected.length > 0 || selectedClip) setSelectedJoin(null)
@@ -1717,6 +1734,9 @@ export default function Editor(p: Props): React.JSX.Element {
             <Icon d={I.plus} /> Клип
           </button>
           <span className="spacer" />
+          <button className={`btn ghost${magnet ? ' on' : ''}`} onClick={toggleMagnet} aria-pressed={magnet} title="Магнит: привязка при перетаскивании (Alt — наоборот)">
+            Магнит
+          </button>
           <button className="btn icon ghost" onClick={() => setZoomTick((z) => ({ n: z.n + 1, factor: 1 / 1.5 }))} title="Отдалить (Ctrl+−)" aria-label="Отдалить">
             <Icon d={I.minus} />
           </button>
@@ -1753,6 +1773,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onSelectClip={onSelectClip}
           onClipOpen={enterFocus}
           onMessage={(m) => p.onError(m)}
+          magnet={magnet}
           selectedJoin={selectedJoin}
           onSelectJoin={selectJoin}
           onDropTransition={(id, t) => applyTransition(t, id)}

@@ -1147,6 +1147,13 @@ textarea {
   background: var(--accent);
   pointer-events: none;
 }
+/* линия привязки при перетаскивании куска: заметнее обычной */
+.tr-snap.live {
+  width: 2px;
+  margin-left: -1px;
+  z-index: 60;
+  box-shadow: 0 0 6px var(--accent);
+}
 .tr-playhead {
   position: absolute;
   top: 0;

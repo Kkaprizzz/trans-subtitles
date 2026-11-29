@@ -8,6 +8,7 @@
  * на момент начала жеста, чтобы правки не накапливались. Метки — флажки на дорожке: тянутся по времени,
  * щелчок открывает окошко (текст, цвет, удалить).
  */
+import { WORD_SNAP_PPS, exceptFor, snapPoint, snapSpan, snapTargets, type SnapTarget } from '../../../shared/snap'
 import { TRANS_MIME, TRANSITIONS, joins, type TransitionType } from '../../../shared/transitions'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animSet } from '../../../shared/anim'
@@ -31,7 +32,6 @@ import {
   moveMarker,
   patchMarker,
   projectDuration,
-  snapPoints,
   srcToTl,
   tlToSrc,
   snapTo,
@@ -90,6 +90,8 @@ interface Props {
   onMessage(msg: string): void
   /** карточку эффекта бросили на кусок */
   onDropEffect(itemId: string, type: EffectType): void
+  /** магнит включён: привязка при перетаскивании и подрезке */
+  magnet: boolean
   /** выбранный стык (id куска после него) и действия со стыками */
   selectedJoin: string | null
   onSelectJoin(id: string | null): void
@@ -123,7 +125,7 @@ const GAIN_PAD = 4
 const H_AUDIO = 46
 const H_CLIPS = 30
 const GAP = 4
-const SNAP_PX = 8
+const SNAP_PX = 12
 const MAX_PPS = 300
 
 interface Row {
@@ -553,6 +555,19 @@ function Tracks(p: Props): React.JSX.Element {
     return { x: e.clientX - (r?.left ?? 0), y: y < RULER ? y : y + sy }
   }
   const tol = SNAP_PX / view.pps
+  /** Магнит включён? Alt на время перетаскивания меняет выбор на обратный. */
+  const magnetOn = (alt: boolean): boolean => p.magnet !== alt
+  /** Цели привязки: края всех кусков, ноль, курсор, метки, рамки клипов и (при крупном масштабе) границы слов. */
+  const targetsFor = (except: string[]): SnapTarget[] =>
+    snapTargets(p.project, {
+      except,
+      cursor: p.time,
+      clips: p.clips.flatMap((c) => (c.at ? [{ start: c.at.start, end: c.at.end }] : [])),
+      words: view.pps >= WORD_SNAP_PPS ? p.words : undefined
+    })
+  /** Вертикальная линия привязки: видна, пока кусок прилип. */
+  const [guideT, setGuideT] = useState<number | null>(null)
+  const setGuide = (t: number | null): void => setGuideT((g) => (g === t ? g : t))
   const rowAt = (y: number): Row | 'above' | 'below' | 'clips' | null => {
     if (y < RULER) return null
     const { rows: bRows, clipsTop: bClips } = baseLayout
@@ -916,7 +931,7 @@ function Tracks(p: Props): React.JSX.Element {
       if (!it) return
       let t = xToTime(x, view)
       // точки липнут к краям куска и курсору (Alt — свободно)
-      if (!e.altKey) t = snapTo(t, [it.start, itemEnd(it), p.time], tol)
+      if (magnetOn(e.altKey)) t = snapTo(t, [it.start, itemEnd(it), p.time], tol)
       p.onCommit(moveGainPoint(d.p0, d.id, d.idx, t, 1 - (y - d.top - GAIN_PAD) / (d.h - 2 * GAIN_PAD)), `gp-${d.id}-${d.idx}`)
       showGainTip(e, y, d.top, d.h)
       return
@@ -938,11 +953,15 @@ function Tracks(p: Props): React.JSX.Element {
       p.onCommit(setClipEdge(d.p0, d.id, d.edge, src), `clip-${d.id}-${d.edge}`)
       return
     }
-    const snapOn = !e.altKey
+    const snapOn = magnetOn(e.altKey)
     if (d.kind === 'trim') {
       d.moved = true
       let t = xToTime(x, view)
-      if (snapOn) t = snapTo(t, [...snapPoints(d.p0, d.id), p.time], tol)
+      if (snapOn) {
+        const sn = snapPoint(t, targetsFor(exceptFor(d.p0, d.id)), tol)
+        t = sn.t
+        setGuide(sn.hit)
+      } else setGuide(null)
       // у стоп-кадра правый край меняет длину, и правая часть дорожки едет вместе с ним
       const fz = d.p0.items.find((i) => i.id === d.id)
       if (fz?.kind === 'freeze') {
@@ -959,11 +978,10 @@ function Tracks(p: Props): React.JSX.Element {
     const kind = itemTrackKind(d.p0, it)
     let start = Math.max(0, xToTime(x, view) - d.grab)
     if (snapOn) {
-      const pts = [...snapPoints(d.p0, d.id), p.time]
-      const s1 = snapTo(start, pts, tol)
-      const s2 = snapTo(start + itemDur(it), pts, tol) - itemDur(it)
-      start = Math.abs(s1 - start) <= Math.abs(s2 - start) ? s1 : s2
-    }
+      const sn = snapSpan(start, itemDur(it), targetsFor(exceptFor(d.p0, d.id)), tol)
+      start = sn.start
+      setGuide(sn.hit)
+    } else setGuide(null)
     const own = rows.find((rr) => rr.track.id === it.trackId)
     const r = rowAt(y)
     let trackId = it.trackId
@@ -988,6 +1006,7 @@ function Tracks(p: Props): React.JSX.Element {
   const onUp = (): void => {
     const d = dragRef.current
     setGainTip(null)
+    setGuide(null)
     if (d?.kind === 'marquee') {
       // без протяжки это щелчок по пустому месту: снимает выделение (Ctrl/Shift — нет) и ставит курсор
       if (!d.moved) {
@@ -1039,7 +1058,7 @@ function Tracks(p: Props): React.JSX.Element {
     const { x, y } = local(e)
     const r = rowAt(y)
     const raw = Math.max(0, xToTime(x, view))
-    const at = snapTo(raw, [...snapPoints(p.project), p.time], tol)
+    const at = magnetOn(e.altKey) ? snapPoint(raw, targetsFor([]), tol).t : raw
     const track = r === 'above' || r === 'below' ? NEW_TRACK : r && typeof r === 'object' ? r.track.id : null
     const res = p.previewDrop(kind, d.id, track, at)
     const it = res?.p.items.find((i) => i.id === res.id)
@@ -1072,7 +1091,8 @@ function Tracks(p: Props): React.JSX.Element {
     e.preventDefault()
     const { x, y } = local(e)
     const r = rowAt(y)
-    const at = snapTo(Math.max(0, xToTime(x, view)), [...snapPoints(p.project), p.time], tol)
+    const rawAt = Math.max(0, xToTime(x, view))
+    const at = magnetOn(e.altKey) ? snapPoint(rawAt, targetsFor([]), tol).t : rawAt
     const track = r === 'above' || r === 'below' ? NEW_TRACK : r && typeof r === 'object' ? r.track.id : null
     if (id) p.onDropMedia(id, track, at)
     else if (bannerId) p.onDropBanner(bannerId, track, at)
@@ -1353,6 +1373,7 @@ function Tracks(p: Props): React.JSX.Element {
             </div>
           )
         })}
+        {guideT !== null && <div className="tr-snap live" style={{ left: Math.round(timeToX(guideT, view)), top: RULER, height: Math.max(h, bottom) - RULER }} />}
         {joinList.map((j) => {
           const row = rows.find((rr) => rr.track.id === j.trackId)
           if (!row) return null
