@@ -60,6 +60,9 @@ export function matchesPreset(current: SubtitleStyle, style: Partial<SubtitleSty
   return Object.keys(patch).every((k) => (current as unknown as Record<string, unknown>)[k] === patch[k])
 }
 
+/** Показывать безопасную зону в интерфейсе (кнопка «Зона», рамка, подсказка у «По вертикали»). Выключено: без доработки толку нет, код оставлен. */
+export const SAFE_ZONE_UI = false
+
 /** Безопасная зона вертикального кадра (TikTok, Shorts, Reels), % кадра: отступы от краёв. */
 export const SAFE_ZONE = { top: 12, bottom: 22, left: 5, right: 14 }
 

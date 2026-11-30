@@ -1,5 +1,5 @@
 import { FONTS, fontById, nearestWeight, WEIGHT_LABELS } from '../../shared/fonts'
-import { safeWarning } from '../../shared/stylePresets'
+import { SAFE_ZONE_UI, safeWarning } from '../../shared/stylePresets'
 import type { CaptionMode, EnterType, SubtitleStyle } from '../../shared/timeline'
 import StylePresetRow from './StylePresetRow'
 
@@ -212,7 +212,7 @@ export default function StylePanel({ style: s, onChange, onReset, portrait }: Pr
 
       <Group title="Положение">
         <Num label="По вертикали" value={s.posY} min={5} max={95} step={0.5} unit="%" title="Центр блока сверху вниз" onChange={(v) => onChange({ posY: v })} />
-        {portrait && safeWarning(s.posY) && <p className="hint warn">{safeWarning(s.posY)}</p>}
+        {SAFE_ZONE_UI && portrait && safeWarning(s.posY) && <p className="hint warn">{safeWarning(s.posY)}</p>}
         <Num label="Ширина блока" value={s.blockWidth} min={30} max={100} unit="%" onChange={(v) => onChange({ blockWidth: Math.round(v) })} />
         <Num
           label="Макс. строк"

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { fmtTime, plural } from '../format'
 import { addEffect, applyFaceTrack, canHaveEffects, copyItems, dropOnTimeline, duplicateItems, hasFrameCrop, insertFreeze, insertText, joinSelected, pasteItems, patchPlate, patchShape, setGainLine, setPropAt, toggleFlip, type ClipEntry, type DropSpec } from '../../../shared/mix'
 import { hasKeys } from '../../../shared/anim'
+import { SAFE_ZONE_UI } from '../../../shared/stylePresets'
 import type { ShapeKind } from '../../../shared/shape'
 import type { DragKind } from './dragState'
 import type { DlTask } from '../../../shared/download'
@@ -265,7 +266,7 @@ export default function Editor(p: Props): React.JSX.Element {
   const [clipsOpen, setClipsOpen] = useState(false)
   /** окно «Паузы»: id кусков, в которых ищем */
   const [pauseIds, setPauseIds] = useState<string[] | null>(null)
-  /** рамка безопасной зоны в превью; помним выбор между запусками */
+  /** рамка безопасной зоны в превью; помним выбор между запусками. Пока выключена из интерфейса (SAFE_ZONE_UI), код оставлен */
   const [safeZone, setSafeZone] = useState(() => {
     try {
       return localStorage.getItem('safe-zone') === '1'
@@ -1753,7 +1754,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onEditCommit={commitEdit}
           onEditCancel={() => setEditWord(null)}
           clipView={clipView}
-          safeZone={safeZone}
+          safeZone={SAFE_ZONE_UI && safeZone}
           onBuffering={(b) => {
             bufferingRef.current = b
           }}
@@ -1779,7 +1780,7 @@ export default function Editor(p: Props): React.JSX.Element {
           muted={master.muted}
           onVolume={master.setVolume}
           onToggleMute={master.toggleMute}
-          safeZone={portrait ? { on: safeZone, toggle: toggleSafeZone } : undefined}
+          safeZone={SAFE_ZONE_UI && portrait ? { on: safeZone, toggle: toggleSafeZone } : undefined}
           info={clipView ? `1080×1920 · ${project.fps} fps` : `${project.canvas ? `${project.canvas.w}×${project.canvas.h}` : 'кадр — по первому видео'} · ${project.fps} fps`}
         />
         </div>
