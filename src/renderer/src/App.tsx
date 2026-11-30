@@ -9,12 +9,14 @@ import './editor/editor.css'
 import Editor, { type EditorCommands, type EditorState } from './editor/Editor'
 import { AboutDialog, HotkeysDialog } from './editor/InfoDialogs'
 import MenuBar, { type Menu } from './editor/MenuBar'
+import PublishDialog from './editor/PublishDialog'
 import SettingsDialog, { type SettingsSection } from './editor/SettingsDialog'
+import YoutubeMenu from './editor/YoutubeMenu'
 import StartScreen from './editor/StartScreen'
 import { hideSplash, splashStep } from './splash'
 import { BrandMark } from './BrandMark'
 
-type Dialog = null | { kind: 'settings'; section: SettingsSection } | { kind: 'hotkeys' } | { kind: 'about' }
+type Dialog = null | { kind: 'settings'; section: SettingsSection } | { kind: 'publish' } | { kind: 'hotkeys' } | { kind: 'about' }
 
 export default function App(): React.JSX.Element {
   const [projectId, setProjectId] = useState<string | null>(null)
@@ -143,6 +145,7 @@ export default function App(): React.JSX.Element {
         { label: 'Добавить медиа…', shortcut: 'Ctrl+I', disabled: !inEditor, action: () => c()?.addMedia() },
         { label: 'Скачать по ссылке…', disabled: !inEditor, action: () => c()?.download() },
         { label: 'Экспорт видео…', shortcut: 'Ctrl+E', disabled: !inEditor || !ed?.canExport, action: () => c()?.exportVideo() },
+        { label: 'Публикация на YouTube…', action: () => setDialog({ kind: 'publish' }) },
         'sep',
         { label: 'Закрыть проект', shortcut: 'Ctrl+W', disabled: !inEditor, action: () => void c()?.close() },
         { label: 'Выход', shortcut: 'Ctrl+Q', action: () => void quit() }
@@ -192,6 +195,7 @@ export default function App(): React.JSX.Element {
         { label: 'ИИ для «Нарезки»…', action: settings('ai') },
         'sep',
         { label: 'Экспорт…', action: settings('export') },
+        { label: 'YouTube…', action: settings('youtube') },
         { label: 'Скачивание…', action: settings('download') },
         { label: 'Новый проект…', action: settings('project') },
         'sep',
@@ -235,6 +239,7 @@ export default function App(): React.JSX.Element {
             ×
           </button>
         )}
+        {inEditor && <YoutubeMenu onOpenSettings={(section) => setDialog({ kind: 'settings', section })} onOpenPublish={() => setDialog({ kind: 'publish' })} />}
         {inEditor && (
           <button className="btn primary" onClick={() => c()?.exportVideo()} disabled={!ed.canExport} title="Экспорт видео (Ctrl+E)">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
@@ -275,12 +280,14 @@ export default function App(): React.JSX.Element {
           onState={setEd}
           blocked={dialog !== null}
           onOpenSettings={(section) => setDialog({ kind: 'settings', section })}
+          onOpenPublish={() => setDialog({ kind: 'publish' })}
         />
       ) : (
         <StartScreen key={listTick} onOpen={(id) => setProjectId(id)} onError={onError} />
       )}
 
       {dialog?.kind === 'settings' && <SettingsDialog section={dialog.section} progress={progress} onClose={() => setDialog(null)} />}
+      {dialog?.kind === 'publish' && <PublishDialog onClose={() => setDialog(null)} onOpenSettings={(section) => setDialog({ kind: 'settings', section })} />}
       {dialog?.kind === 'hotkeys' && <HotkeysDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'about' && <AboutDialog onClose={() => setDialog(null)} />}
 

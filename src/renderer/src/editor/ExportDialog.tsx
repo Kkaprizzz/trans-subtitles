@@ -5,12 +5,16 @@ import { orderedClips } from '../../../shared/cut'
 import { mediaOf, projectDuration, timelineWords, type Project } from '../../../shared/project'
 import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, type ExportResult, type H264Quality, type ProgressEvent, type RenderFormat } from '../../../shared/types'
 import { fmtTime } from '../format'
+import { refreshFiles, seedDrafts, type Seed } from './publishStore'
+import { setYt } from './ytStore'
 
 interface Props {
   project: Project
   progress: ProgressEvent | null
   onClose(): void
   onBusy(v: boolean): void
+  /** открыть окно публикации на YouTube (диалог экспорта закроется) */
+  onPublish(): void
 }
 
 interface Saved {
@@ -35,6 +39,8 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const [s, setS] = useState<Saved>({ format: 'h264', quality: 'medium', overlayFormat: 'animation', green: '#00FF00', side: 0, fps: 0 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // файл с подробностями сбоя ffmpeg (если он был записан)
+  const [log, setLog] = useState<string | null>(null)
   const [result, setResult] = useState<ExportResult | null>(null)
   const [clipsResult, setClipsResult] = useState<ClipsExportResult | null>(null)
   // режим «Папка клипов»: список рамок с галочками (по умолчанию — включённые и стоящие на таймлайне)
@@ -42,6 +48,8 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const [mode, setMode] = useState<'timeline' | 'clips'>(p.project.items.length === 0 ? 'clips' : 'timeline')
   const [picked, setPicked] = useState<Set<string>>(() => new Set(orderedClips(p.project).filter((c) => c.clip.enabled && (c.at || mediaOf(p.project, c.clip.mediaId))).map((c) => c.clip.id)))
   const [writeText, setWriteText] = useState(true)
+  // после экспорта есть ролики, которые можно выложить на YouTube
+  const [canPublish, setCanPublish] = useState(false)
   const cv = p.project.canvas ?? { w: 1920, h: 1080 }
   const short = Math.min(cv.w, cv.h)
   // выбранный размер, если он по-прежнему меньше проектного
@@ -58,23 +66,67 @@ export default function ExportDialog(p: Props): React.JSX.Element {
     void window.api.getAppSettings().then((st) => setS((x) => ({ ...x, format: st.exportFormat, quality: st.exportQuality })), () => {})
   }, [])
 
+  /** Запомнить поля новых роликов; если отмечен хотя бы один канал — сразу открыть окно публикации. */
+  const afterExport = async (seeds: Seed[]): Promise<void> => {
+    try {
+      seedDrafts(seeds)
+      const files = await refreshFiles()
+      const fit = seeds.some((x) => files.find((f) => f.path === x.path)?.problem === null)
+      setCanPublish(fit)
+      if (!fit) return
+      const yt = await window.api.ytGet()
+      setYt(yt)
+      if (yt.accounts.some((a) => a.selected)) p.onPublish()
+    } catch {
+      /* публикация — необязательное продолжение: экспорт уже готов */
+    }
+  }
+
+  /** Ошибка экспорта; для сбоя ffmpeg рядом появляется «Показать лог». */
+  const fail = (e: unknown): void => {
+    const msg = clean(e)
+    if (msg === 'Отменено') return
+    setError(msg)
+    void window.api.exportLog().then(setLog, () => {})
+  }
+
   const runClips = async (): Promise<void> => {
     setError(null)
+    setLog(null)
+    setCanPublish(false)
     setResult(null)
     setClipsResult(null)
     setBusy(true)
     p.onBusy(true)
     try {
-      const r = await window.api.exportClips(p.project, {
-        clipIds: list.filter((c) => picked.has(c.clip.id) && (c.at || mediaOf(p.project, c.clip.mediaId))).map((c) => c.clip.id),
-        quality: s.quality,
-        burnSubtitles: hasSubs,
-        writeText
-      })
-      if (r) setClipsResult(r)
+      const ids = list.filter((c) => picked.has(c.clip.id) && (c.at || mediaOf(p.project, c.clip.mediaId))).map((c) => c.clip.id)
+      const r = await window.api.exportClips(p.project, { clipIds: ids, quality: s.quality, burnSubtitles: hasSubs, writeText })
+      if (r) {
+        setClipsResult(r)
+        // ролики лежат в папке в том же порядке, что и рамки в списке
+        const mp4 = r.files.filter((f) => /\.mp4$/i.test(f))
+        const seeds = list
+          .filter((c) => ids.includes(c.clip.id))
+          .flatMap((c, i): Seed[] =>
+            mp4[i]
+              ? [
+                  {
+                    path: mp4[i],
+                    title: c.clip.title,
+                    description: c.clip.description,
+                    hashtags: c.clip.hashtags,
+                    text: (p.project.words[c.clip.mediaId] ?? [])
+                      .filter((w) => w.start >= c.clip.start - 0.01 && w.end <= c.clip.end + 0.01)
+                      .map((w) => w.text)
+                      .join(' ')
+                  }
+                ]
+              : []
+          )
+        void afterExport(seeds)
+      }
     } catch (e) {
-      const msg = clean(e)
-      if (msg !== 'Отменено') setError(msg)
+      fail(e)
     } finally {
       setBusy(false)
       p.onBusy(false)
@@ -83,6 +135,8 @@ export default function ExportDialog(p: Props): React.JSX.Element {
 
   const run = async (): Promise<void> => {
     setError(null)
+    setLog(null)
+    setCanPublish(false)
     setResult(null)
     setClipsResult(null)
     setBusy(true)
@@ -98,10 +152,12 @@ export default function ExportDialog(p: Props): React.JSX.Element {
         overlayFormat: s.overlayFormat,
         greenColor: s.green
       })
-      if (r) setResult(r)
+      if (r) {
+        setResult(r)
+        if (s.format === 'h264') void afterExport([{ path: r.path, title: '', description: '', hashtags: [], text: timelineWords(p.project).map((w) => w.text).join(' ') }])
+      }
     } catch (e) {
-      const msg = clean(e)
-      if (msg !== 'Отменено') setError(msg)
+      fail(e)
     } finally {
       setBusy(false)
       p.onBusy(false)
@@ -176,15 +232,34 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                   <span className="mono dim">{p.progress.label}</span>
                 </div>
               )}
-              {error && <p className="hint warn">{error}</p>}
+              {error && (
+                <p className="hint warn">
+                  {error}
+                  {log && (
+                    <>
+                      {' '}
+                      <button className="link" onClick={() => void window.api.revealFile(log)}>
+                        Показать лог
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
               {clipsResult && (
                 <p className="render-result">
                   <span>
                     Готово: {clipsResult.clips} клипов за {clipsResult.seconds.toFixed(0)} с, {fmtMB(clipsResult.bytes)}
                   </span>
-                  <button className="link" onClick={() => void window.api.revealFile(clipsResult.files[0])}>
-                    Показать папку
-                  </button>
+                  <span className="render-links">
+                    {canPublish && (
+                      <button className="link" onClick={p.onPublish}>
+                        Опубликовать…
+                      </button>
+                    )}
+                    <button className="link" onClick={() => void window.api.revealFile(clipsResult.files[0])}>
+                      Показать папку
+                    </button>
+                  </span>
                 </p>
               )}
             </>
@@ -268,15 +343,34 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               <span className="mono dim">{p.progress.label}</span>
             </div>
           )}
-          {error && <p className="hint warn">{error}</p>}
+          {error && (
+                <p className="hint warn">
+                  {error}
+                  {log && (
+                    <>
+                      {' '}
+                      <button className="link" onClick={() => void window.api.revealFile(log)}>
+                        Показать лог
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
           {result && (
             <p className="render-result">
               <span>
                 Готово за {result.seconds.toFixed(0)} с, {fmtMB(result.bytes)}
               </span>
-              <button className="link" onClick={() => void window.api.revealFile(result.path)}>
-                Показать файл
-              </button>
+              <span className="render-links">
+                {canPublish && (
+                  <button className="link" onClick={p.onPublish}>
+                    Опубликовать…
+                  </button>
+                )}
+                <button className="link" onClick={() => void window.api.revealFile(result.path)}>
+                  Показать файл
+                </button>
+              </span>
             </p>
           )}
             </>

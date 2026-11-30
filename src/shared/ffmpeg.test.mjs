@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { AV1_FALLBACK, ffmpegErrorText, needsAv1Fallback } from './ffmpeg.ts'
+import { AV1_FALLBACK, EXPORT_LOG_STDERR_MAX, ffmpegErrorText, formatExportLog, needsAv1Fallback } from './ffmpeg.ts'
 import { buildExport } from './exportGraph.ts'
 import { addMedia, insertMedia, newProject, setTrack } from './project.ts'
 
@@ -60,3 +60,15 @@ const unknown = addMedia(newProject('u'), V('/x.mp4'))
 assert.ok(!build(insertMedia(unknown.p, unknown.id, 0).p, AV1_FALLBACK).includes('libaom-av1'))
 
 console.log('ffmpeg.ts: все проверки прошли')
+
+// --- лог сбоя экспорта: есть всё нужное для разбора, длинный вывод обрезается с хвоста
+{
+  const base = { title: 'Клип 3 из 12', appVersion: '0.5.2', platform: 'win32', osRelease: '10.0.19045', arch: 'x64', cpus: 8, totalMemMB: 8192, freeMemMB: 1500, error: 'ffmpeg: Cannot allocate memory', args: ['-i', 'C:\\Мои видео\\подкаст 4k.mp4', '-filter_complex', '[0:v]scale=1080:1920[o]'], stderr: 'line1\nCannot allocate memory\n', inputs: ['подкаст 4k.mp4 · av1 · 3840x2160 · 3600 с'], settings: '1080x1920 @ 30, h264', when: new Date('2026-11-30T12:00:00Z') }
+  const log = formatExportLog(base)
+  for (const need of ['Бобина 0.5.2', '2026-11-30T12:00:00.000Z', 'Клип 3 из 12', 'свободно 1500 МБ', 'win32 10.0.19045', 'av1 · 3840x2160', 'Cannot allocate memory']) assert.ok(log.includes(need), `в логе есть «${need}»`)
+  assert.ok(log.includes('"C:\\Мои видео\\подкаст 4k.mp4"'), 'путь с пробелом взят в кавычки, чтобы команду можно было повторить')
+  assert.ok(log.includes('[0:v]scale=1080:1920[o]') || log.includes('"[0:v]scale=1080:1920[o]"'), 'граф фильтров целиком')
+  const big = formatExportLog({ ...base, stderr: 'x'.repeat(EXPORT_LOG_STDERR_MAX + 5000) + 'КОНЕЦ' })
+  assert.ok(big.includes('КОНЕЦ') && big.includes('начало обрезано') && big.length < EXPORT_LOG_STDERR_MAX + 3000, 'длинный вывод обрезается, хвост остаётся')
+  assert.ok(formatExportLog({ ...base, stderr: '', inputs: [] }).includes('(пусто)'))
+}

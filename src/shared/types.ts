@@ -1,5 +1,6 @@
 /** Общие типы для main / preload / renderer. */
 import type { ClipCandidate } from './clips'
+import type { MetaSuggestion, PublishEvent, PublishFile, PublishJob, YtKeysPatch, YtSettings } from './youtube'
 import type { DlInfo, DlRequest, DlTask } from './download'
 import type { FaceBox, FaceScan } from './face'
 import type { Canvas, Project } from './project'
@@ -331,6 +332,8 @@ export interface Api {
   /** прервать идущее распознавание речи (если его нет — ничего не делает) */
   cancelAsr(): Promise<void>
   cancelAnalyze(): Promise<void>
+  /** путь к логу последнего сбоя экспорта (полный вывод ffmpeg и сведения о системе); null — лога нет */
+  exportLog(): Promise<string | null>
   /** экспорт папки клипов 9:16; null — пользователь закрыл диалог выбора папки */
   exportClips(p: Project, req: ClipsExportRequest): Promise<ClipsExportResult | null>
   /** null — пользователь закрыл диалог сохранения */
@@ -355,6 +358,25 @@ export interface Api {
   onDownloads(cb: (tasks: DlTask[]) => void): () => void
   /** файл скачан и открыт: его можно добавлять в библиотеку проекта projectKey */
   onDownloadDone(cb: (e: DlDone) => void): () => void
+  /** YouTube: ключи Google Cloud, подключённые каналы */
+  ytGet(): Promise<YtSettings>
+  ytSetKeys(patch: YtKeysPatch): Promise<YtSettings>
+  /** открывает браузер и ждёт согласия; ошибка — понятный текст */
+  ytConnect(): Promise<YtSettings>
+  ytCancelConnect(): Promise<void>
+  ytSelect(id: string, selected: boolean): Promise<YtSettings>
+  ytRemove(id: string): Promise<YtSettings>
+  /** публикация: файлы этой сессии (экспорты и добавленные вручную) */
+  publishFiles(): Promise<PublishFile[]>
+  /** диалог выбора видео; null — отмена */
+  publishAddFile(): Promise<PublishFile | null>
+  publishForget(path: string): Promise<void>
+  /** загрузить пачку; ход — через onPublish, итог по каждому каналу тоже там */
+  publishStart(jobs: PublishJob[]): Promise<void>
+  publishCancel(): Promise<void>
+  onPublish(cb: (e: PublishEvent) => void): () => void
+  /** название, описание и хэштеги по тексту ролика */
+  suggestMeta(text: string): Promise<MetaSuggestion>
 }
 
 export interface DlStatus {

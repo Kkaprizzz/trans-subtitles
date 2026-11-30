@@ -142,6 +142,8 @@ interface Props {
   blocked: boolean
   /** открыть настройки на нужном разделе (например, скачать модель) */
   onOpenSettings(section: SettingsSection): void
+  /** открыть окно публикации на YouTube */
+  onOpenPublish(): void
 }
 
 /** Раскладка панелей (размеры, места, покрытие таймлайна) запоминается между запусками. */
@@ -1981,7 +1983,7 @@ export default function Editor(p: Props): React.JSX.Element {
           }}
         />
       )}
-      {exportOpen && <ExportDialog project={project} progress={progress} onClose={() => setExportOpen(false)} onBusy={setExporting} />}
+      {exportOpen && <ExportDialog project={project} progress={progress} onClose={() => setExportOpen(false)} onBusy={setExporting} onPublish={() => (setExportOpen(false), p.onOpenPublish())} />}
     </main>
   )
 }

@@ -27,3 +27,60 @@ export function ffmpegErrorText(stderr: string, max = 2): string {
   const text = picked.map((l) => l.replace(/^\[[^\]]*@ (?:0x)?[0-9a-f]+\]\s*/i, '')).join(' · ')
   return text || 'неизвестная ошибка'
 }
+
+export interface ExportLogInfo {
+  /** что экспортировалось: «Экспорт таймлайна», «Клип 3 из 12» */
+  title: string
+  appVersion: string
+  platform: string
+  osRelease: string
+  arch: string
+  cpus: number
+  totalMemMB: number
+  freeMemMB: number
+  /** текст ошибки, как его видит пользователь */
+  error: string
+  args: string[]
+  stderr: string
+  /** исходные файлы: имя, кодек, размер кадра, длительность (одной строкой на файл) */
+  inputs: string[]
+  /** параметры экспорта (кадр, кадры в секунду, формат) */
+  settings: string
+  when: Date
+}
+
+/** Сколько знаков вывода ffmpeg попадает в лог: хвост важнее начала, но огромный лог никому не нужен. */
+export const EXPORT_LOG_STDERR_MAX = 200_000
+
+/** Аргумент в кавычках, если в нём есть пробелы и спецсимволы; обратные слэши путей Windows не удваиваем. */
+const quoteArg = (a: string): string => (/[\s"'`$&|<>;()]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)
+
+/** Текст лога сбоя экспорта: всё, что нужно, чтобы разобрать причину без доступа к компьютеру пользователя. */
+export function formatExportLog(i: ExportLogInfo): string {
+  const err = String(i.stderr)
+  const stderr = err.length > EXPORT_LOG_STDERR_MAX ? `… (начало обрезано, показаны последние ${EXPORT_LOG_STDERR_MAX} знаков)\n${err.slice(-EXPORT_LOG_STDERR_MAX)}` : err
+  return [
+    `Бобина ${i.appVersion} · сбой экспорта`,
+    `Время: ${i.when.toISOString()}`,
+    `Что экспортировалось: ${i.title}`,
+    `Ошибка: ${i.error}`,
+    '',
+    '== Система ==',
+    `ОС: ${i.platform} ${i.osRelease} (${i.arch})`,
+    `Процессор: ${i.cpus} потоков`,
+    `Память: всего ${i.totalMemMB} МБ, свободно ${i.freeMemMB} МБ`,
+    '',
+    '== Параметры экспорта ==',
+    i.settings,
+    '',
+    '== Исходные файлы ==',
+    ...(i.inputs.length ? i.inputs : ['(нет)']),
+    '',
+    '== Команда ffmpeg ==',
+    i.args.map(quoteArg).join(' '),
+    '',
+    '== Вывод ffmpeg ==',
+    stderr.trim() || '(пусто)',
+    ''
+  ].join('\n')
+}

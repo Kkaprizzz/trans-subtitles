@@ -16,6 +16,7 @@ import { chat } from './llm'
 import { getPeaks } from './peaks'
 import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, writeProject } from './projectStore'
 import { exportClips, exportTimeline } from './exportTimeline'
+import { lastExportLog, resetExportLog } from './exportLog'
 import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
@@ -33,6 +34,9 @@ import { Downloads } from './downloads'
 import { extractInfo, maybeUpdateYtDlp, ytDlpStatus } from './ytdlp'
 import { cleanUrl, type DlRequest } from '../shared/download'
 import { disposeRenderWindow, renderOverlay, type CancelToken } from './render'
+import { cancelYtConnect, connectYtAccount, getYtSettings, removeYtAccount, selectYtAccount, setYtKeys } from './youtube'
+import { cancelPublish, forgetPublishFile, publishing, listPublishFiles, pickPublishFile, publishJobs, registerPublishFiles } from './youtubeUpload'
+import { parseSuggestion, suggestSystem, suggestUser, type PublishJob, type YtKeysPatch } from '../shared/youtube'
 
 // Схема media:// отдаёт в <video> только те файлы, которые пользователь сам выбрал.
 protocol.registerSchemesAsPrivileged([
@@ -98,10 +102,18 @@ const allowedMedia = new Set<string>()
 
 let win: BrowserWindow | null = null
 let renderCancel: CancelToken | null = null
+/** окно закрывают после подтверждения «прервать»: второй раз вопрос не задаём */
+let closing = false
 
-const send = (e: ProgressEvent): void => {
-  win?.webContents.send('progress', e)
+/** Живое окно или null: после закрытия переменная win ещё держит уничтоженный объект, а любое обращение к нему кидает исключение. */
+const live = (): BrowserWindow | null => (win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win : null)
+
+/** Отправить событие в окно, если оно ещё есть. */
+const toWin = (channel: string, payload: unknown): void => {
+  live()?.webContents.send(channel, payload)
 }
+
+const send = (e: ProgressEvent): void => toWin('progress', e)
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -124,10 +136,50 @@ function createWindow(): void {
   })
   win.setMenuBarVisibility(false)
   win.once('ready-to-show', () => {
-    win?.maximize()
-    win?.show()
+    live()?.maximize()
+    live()?.show()
   })
-  const sendState = (): void => win?.webContents.send('win-state', { maximized: !!win?.isMaximized() })
+  const sendState = (): void => toWin('win-state', { maximized: !!live()?.isMaximized() })
+  // закрыть окно посреди экспорта или загрузки на YouTube — потерять работу: спрашиваем
+  win.on('close', (e) => {
+    const w = live()
+    if (!w || closing) return
+    const exporting = renderCancel !== null
+    const uploading = publishing()
+    if (!exporting && !uploading) return
+    const what = exporting ? 'экспорт' : 'загрузка на YouTube'
+    // TS_CLOSE_CHOICE=0|1 — только для автотестов окна: ответ на вопрос без диалога (0 — остаться, 1 — закрыть и прервать)
+    const forced = process.env['TS_CLOSE_CHOICE']
+    const choice =
+      forced !== undefined
+        ? Number(forced)
+        : dialog.showMessageBoxSync(w, {
+            type: 'warning',
+            buttons: ['Остаться', 'Закрыть и прервать'],
+            defaultId: 0,
+            cancelId: 0,
+            title: exporting ? 'Идёт экспорт' : 'Идёт загрузка на YouTube',
+            message: exporting ? 'Идёт экспорт' : 'Идёт загрузка на YouTube',
+            detail: `Если закрыть Бобину сейчас, ${what} прервётся${exporting ? ', недописанные файлы будут удалены' : ': недогруженные ролики придётся отправлять заново'}.`
+          })
+    e.preventDefault()
+    if (choice === 0) return
+    closing = true
+    if (uploading) cancelPublish()
+    if (renderCancel) renderCancel.cancelled = true
+    // ждём, пока ffmpeg остановится и недописанные файлы удалятся (не дольше 8 с), и закрываем окно по-настоящему
+    void (async () => {
+      for (let i = 0; i < 80 && (renderCancel !== null || publishing()); i++) await new Promise((r) => setTimeout(r, 100))
+      live()?.close()
+    })()
+  })
+  // Закрыли главное окно — выходим совсем. Иначе скрытое окно рендера удерживало бы процесс: он висел бы без окна,
+  // а повторный запуск упирался в него и не открывался.
+  win.on('closed', () => {
+    win = null
+    closing = false
+    if (process.platform !== 'darwin') app.quit()
+  })
   win.on('maximize', sendState)
   win.on('unmaximize', sendState)
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -137,7 +189,7 @@ function createWindow(): void {
   // Окно никуда не уходит со своей страницы: иначе перетащенный в окно файл откроется вместо
   // приложения и получит доступ к window.api (preload подключается к любой странице окна).
   win.webContents.on('will-navigate', (e, url) => {
-    if (url !== win?.webContents.getURL()) e.preventDefault()
+    if (url !== live()?.webContents.getURL()) e.preventDefault()
   })
   if (process.env['ELECTRON_RENDERER_URL']) void win.loadURL(process.env['ELECTRON_RENDERER_URL'])
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -189,7 +241,7 @@ function registerIpc(): void {
   ipcMain.handle('media:preview', async (_e, mediaPath: string) => {
     if (!allowedMedia.has(mediaPath)) throw new Error('Файл не был открыт в приложении')
     const info = await probeMedia(mediaPath)
-    const out = await buildPreview(mediaPath, info.duration, (value) => win?.webContents.send('preview-progress', { mediaPath, value }), !!info.hasAlpha)
+    const out = await buildPreview(mediaPath, info.duration, (value) => toWin('preview-progress', { mediaPath, value }), !!info.hasAlpha)
     allowedMedia.add(out)
     return out
   })
@@ -288,21 +340,56 @@ function registerIpc(): void {
   ipcMain.handle('cache:clear', () => clearCache())
   ipcMain.handle('app:open-data', () => shell.openPath(app.getPath('userData')).then(() => undefined))
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), packaged: app.isPackaged, repo: 'https://github.com/Kkaprizzz/trans-subtitles' }))
-  ipcMain.handle('update:check', () => checkNow((e) => win?.webContents.send('update', e)))
+  ipcMain.handle('update:check', () => checkNow((e) => toWin('update', e)))
   ipcMain.handle('app:external', (_e, url: unknown) => {
-    // наружу — только наш репозиторий
+    // наружу — только наш репозиторий, страницы YouTube (загруженное видео, Студия) и консоль Google Cloud (инструкция по ключам)
     if (typeof url === 'string' && url.startsWith('https://github.com/Kkaprizzz/trans-subtitles')) return shell.openExternal(url)
+    if (typeof url === 'string' && /^https:\/\/(www\.youtube\.com|studio\.youtube\.com|console\.cloud\.google\.com)\/[A-Za-z0-9_\-/?=&.]*$/.test(url)) return shell.openExternal(url)
+  })
+
+  // --- YouTube: ключи, каналы, публикация
+  ipcMain.handle('yt:get', () => getYtSettings())
+  ipcMain.handle('yt:set-keys', (_e, patch: YtKeysPatch) => setYtKeys(patch && typeof patch === 'object' ? patch : {}))
+  ipcMain.handle('yt:connect', () => connectYtAccount())
+  ipcMain.handle('yt:cancel-connect', () => cancelYtConnect())
+  ipcMain.handle('yt:select', (_e, id: unknown, selected: unknown) => selectYtAccount(String(id), selected === true))
+  ipcMain.handle('yt:remove', (_e, id: unknown) => removeYtAccount(String(id)))
+  ipcMain.handle('pub:files', () => listPublishFiles())
+  ipcMain.handle('pub:add-file', async () => (win ? pickPublishFile(win) : null))
+  ipcMain.handle('pub:forget', (_e, path: unknown) => forgetPublishFile(String(path)))
+  ipcMain.handle('pub:start', (_e, jobs: unknown) => {
+    const list = (Array.isArray(jobs) ? jobs : []).map((j): PublishJob => {
+      const o = (j && typeof j === 'object' ? j : {}) as Record<string, unknown>
+      return {
+        path: String(o.path ?? ''),
+        title: String(o.title ?? ''),
+        description: String(o.description ?? ''),
+        hashtags: Array.isArray(o.hashtags) ? o.hashtags.map(String) : [],
+        accountIds: Array.isArray(o.accountIds) ? o.accountIds.map(String) : [],
+        publishAt: typeof o.publishAt === 'number' && Number.isFinite(o.publishAt) ? o.publishAt : null
+      }
+    })
+    return publishJobs(list, (e) => toWin('pub-event', e))
+  })
+  ipcMain.handle('pub:cancel', () => cancelPublish())
+  ipcMain.handle('pub:suggest', async (_e, text: unknown) => {
+    const t = typeof text === 'string' ? text.trim() : ''
+    if (!t) throw new Error('У этого ролика нет текста: ИИ не из чего предлагать')
+    const ai = await resolveAi()
+    const r = await chat(ai.cfg, [{ role: 'system', content: suggestSystem() }, { role: 'user', content: suggestUser(t) }], { extra: ai.extra, retries: 1, timeoutMs: 90_000, maxTokens: 2000, temperature: 0.5 })
+    return parseSuggestion(r.text)
   })
   ipcMain.handle('app:quit', () => app.quit())
-  ipcMain.handle('win:minimize', () => win?.minimize())
+  ipcMain.handle('win:minimize', () => live()?.minimize())
   ipcMain.handle('win:toggle-max', () => {
-    if (!win) return false
-    if (win.isMaximized()) win.unmaximize()
-    else win.maximize()
-    return win.isMaximized()
+    const w = live()
+    if (!w) return false
+    if (w.isMaximized()) w.unmaximize()
+    else w.maximize()
+    return w.isMaximized()
   })
-  ipcMain.handle('win:close', () => win?.close())
-  ipcMain.handle('win:is-max', () => !!win?.isMaximized())
+  ipcMain.handle('win:close', () => live()?.close())
+  ipcMain.handle('win:is-max', () => !!live()?.isMaximized())
   ipcMain.handle('projects:open', async (_e, id: string) => {
     const project = await readProject(id)
     return { project, missing: await allowProjectMedia(project) }
@@ -367,8 +454,8 @@ function registerIpc(): void {
     folder: async () => (await getAppSettings()).downloadDir ?? join(app.getPath('videos'), 'Бобина'),
     openFile: openMedia
   })
-  downloads.on('changed', (tasks) => win?.webContents.send('downloads', tasks))
-  downloads.on('done', (d) => win?.webContents.send('download-done', d))
+  downloads.on('changed', (tasks) => toWin('downloads', tasks))
+  downloads.on('done', (d) => toWin('download-done', d))
   app.on('before-quit', () => downloads.shutdown())
   ipcMain.handle('dl:status', async () => {
     const st = await ytDlpStatus()
@@ -479,7 +566,9 @@ function registerIpc(): void {
     allowedMedia.add(t)
     return t
   })
+  ipcMain.handle('export:log', () => lastExportLog())
   ipcMain.handle('export:timeline', async (_e, p: Project, req: ExportRequest) => {
+    resetExportLog()
     if (!win) return null
     if (renderCancel) throw new Error('Экспорт уже идёт')
     const clean = sanitizeProject(p)
@@ -503,7 +592,10 @@ function registerIpc(): void {
     }
     renderCancel = { cancelled: false }
     try {
-      return await exportTimeline(clean, req, out, send, renderCancel)
+      const r = await exportTimeline(clean, req, out, send, renderCancel)
+      // на YouTube уходит только обычное видео: не звук, не оверлей субтитров и не мастер-копия ProRes
+      if (req.format === 'h264') await registerPublishFiles([r.path])
+      return r
     } finally {
       renderCancel = null
     }
@@ -576,6 +668,7 @@ function registerIpc(): void {
   })
   ipcMain.handle('clips:cancel', () => analyzeAbort?.abort())
   ipcMain.handle('export:clips', async (_e, p: Project, req: ClipsExportRequest) => {
+    resetExportLog()
     if (!win) return null
     if (renderCancel) throw new Error('Экспорт уже идёт')
     const clean = sanitizeProject(p)
@@ -596,7 +689,9 @@ function registerIpc(): void {
     const dir = freeDir(join(parent, `${slug(clean.name) || 'Проект'} — клипы`))
     renderCancel = { cancelled: false }
     try {
-      return await exportClips(clean, { clipIds: ids, quality: req.quality, burnSubtitles: req.burnSubtitles !== false, writeText: req.writeText !== false }, dir, send, renderCancel)
+      const r = await exportClips(clean, { clipIds: ids, quality: req.quality, burnSubtitles: req.burnSubtitles !== false, writeText: req.writeText !== false }, dir, send, renderCancel)
+      await registerPublishFiles(r.files)
+      return r
     } finally {
       renderCancel = null
     }
@@ -664,9 +759,14 @@ const primary = process.env['TS_SELFTEST'] ? true : app.requestSingleInstanceLoc
 if (!primary) app.quit()
 else {
   app.on('second-instance', () => {
-    if (!win) return
-    if (win.isMinimized()) win.restore()
-    win.focus()
+    const w = live()
+    // окна нет (закрыто, процесс ещё жив) — открываем новое, а не падаем на уничтоженном
+    if (!w) {
+      if (app.isReady()) createWindow()
+      return
+    }
+    if (w.isMinimized()) w.restore()
+    w.focus()
   })
 }
 
@@ -695,8 +795,8 @@ void app.whenReady().then(() => {
     return
   }
   createWindow()
-  win?.webContents.once('did-finish-load', () => {
-    void getAppSettings().then((st) => setupUpdater((e) => win?.webContents.send('update', e), st.autoUpdate))
+  live()?.webContents.once('did-finish-load', () => {
+    void getAppSettings().then((st) => setupUpdater((e) => toWin('update', e), st.autoUpdate))
   })
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

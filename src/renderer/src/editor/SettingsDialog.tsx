@@ -1,6 +1,7 @@
 /** Окно настроек с разделами: распознавание, ИИ, экспорт, новый проект, кэш, обновления. */
 import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useState } from 'react'
+import { setYt, useYt } from './ytStore'
 import type {
   AiProvider,
   AiSettings,
@@ -13,10 +14,11 @@ import type {
   ProgressEvent
 } from '../../../shared/types'
 
-export type SettingsSection = 'asr' | 'ai' | 'export' | 'download' | 'project' | 'cache' | 'updates'
+export type SettingsSection = 'asr' | 'ai' | 'youtube' | 'export' | 'download' | 'project' | 'cache' | 'updates'
 export const SECTIONS: Array<[SettingsSection, string]> = [
   ['asr', 'Распознавание речи'],
   ['ai', 'ИИ для «Нарезки»'],
+  ['youtube', 'YouTube'],
   ['export', 'Экспорт'],
   ['download', 'Скачивание'],
   ['project', 'Новый проект'],
@@ -66,6 +68,10 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
   const [cache, setCache] = useState<CacheInfo | null>(null)
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
+  const yt = useYt()
+  const [ytId, setYtId] = useState('')
+  const [ytSecret, setYtSecret] = useState('')
+  const [connecting, setConnecting] = useState(false)
 
   useEffect(() => {
     void window.api.listModels().then(setModels, () => {})
@@ -75,6 +81,9 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
     void window.api.appInfo().then(setInfo, () => {})
   }, [])
   useEffect(() => setMsg(null), [section])
+  useEffect(() => {
+    if (yt) setYtId((x) => x || yt.clientId)
+  }, [yt])
 
   const pickModel = (id: ModelId): void => {
     setModelId(id)
@@ -111,6 +120,29 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
       setSt(await window.api.setAppSettings(patch))
     } catch (e) {
       setMsg(clean(e))
+    }
+  }
+  const saveYt = async (): Promise<void> => {
+    setMsg(null)
+    try {
+      setYt(await window.api.ytSetKeys({ clientId: ytId, ...(ytSecret.trim() ? { secret: ytSecret } : {}) }))
+      setYtSecret('')
+      setMsg('Ключи сохранены')
+    } catch (e) {
+      setMsg(clean(e))
+    }
+  }
+  const connectYt = async (): Promise<void> => {
+    setMsg(null)
+    setConnecting(true)
+    try {
+      setYt(await window.api.ytConnect())
+      setMsg('Канал подключён')
+    } catch (e) {
+      const m = clean(e)
+      if (m !== 'Отменено') setMsg(m)
+    } finally {
+      setConnecting(false)
     }
   }
   const run = async (fn: () => Promise<string | void>): Promise<void> => {
@@ -219,6 +251,50 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                   </button>
                 </div>
                 {ai.weakKeyStorage && <p className="hint warn">Нет системного хранилища ключей: ключ сохранится в профиле почти открытым текстом</p>}
+              </>
+            )}
+
+            {section === 'youtube' && yt && (
+              <>
+                <label className="insp-row">
+                  <span>Client ID</span>
+                  <input type="text" className="mono" value={ytId} onChange={(e) => setYtId(e.target.value)} placeholder="….apps.googleusercontent.com" autoComplete="off" spellCheck={false} />
+                </label>
+                <label className="insp-row">
+                  <span>Client Secret</span>
+                  <input type="password" value={ytSecret} onChange={(e) => setYtSecret(e.target.value)} placeholder={yt.hasSecret ? 'задан — введите новый, чтобы заменить' : 'вставьте секрет'} autoComplete="off" />
+                </label>
+                <div className="set-actions">
+                  <button className="btn" onClick={() => void saveYt()} disabled={(ytId.trim() === yt.clientId && !ytSecret.trim()) || (!ytId.trim() && !ytSecret.trim())}>
+                    Сохранить ключи
+                  </button>
+                </div>
+
+                <h3 className="set-h">Каналы</h3>
+                {yt.accounts.length === 0 && <p className="dim">Подключённых каналов нет.</p>}
+                <ul className="yt-list">
+                  {yt.accounts.map((a) => (
+                    <li key={a.id}>
+                      {a.avatar ? <img src={a.avatar} alt="" /> : <i aria-hidden="true">{a.title.slice(0, 1).toUpperCase()}</i>}
+                      <span>{a.title}</span>
+                      <button className="link" onClick={() => void window.api.ytRemove(a.id).then(setYt, (e) => setMsg(clean(e)))}>
+                        Убрать
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="set-actions">
+                  {connecting ? (
+                    <button className="btn" onClick={() => void window.api.ytCancelConnect()}>
+                      Жду браузер… Отменить
+                    </button>
+                  ) : (
+                    <button className="btn" onClick={() => void connectYt()} disabled={!yt.clientId || !yt.hasSecret}>
+                      Добавить аккаунт…
+                    </button>
+                  )}
+                </div>
+                {yt.weakKeyStorage && <p className="hint warn">Нет системного хранилища ключей: доступ к каналам сохранится в профиле почти открытым текстом</p>}
               </>
             )}
 

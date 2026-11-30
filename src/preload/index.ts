@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { DlTask } from '../shared/download'
 import { errorText } from '../shared/errors'
 import type { Api, DlDone, MediaInfo, ProgressEvent, UpdateEvent } from '../shared/types'
+import type { PublishEvent } from '../shared/youtube'
 
 type DropResult = { infos: MediaInfo[]; errors: string[] }
 const dropListeners = new Set<(r: DropResult) => void>()
@@ -92,6 +93,7 @@ const api: Api = {
   cancelAsr: () => ipcRenderer.invoke('asr:cancel'),
   cancelAnalyze: () => ipcRenderer.invoke('clips:cancel'),
   exportClips: (p, req) => ipcRenderer.invoke('export:clips', p, req),
+  exportLog: () => ipcRenderer.invoke('export:log'),
   render: (req) => ipcRenderer.invoke('render:start', req),
   cancelRender: () => ipcRenderer.invoke('render:cancel'),
   revealFile: (path) => ipcRenderer.invoke('app:reveal', path),
@@ -117,6 +119,23 @@ const api: Api = {
     ipcRenderer.on('download-done', h)
     return () => ipcRenderer.removeListener('download-done', h)
   },
+  ytGet: () => ipcRenderer.invoke('yt:get'),
+  ytSetKeys: (patch) => ipcRenderer.invoke('yt:set-keys', patch),
+  ytConnect: () => ipcRenderer.invoke('yt:connect'),
+  ytCancelConnect: () => ipcRenderer.invoke('yt:cancel-connect'),
+  ytSelect: (id, selected) => ipcRenderer.invoke('yt:select', id, selected),
+  ytRemove: (id) => ipcRenderer.invoke('yt:remove', id),
+  publishFiles: () => ipcRenderer.invoke('pub:files'),
+  publishAddFile: () => ipcRenderer.invoke('pub:add-file'),
+  publishForget: (path) => ipcRenderer.invoke('pub:forget', path),
+  publishStart: (jobs) => ipcRenderer.invoke('pub:start', jobs),
+  publishCancel: () => ipcRenderer.invoke('pub:cancel'),
+  onPublish: (cb) => {
+    const h = (_e: unknown, p: PublishEvent): void => cb(p)
+    ipcRenderer.on('pub-event', h)
+    return () => ipcRenderer.removeListener('pub-event', h)
+  },
+  suggestMeta: (text) => ipcRenderer.invoke('pub:suggest', text),
   onProgress: (cb) => {
     const handler = (_e: unknown, p: ProgressEvent): void => cb(p)
     ipcRenderer.on('progress', handler)

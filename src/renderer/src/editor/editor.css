@@ -1774,6 +1774,7 @@ textarea {
   border: 1px solid var(--line-2);
   border-radius: var(--radius);
   font: inherit;
+  height: auto;
   resize: vertical;
 }
 .insp-col input[type='text']:focus,
@@ -2983,4 +2984,325 @@ textarea {
 .tr-body.panning,
 .tr-body.panning * {
   cursor: grabbing !important;
+}
+
+/* --- YouTube: кнопка в шапке, список каналов, окно публикации --- */
+.yt-root {
+  position: relative;
+  margin-right: 8px;
+  -webkit-app-region: no-drag;
+}
+.yt-btn {
+  height: 30px;
+  padding: 0 12px;
+}
+.yt-btn.on {
+  background: var(--panel-3);
+}
+.yt-drop {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 70;
+  width: 300px;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+  -webkit-app-region: no-drag;
+}
+.yt-drop p {
+  margin: 6px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.yt-drop .yt-hint {
+  margin-top: 2px;
+}
+.yt-acct,
+.yt-list li,
+.pub-acct {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.yt-acct {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.yt-acct:hover {
+  background: var(--panel-3);
+}
+.yt-acct span,
+.yt-list span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.yt-acct img,
+.yt-acct i,
+.yt-list img,
+.yt-list i,
+.pub-acct img,
+.pub-acct i {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.yt-acct i,
+.yt-list i,
+.pub-acct i {
+  display: grid;
+  place-items: center;
+  font: 600 11px var(--font-ui);
+  font-style: normal;
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.yt-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.yt-list li span {
+  flex: 1;
+}
+.render-links {
+  display: flex;
+  gap: 14px;
+}
+
+.modal.pub {
+  width: 760px;
+  max-width: calc(100vw - 48px);
+}
+.pub-body {
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  gap: 0;
+  padding: 4px 18px 8px;
+}
+.pub-body > * + * {
+  margin-top: 12px;
+}
+.pub-batch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--panel-sunk);
+  border-radius: var(--radius);
+}
+.pub-batch-t {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.pub-batch-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.pub input[type='datetime-local'] {
+  height: 30px;
+  padding: 0 8px;
+  font: 13px var(--font-ui);
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color-scheme: dark;
+}
+/* ролики идут списком, разделённым линией: не плитками */
+.pub-row {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.pub-row.off {
+  opacity: 0.55;
+}
+.pub-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pub-head .check {
+  flex: 1;
+  min-width: 0;
+}
+.pub-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub .insp-row input[type='text'] {
+  grid-column: 2;
+}
+.pub .insp-row.top {
+  align-items: start;
+}
+.pub .insp-row textarea {
+  grid-column: 2;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  height: auto;
+  resize: vertical;
+  font: 13px/1.4 var(--font-ui);
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+}
+.pub .insp-row .warn {
+  color: var(--err);
+}
+.pub .insp-row > .mono {
+  min-width: 46px;
+  text-align: right;
+  font-size: 11px;
+}
+.pub-accts {
+  grid-column: 2 / 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pub-acct {
+  height: 30px;
+  padding: 0 12px 0 4px;
+  font: 500 13px var(--font-ui);
+  color: var(--ink-2);
+  background: var(--panel-2);
+  border: 1px solid transparent;
+  border-radius: 15px;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.pub-acct:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+.pub-acct.on {
+  color: var(--ink);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.pub-acct:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pub-acct span {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub-when {
+  grid-column: 2 / 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pub-when .seg {
+  width: 180px;
+}
+.pub-status {
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  background: var(--panel-sunk);
+  border-radius: var(--radius);
+}
+.pub-status li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pub-status li > span:first-child {
+  min-width: 120px;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+}
+.pub-status li.ok {
+  color: var(--ok);
+}
+.pub-status li.err {
+  color: var(--err);
+}
+.pub-err {
+  flex: 1;
+  min-width: 0;
+}
+.pub-warn {
+  flex-basis: 100%;
+  margin: 0;
+}
+.pub-bar {
+  flex: 1;
+  height: 4px;
+  background: var(--panel-2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.pub-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+.pub-bad {
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+.pub-bad li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.pub-bad li span:first-child {
+  flex: none;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pub-bad li span:nth-child(2) {
+  flex: 1;
+}
+.modal.pub .modal-actions {
+  align-items: center;
+}
+.pub-note {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pub-acct {
+    transition: none;
+  }
 }

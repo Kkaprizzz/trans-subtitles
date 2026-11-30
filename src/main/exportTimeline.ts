@@ -17,6 +17,7 @@ import { AV1_FALLBACK, ffmpegErrorText } from '../shared/ffmpeg'
 import { av1Fallback, withCodecs } from './decoder'
 import { FFMPEG } from './paths'
 import { renderLayerPng, renderOverlay, type CancelToken } from './render'
+import { writeExportLog } from './exportLog'
 import { even } from '../shared/num'
 
 
@@ -33,7 +34,7 @@ interface Core {
 }
 
 /** Запуск ffmpeg с прогрессом на шкале pre..1; при ошибке или отмене недописанный файл удаляется. */
-async function runFfmpeg(cmd: ExportCommand, outPath: string, emit: (e: ProgressEvent) => void, cancel: CancelToken, pre = 0, prefix = ''): Promise<void> {
+async function runFfmpeg(cmd: ExportCommand, outPath: string, emit: (e: ProgressEvent) => void, cancel: CancelToken, pre = 0, prefix = '', diag?: { title: string; settings: string; inputs: string[] }): Promise<void> {
   const ff = spawn(FFMPEG, cmd.args, { stdio: ['ignore', 'pipe', 'pipe'] })
   let err = ''
   ff.stderr.on('data', (d) => (err += d))
@@ -54,6 +55,10 @@ async function runFfmpeg(cmd: ExportCommand, outPath: string, emit: (e: Progress
     if (cancel.cancelled) throw new Error('Отменено')
     if (code !== 0) throw new Error(`ffmpeg: ${ffmpegErrorText(err)}`)
   } catch (e) {
+    // сбой (не отмена): полный лог в файл — по нему можно разобраться, не имея доступа к компьютеру пользователя
+    if (!cancel.cancelled) {
+      await writeExportLog({ title: diag?.title ?? (prefix.trim() || 'Экспорт'), error: e instanceof Error ? e.message : String(e), args: cmd.args, stderr: err, inputs: diag?.inputs ?? [], settings: diag?.settings ?? '' })
+    }
     ff.kill('SIGKILL')
     await exited
     await rm(outPath, { force: true })
@@ -115,7 +120,9 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
     // сборка ffmpeg без libdav1d (Windows): AV1 читаем запасным декодером, иначе поток пустой и экспорт падает
     const av1 = (await av1Fallback()) ? AV1_FALLBACK : undefined
     const cmd = buildExport(av1 ? await withCodecs(p) : p, { W: o.W, H: o.H, fps: o.fps, format: o.format, quality: o.quality, subLayers, framing: o.framing, master: o.master, textLayers, av1Decoder: av1 }, outPath)
-    await runFfmpeg(cmd, outPath, emit, cancel, pre, prefix)
+    const inputs = p.media.map((m) => `${m.name} · ${m.videoCodec ?? (m.hasVideo ? 'видео' : 'звук')} · ${m.width ?? '?'}x${m.height ?? '?'} · ${Math.round(m.duration)} с${m.hasAlpha ? ' · альфа' : ''}`)
+    const settings = `кадр ${o.W}x${o.H}, ${o.fps} к/с, ${o.format}, качество ${o.quality}, субтитры ${o.burn ? 'вшиваются' : 'нет'}${o.framing ? `, кадрирование ${o.framing.mode}` : ''}${av1 ? `, запасной декодер AV1 ${av1}` : ''}`
+    await runFfmpeg(cmd, outPath, emit, cancel, pre, prefix, { title: prefix.trim() || 'Экспорт таймлайна', settings, inputs })
     return cmd.total
   } finally {
     if (tmp) await rm(tmp, { recursive: true, force: true })
