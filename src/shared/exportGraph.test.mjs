@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildExport } from './exportGraph.ts'
+import { buildAudioExport, buildExport } from './exportGraph.ts'
 import { addMedia, addSubtitles, applyRecognized, insertMedia, moveItem, newProject, setTrack, videoTracks } from './project.ts'
 
 const V = (path, duration, extra = {}) => ({ path, name: path, duration, hasVideo: true, hasAudio: true, width: 1280, height: 720, fps: 25, needsPreview: false, ...extra })
@@ -96,3 +96,25 @@ assert.match(graphOf(buildExport(s, opts, '/s.mp4')), /anullsrc=r=48000:cl=stere
 assert.throws(() => buildExport(newProject('Пусто'), opts, '/x.mp4'), /пуст/)
 
 console.log('exportGraph.ts: все проверки прошли')
+
+// --- экспорт только звука ---
+{
+  const au = buildAudioExport(p, { format: 'mp3', quality: 'medium' }, '/o.mp3')
+  const g = graphOf(au)
+  assert.ok(au.args.includes('-vn') && au.args.includes('-map'))
+  assert.ok(au.args.includes('libmp3lame') && au.args.includes('192k'), 'MP3 192 кбит/с на среднем')
+  assert.ok(!au.args.includes('libx264'))
+  assert.equal(inputsOf(au).length, 2, 'в микс идут a.mp4 и музыка; b без звука не берётся')
+  assert.ok(g.includes('amix=inputs=2') && g.includes('[aout]'))
+  assert.equal(au.args.filter((a) => a === '-filter_complex').length, 1, 'графа картинки нет')
+  assert.equal(buildAudioExport(p, { format: 'mp3', quality: 'high' }, '/o.mp3').args.includes('320k'), true)
+  assert.equal(buildAudioExport(p, { format: 'mp3', quality: 'small' }, '/o.mp3').args.includes('128k'), true)
+  const wav = buildAudioExport(p, { format: 'wav', quality: 'high' }, '/o.wav')
+  assert.ok(wav.args.includes('pcm_s16le') && !wav.args.includes('-b:a'))
+  // выключенные дорожки не входят, пусто — понятная ошибка
+  const allMuted = { ...p, tracks: p.tracks.map((t) => ({ ...t, muted: true })) }
+  assert.throws(() => buildAudioExport(allMuted, { format: 'mp3', quality: 'high' }, '/o.mp3'), /нет звука/)
+  const silent = addMedia(newProject('S'), V('/s.mp4', 5, { hasAudio: false }))
+  assert.throws(() => buildAudioExport(insertMedia(silent.p, silent.id, 0).p, { format: 'wav', quality: 'high' }, '/o.wav'), /нет звука/)
+  assert.throws(() => buildAudioExport(newProject('X'), { format: 'wav', quality: 'high' }, '/o.wav'), /пуст/)
+}

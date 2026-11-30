@@ -15,6 +15,7 @@ import { framingChain, type FaceFollow } from './cut.ts'
 import { faceKeys, type CropGeom } from './face.ts'
 import { itemDur, itemEnd, itemTrackKind, mediaOf, projectDuration, type Framing, type Project } from './project.ts'
 import { even } from './num.ts'
+import { MP3_KBPS } from './types.ts'
 
 export type ExportFormat = 'h264' | 'prores422'
 export type ExportQuality = 'high' | 'medium' | 'small'
@@ -67,6 +68,20 @@ export interface ExportCommand {
   /** длина результата, с */
   total: number
 }
+
+/** Звук куска идёт в микс: кусок-файл со звуком, дорожка не выключена, звук прикреплён и громкость не нулевая. */
+const hasMixAudio = (it: Project['items'][number], m: { hasAudio?: boolean }, muted: Set<string>): boolean =>
+  it.kind === 'media' && !!m.hasAudio && it.audio && !muted.has(it.trackId) && gainPeak(it.gain, it.volume, it.in, it.out) > 0
+
+/** Цепочка звука одного куска: громкость, темп, сдвиг на своё место таймлайна. */
+const audioChain = (it: Project['items'][number], k: number): string =>
+  `[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${Math.round(it.start * 1000)}:all=1[a${k}]`
+
+/** Сведение кусков в один звук ровно нужной длины; без кусков — тишина. */
+const mixLine = (labels: string[], total: number, tail: string): string =>
+  labels.length > 0
+    ? `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}${tail}`
+    : `anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${tail}`
 
 /** Громкость куска: число без точек, иначе выражение по времени куска (звук к этому месту уже обрезан и начинается с нуля). */
 const volumeFilter = (it: Project['items'][number]): string =>
@@ -204,7 +219,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     if (!m) continue
     // картинку даёт только кусок на видеодорожке (звук, отделённый от видео, лежит на звуковой); звук — если он прикреплён и не нулевой
     const useV = itemTrackKind(p, it) === 'video' && m.hasVideo && !hidden.has(it.trackId)
-    const useA = it.kind === 'media' && m.hasAudio && it.audio && !muted.has(it.trackId) && gainPeak(it.gain, it.volume, it.in, it.out) > 0
+    const useA = hasMixAudio(it, m, muted)
     if (!useV && !useA) continue
     const k = inputCount++
     // вход режется по файлу (секунды исходника); скорость применяется фильтрами ниже
@@ -267,8 +282,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
       })
     }
     if (useA) {
-      const ms = Math.round(it.start * 1000)
-      agraph.push(`[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${ms}:all=1[a${k}]`)
+      agraph.push(audioChain(it, k))
       aLabels.push(`a${k}`)
     }
   }
@@ -352,11 +366,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     ...(fadeOut > 0 ? [`afade=t=out:st=${f3(total - fadeOut)}:d=${f3(fadeOut)}`] : [])
   ]
   const aEnd = `${aTail.map((f) => `,${f}`).join('')}[aout]`
-  if (aLabels.length > 0) {
-    agraph.push(`${aLabels.map((l) => `[${l}]`).join('')}amix=inputs=${aLabels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}${aEnd}`)
-  } else {
-    agraph.push(`anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${aEnd}`)
-  }
+  agraph.push(mixLine(aLabels, total, aEnd))
 
   const enc =
     o.format === 'prores422'
@@ -375,5 +385,28 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
     outPath
   ]
+  return { args, total }
+}
+
+/** Экспорт только звука: тот же микс, что в видео (громкость, линии, темп, переходы), без картинки. */
+export function buildAudioExport(p: Project, o: { format: 'mp3' | 'wav'; quality: ExportQuality }, outPath: string): ExportCommand {
+  const total = projectDuration(p)
+  if (total <= 0) throw new Error('Таймлайн пуст: положи на него звук или видео')
+  const muted = new Set(p.tracks.filter((t) => t.muted).map((t) => t.id))
+  const inputs: string[] = []
+  const agraph: string[] = []
+  const labels: string[] = []
+  for (const it of p.items) {
+    const m = mediaOf(p, it.mediaId)
+    if (!m || !hasMixAudio(it, m, muted)) continue
+    const k = labels.length
+    inputs.push('-ss', f3(it.in), '-t', f3(it.out - it.in), '-i', m.path)
+    agraph.push(audioChain(it, k))
+    labels.push(`a${k}`)
+  }
+  if (labels.length === 0) throw new Error('На таймлайне нет звука')
+  agraph.push(mixLine(labels, total, '[aout]'))
+  const enc = o.format === 'mp3' ? ['-c:a', 'libmp3lame', '-b:a', `${MP3_KBPS[o.quality]}k`] : ['-c:a', 'pcm_s16le']
+  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-nostats', '-progress', 'pipe:1', ...inputs, '-filter_complex', agraph.join(';'), '-map', '[aout]', '-vn', '-t', f3(total), ...enc, '-ar', '48000', '-ac', '2', outPath]
   return { args, total }
 }

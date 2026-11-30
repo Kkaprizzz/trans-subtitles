@@ -126,10 +126,12 @@ export interface OpenedProject {
 }
 
 export type VideoFormat = 'h264' | 'prores422'
+/** Только звук: размер, кадры и субтитры не нужны */
+export type AudioFormat = 'mp3' | 'wav'
 
 export interface ExportRequest {
   /** overlay — только субтитры отдельным файлом (с альфой или на зелёном) */
-  format: VideoFormat | 'overlay'
+  format: VideoFormat | AudioFormat | 'overlay'
   /** для overlay: формат файла субтитров */
   overlayFormat?: RenderFormat
   /** для overlay на зелёном: цвет фона #RRGGBB */
@@ -141,6 +143,11 @@ export interface ExportRequest {
   /** вшить субтитры кусков, у которых они включены */
   burnSubtitles: boolean
 }
+
+/** MP3: качество «Высокое / Среднее / Малый размер» → кбит/с */
+export const MP3_KBPS: Record<H264Quality, number> = { high: 320, medium: 192, small: 128 }
+
+export const isAudioFormat = (f: string): f is AudioFormat => f === 'mp3' || f === 'wav'
 
 /** Экспорт клипов «Нарезки» в папку: по ролику 9:16 на выбранную рамку. */
 export interface ClipsExportRequest {

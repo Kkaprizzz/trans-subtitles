@@ -10,7 +10,7 @@ if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(ap
 import { CUSTOM_EXT } from '../shared/fonts'
 import { analyzeClips, windowCharsForTpm } from '../shared/clipsAnalyze'
 import { slug } from '../shared/cut'
-import type { AiSettingsPatch, AnalyzeRequest, ClipsExportRequest, ExportRequest, MediaInfo, ModelId, ProgressEvent, RenderRequest } from '../shared/types'
+import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExportRequest, type ExportRequest, type MediaInfo, type ModelId, type ProgressEvent, type RenderRequest } from '../shared/types'
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
 import { chat } from './llm'
 import { getPeaks } from './peaks'
@@ -485,18 +485,18 @@ function registerIpc(): void {
     const clean = sanitizeProject(p)
     if (!clean) throw new Error('Некорректный проект')
     checkMedia(clean, true)
+    const audio = isAudioFormat(String(req?.format))
     const side = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 16 && v <= 8192
-    if (!side(req?.width) || !side(req?.height) || !(typeof req.fps === 'number' && req.fps >= 1 && req.fps <= 120)) throw new Error('Неверный размер или частота кадров')
-    const ext =
-      req.format === 'prores422' ? 'mov' : req.format === 'overlay' ? (req.overlayFormat === 'h264-green' ? 'mp4' : 'mov') : 'mp4'
+    if (!audio && (!side(req?.width) || !side(req?.height) || !(typeof req.fps === 'number' && req.fps >= 1 && req.fps <= 120))) throw new Error('Неверный размер или частота кадров')
+    const ext = audio ? req.format : req.format === 'prores422' ? 'mov' : req.format === 'overlay' ? (req.overlayFormat === 'h264-green' ? 'mp4' : 'mov') : 'mp4'
     const suffix = req.format === 'overlay' ? '_subs' : ''
     const forced = process.env['TS_RENDER_OUT']
     let out = forced ? join(forced, `${slug(clean.name) || 'Проект'}${suffix}.${ext}`) : ''
     if (!out) {
       const r = await dialog.showSaveDialog(win, {
-        title: 'Экспорт видео',
-        defaultPath: join((await getAppSettings()).exportDir ?? app.getPath('videos'), `${slug(clean.name) || 'Проект'}${suffix}.${ext}`),
-        filters: [{ name: ext === 'mov' ? 'QuickTime MOV' : 'MP4', extensions: [ext] }]
+        title: audio ? 'Экспорт звука' : 'Экспорт видео',
+        defaultPath: join((await getAppSettings()).exportDir ?? app.getPath(audio ? 'music' : 'videos'), `${slug(clean.name) || 'Проект'}${suffix}.${ext}`),
+        filters: [{ name: ext === 'mov' ? 'QuickTime MOV' : ext === 'mp3' ? 'MP3' : ext === 'wav' ? 'WAV' : 'MP4', extensions: [ext] }]
       })
       if (r.canceled || !r.filePath) return null
       out = extname(r.filePath).toLowerCase() === `.${ext}` ? r.filePath : `${r.filePath}.${ext}`

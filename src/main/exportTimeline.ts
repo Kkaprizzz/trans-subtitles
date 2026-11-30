@@ -9,10 +9,10 @@ import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
-import { buildExport, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
+import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
 import { itemEnd, mediaOf, projectDuration, subtitleLayers, timelineWords, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
-import type { ClipsExportRequest, ClipsExportResult, ExportRequest, ExportResult, ProgressEvent } from '../shared/types'
+import { isAudioFormat, type ClipsExportRequest, type ClipsExportResult, type ExportRequest, type ExportResult, type ProgressEvent } from '../shared/types'
 import { AV1_FALLBACK, ffmpegErrorText } from '../shared/ffmpeg'
 import { av1Fallback, withCodecs } from './decoder'
 import { FFMPEG } from './paths'
@@ -30,6 +30,37 @@ interface Core {
   style: SubtitleStyle
   framing?: FramingOpt
   master?: GraphOpts['master']
+}
+
+/** Запуск ffmpeg с прогрессом на шкале pre..1; при ошибке или отмене недописанный файл удаляется. */
+async function runFfmpeg(cmd: ExportCommand, outPath: string, emit: (e: ProgressEvent) => void, cancel: CancelToken, pre = 0, prefix = ''): Promise<void> {
+  const ff = spawn(FFMPEG, cmd.args, { stdio: ['ignore', 'pipe', 'pipe'] })
+  let err = ''
+  ff.stderr.on('data', (d) => (err += d))
+  ff.stdout.on('data', (d: Buffer) => {
+    const m = /out_time_us=(\d+)/.exec(d.toString())
+    if (m) {
+      const v = Math.min(1, Number(m[1]) / 1e6 / cmd.total)
+      emit({ stage: 'render', value: pre + v * (1 - pre), label: `${prefix}Экспорт: ${Math.round(v * 100)}%` })
+    }
+  })
+  const exited = new Promise<number | null>((resolve) => ff.on('close', resolve))
+  const spawnFailed = new Promise<never>((_, reject) => ff.on('error', reject))
+  const watch = setInterval(() => {
+    if (cancel.cancelled) ff.kill('SIGKILL')
+  }, 200)
+  try {
+    const code = await Promise.race([exited, spawnFailed])
+    if (cancel.cancelled) throw new Error('Отменено')
+    if (code !== 0) throw new Error(`ffmpeg: ${ffmpegErrorText(err)}`)
+  } catch (e) {
+    ff.kill('SIGKILL')
+    await exited
+    await rm(outPath, { force: true })
+    throw e
+  } finally {
+    clearInterval(watch)
+  }
 }
 
 /** Один проход: слои субтитров во временные ролики, затем ffmpeg собирает всё в outPath. Прогресс — на шкале 0..1. */
@@ -84,33 +115,7 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
     // сборка ffmpeg без libdav1d (Windows): AV1 читаем запасным декодером, иначе поток пустой и экспорт падает
     const av1 = (await av1Fallback()) ? AV1_FALLBACK : undefined
     const cmd = buildExport(av1 ? await withCodecs(p) : p, { W: o.W, H: o.H, fps: o.fps, format: o.format, quality: o.quality, subLayers, framing: o.framing, master: o.master, textLayers, av1Decoder: av1 }, outPath)
-    const ff = spawn(FFMPEG, cmd.args, { stdio: ['ignore', 'pipe', 'pipe'] })
-    let err = ''
-    ff.stderr.on('data', (d) => (err += d))
-    ff.stdout.on('data', (d: Buffer) => {
-      const m = /out_time_us=(\d+)/.exec(d.toString())
-      if (m) {
-        const v = Math.min(1, Number(m[1]) / 1e6 / cmd.total)
-        emit({ stage: 'render', value: pre + v * (1 - pre), label: `${prefix}Экспорт: ${Math.round(v * 100)}%` })
-      }
-    })
-    const exited = new Promise<number | null>((resolve) => ff.on('close', resolve))
-    const spawnFailed = new Promise<never>((_, reject) => ff.on('error', reject))
-    const watch = setInterval(() => {
-      if (cancel.cancelled) ff.kill('SIGKILL')
-    }, 200)
-    try {
-      const code = await Promise.race([exited, spawnFailed])
-      if (cancel.cancelled) throw new Error('Отменено')
-      if (code !== 0) throw new Error(`ffmpeg: ${ffmpegErrorText(err)}`)
-    } catch (e) {
-      ff.kill('SIGKILL')
-      await exited
-      await rm(outPath, { force: true })
-      throw e
-    } finally {
-      clearInterval(watch)
-    }
+    await runFfmpeg(cmd, outPath, emit, cancel, pre, prefix)
     return cmd.total
   } finally {
     if (tmp) await rm(tmp, { recursive: true, force: true })
@@ -126,6 +131,13 @@ export async function exportTimeline(
 ): Promise<ExportResult> {
   const started = Date.now()
   if (req.format === 'overlay') return exportOverlayOnly(p, req, outPath, emit, cancel, started)
+  if (isAudioFormat(req.format)) {
+    // переходы действуют на звук так же, как в видео
+    const cmd = buildAudioExport(resolveTransitions(p), { format: req.format, quality: req.quality }, outPath)
+    await runFfmpeg(cmd, outPath, emit, cancel)
+    emit({ stage: 'render', value: 1, label: 'Экспорт готов' })
+    return { path: outPath, seconds: (Date.now() - started) / 1000, bytes: (await stat(outPath)).size, duration: cmd.total }
+  }
   const duration = await renderCore(
     p,
     { W: even(req.width), H: even(req.height), fps: req.fps, format: req.format, quality: req.quality, burn: req.burnSubtitles, style: normalizeStyle(p.style ?? DEFAULT_STYLE) },

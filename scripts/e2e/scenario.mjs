@@ -86,6 +86,25 @@ try {
   check((await bodyText()).includes('Готово за'), 'экспорт с наплывом завершился')
   cdp('eval', "document.querySelector('.modal button[aria-label=Закрыть]')?.click()")
 
+  // 3c. только звук: MP3 без картинки, длина как у таймлайна
+  for (const f of readdirSync(out)) rmSync(join(out, f))
+  cdp('click', '1715', '22')
+  await sleep(700)
+  evalJs(`(()=>{const sel=[...document.querySelectorAll('.modal select')]; const s=sel.find(x=>x.closest('label').innerText.startsWith('Формат')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'mp3'); s.dispatchEvent(new Event('change',{bubbles:true})); return true})()`)
+  await sleep(300)
+  t = await bodyText()
+  check(t.includes('MP3 · 192 кбит/с') && !t.includes('Вшить субтитры') && !t.includes('Кадры в секунду'), 'у MP3 нет размера, кадров и галочки субтитров')
+  clickText('Экспортировать')
+  for (let i = 0; i < 40 && !readdirSync(out).some((f) => f.endsWith('.mp3')); i++) await sleep(500)
+  await sleep(1500)
+  const mp3 = readdirSync(out).find((f) => f.endsWith('.mp3'))
+  check(!!mp3, 'файл .mp3 появился')
+  if (mp3) {
+    const info = sh(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name:format=duration', '-of', 'csv=p=0', join(out, mp3)]).split('\n').join(' ')
+    check(/audio/.test(info) && !/video/.test(info) && Math.abs(Number(/([\d.]+)$/.exec(info)?.[1]) - 20) < 0.3, `MP3 без видео, 20 с: ${info}`)
+  }
+  cdp('eval', "document.querySelector('.modal button[aria-label=Закрыть]')?.click()")
+
   // 4. пропавший файл: проект открывается, экспорт говорит правду, «Найти файл…» на месте
   cdp('key', 'KeyW', 'ctrl')
   await sleep(500)
