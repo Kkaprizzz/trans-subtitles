@@ -3,7 +3,7 @@ import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { orderedClips } from '../../../shared/cut'
 import { mediaOf, projectDuration, timelineWords, type Project } from '../../../shared/project'
-import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, type ExportResult, type H264Quality, type ProgressEvent, type RenderFormat } from '../../../shared/types'
+import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, type ExportResult, type H264Quality, type ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
 import { refreshFiles, seedDrafts, type Seed } from './publishStore'
 import { setYt } from './ytStore'
@@ -22,8 +22,6 @@ interface Props {
 interface Saved {
   format: ExportRequest['format']
   quality: H264Quality
-  overlayFormat: RenderFormat
-  green: string
   /** короткая сторона кадра: 0 — как в проекте */
   side: number
   /** частота кадров: 0 — как в проекте */
@@ -38,7 +36,7 @@ const evenPx = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
 const fmtMB = (b: number): string => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} МБ`
 
 export default function ExportDialog(p: Props): React.JSX.Element {
-  const [s, setS] = useState<Saved>({ format: 'h264', quality: 'medium', overlayFormat: 'animation', green: '#00FF00', side: 0, fps: 0 })
+  const [s, setS] = useState<Saved>({ format: 'h264', quality: 'medium', side: 0, fps: 0 })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // файл с подробностями сбоя ffmpeg (если он был записан)
@@ -155,9 +153,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
         width: out.w,
         height: out.h,
         fps: outFps,
-        burnSubtitles: hasSubs,
-        overlayFormat: s.overlayFormat,
-        greenColor: s.green
+        burnSubtitles: hasSubs
       })
       if (r) {
         setResult(r)
@@ -285,29 +281,10 @@ export default function ExportDialog(p: Props): React.JSX.Element {
             <select value={s.format} onChange={(e) => setS({ ...s, format: e.target.value as ExportRequest['format'] })} disabled={busy}>
               <option value="h264">MP4 · H.264</option>
               <option value="prores422">MOV · ProRes 422</option>
-              <option value="overlay">Только субтитры</option>
               <option value="mp3">MP3 · только звук</option>
               <option value="wav">WAV · только звук</option>
             </select>
           </label>
-          {s.format === 'overlay' && (
-            <>
-              <label className="insp-row">
-                <span>Файл</span>
-                <select value={s.overlayFormat} onChange={(e) => setS({ ...s, overlayFormat: e.target.value as RenderFormat })} disabled={busy}>
-                  <option value="animation">MOV · Animation · альфа</option>
-                  <option value="prores4444">MOV · ProRes 4444 · альфа</option>
-                  <option value="h264-green">MP4 · H.264 · зелёный фон</option>
-                </select>
-              </label>
-              {s.overlayFormat === 'h264-green' && (
-                <label className="insp-row">
-                  <span>Цвет фона</span>
-                  <input type="text" className="mono" value={s.green} onChange={(e) => setS({ ...s, green: e.target.value })} disabled={busy} />
-                </label>
-              )}
-            </>
-          )}
           {s.format !== 'wav' && (
             <label className="insp-row">
               <span>Качество</span>
@@ -346,7 +323,6 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           </label>
             </>
           )}
-          {s.format === 'overlay' && !hasSubs && <p className="hint warn">На таймлайне нет субтитров: нажми «Субтитры».</p>}
           {busy && p.progress?.stage === 'render' && (
             <div className="exp-progress">
               <span className="note-bar">
@@ -399,7 +375,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               Экспортировать клипы
             </button>
           ) : (
-            <button className="btn primary" onClick={() => void run()} disabled={dur <= 0 || (s.format === 'overlay' && !hasSubs)}>
+            <button className="btn primary" onClick={() => void run()} disabled={dur <= 0}>
               Экспортировать
             </button>
           )}

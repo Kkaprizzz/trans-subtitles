@@ -53,7 +53,7 @@ function run(name, env) {
   const rep = JSON.parse(readFileSync(out, 'utf8'))
   if (rep.fatal) failures.push(`${name}: ${rep.fatal}`)
   if (rep.probeError) failures.push(`${name}: ${rep.probeError}`)
-  console.log(`${name}: ${JSON.stringify({ probe: rep.probe && `${rep.probe.width}x${rep.probe.height} ${rep.probe.duration}с`, words: rep.words?.length, asrSeconds: rep.asrSeconds, asrError: rep.asrError, renders: rep.renders.map((x) => x.error ?? `${x.format} ${x.result.frames} кадров`), peakMemMB: rep.peakMemMB?.total })}`)
+  console.log(`${name}: ${JSON.stringify({ probe: rep.probe && `${rep.probe.width}x${rep.probe.height} ${rep.probe.duration}с`, words: rep.words?.length, asrSeconds: rep.asrSeconds, asrError: rep.asrError, peakMemMB: rep.peakMemMB?.total })}`)
   return rep
 }
 
@@ -63,18 +63,24 @@ if (g?.asrError) failures.push(`gigaam: ${g.asrError}`)
 const w = run('whisper', { TS_MODEL: 'whisper-small' })
 if (w?.asrError && !/не нашёл речи/.test(w.asrError)) failures.push(`whisper: ${w.asrError}`)
 
-// 2) рендер по готовым словам
-const r = run('render', { TS_WORDS_FILE: wordsFile, TS_RENDER: 'animation,h264-green', TS_RENDER_DIR: dir, TS_RENDER_SIZE: '640x360', TS_RENDER_AUDIO: '1' })
-for (const x of r?.renders ?? []) {
-  if (x.error) { failures.push(`render ${x.format}: ${x.error}`); continue }
-  const p = JSON.parse(spawnSync(FFPROBE, ['-v', 'error', '-count_frames', '-print_format', 'json', '-show_streams', x.result.path], { encoding: 'utf8' }).stdout)
+// 2) экспорт с вшитыми субтитрами по готовым словам: их рисует libass в ffmpeg — заодно проверка, что шрифты субтитров
+//    попали в сборку (иначе libass подставит запасной шрифт или не нарисует ничего)
+const r = run('subs-export', { TS_WORDS_FILE: wordsFile, TS_EXPORT: '1', TS_RENDER_DIR: dir, TS_STYLE: JSON.stringify({ mode: 'highlight', plateOn: true, shadowOn: true }) })
+if (r?.exportError) failures.push(`subs-export: ${r.exportError}`)
+else if (!r?.exported || !r?.exportedPlain) failures.push('subs-export: нет результата')
+else {
+  const p = JSON.parse(spawnSync(FFPROBE, ['-v', 'error', '-count_frames', '-print_format', 'json', '-show_streams', r.exported.path], { encoding: 'utf8' }).stdout)
   const v = p.streams.find((s) => s.codec_type === 'video')
   const a = p.streams.find((s) => s.codec_type === 'audio')
-  const frames = Number(v.nb_read_frames)
-  console.log(`  ${x.format}: ${v.codec_name} ${v.pix_fmt} ${v.width}x${v.height} кадров ${frames} звук ${a ? a.codec_name : 'нет'}`)
-  if (frames !== DUR * FPS) failures.push(`render ${x.format}: кадров ${frames}, ожидалось ${DUR * FPS}`)
-  if (!a) failures.push(`render ${x.format}: нет звука`)
-  if (x.format === 'animation' && !/^(argb|bgra|rgba|abgr)$/.test(v.pix_fmt)) failures.push(`render animation: нет альфы (${v.pix_fmt})`)
+  const frames = Number(v?.nb_read_frames)
+  console.log(`  subs-export: ${v?.codec_name} ${v?.width}x${v?.height} кадров ${frames} звук ${a ? a.codec_name : 'нет'}`)
+  if (frames !== DUR * FPS) failures.push(`subs-export: кадров ${frames}, ожидалось ${DUR * FPS}`)
+  if (!a) failures.push('subs-export: нет звука')
+  // субтитры должны менять картинку: с ними и без них ролики заметно различаются
+  const cmp = spawnSync(FFMPEG, ['-hide_banner', '-i', r.exported.path, '-i', r.exportedPlain.path, '-lavfi', 'psnr', '-f', 'null', '-'], { encoding: 'utf8' })
+  const psnr = Number(/average:([\d.]+|inf)/.exec(cmp.stderr ?? '')?.[1] ?? 'NaN')
+  console.log(`  subs-export: PSNR с субтитрами против без них ${psnr}`)
+  if (!(psnr < 45)) failures.push(`subs-export: субтитры не нарисовались (PSNR ${psnr})`)
 }
 
 // 3) экспорт видео в AV1: в сборках ffmpeg без libdav1d (Windows) AV1 читается только запасным декодером, без него поток пустой и экспорт падает

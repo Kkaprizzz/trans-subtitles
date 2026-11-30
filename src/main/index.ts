@@ -10,7 +10,7 @@ if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(ap
 import { CUSTOM_EXT } from '../shared/fonts'
 import { analyzeClips, windowCharsForTpm } from '../shared/clipsAnalyze'
 import { slug } from '../shared/cut'
-import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExportRequest, type ExportRequest, type MediaInfo, type ModelId, type ProgressEvent, type RenderRequest } from '../shared/types'
+import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExportRequest, type ExportRequest, type MediaInfo, type ModelId, type ProgressEvent } from '../shared/types'
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
 import { chat } from './llm'
 import { getPeaks } from './peaks'
@@ -36,7 +36,7 @@ import { cacheInfo, clearCache, getAppSettings, setAppSettings } from './appSett
 import { Downloads } from './downloads'
 import { extractInfo, maybeUpdateYtDlp, ytDlpStatus } from './ytdlp'
 import { cleanUrl, type DlRequest } from '../shared/download'
-import { disposeRenderWindow, renderOverlay, type CancelToken } from './render'
+import { disposeRenderWindow, type CancelToken } from './render'
 import { cancelYtConnect, connectYtAccount, getYtSettings, removeYtAccount, selectYtAccount, setYtKeys } from './youtube'
 import { cancelPublish, forgetPublishFile, publishing, listPublishFiles, pickPublishFile, publishJobs, registerPublishFiles } from './youtubeUpload'
 import { parseSuggestion, suggestSystem, suggestUser, type PublishJob, type YtKeysPatch } from '../shared/youtube'
@@ -255,36 +255,6 @@ function registerIpc(): void {
     return openMedia(file)
   })
 
-  ipcMain.handle('render:start', async (_e, req: RenderRequest) => {
-    if (!win) return null
-    if (renderCancel) throw new Error('Рендер уже идёт')
-    if (req.style.font === 'custom' && req.style.customFontPath && !allowFontFile(req.style.customFontPath)) {
-      throw new Error('Файл своего шрифта не найден или не поддерживается. Выбери шрифт заново на вкладке «Стиль»')
-    }
-    if (req.withAudio && (!req.sourcePath || !allowedMedia.has(req.sourcePath))) {
-      throw new Error('Звук можно брать только из файла, выбранного через диалог')
-    }
-    const ext = req.format === 'h264-green' ? 'mp4' : 'mov'
-    // TS_RENDER_OUT — только для автотестов окна: путь без диалога
-    const forced = process.env['TS_RENDER_OUT']
-    let chosen = forced ? join(forced, `${req.suggestedName}_subs.${ext}`) : undefined
-    if (!chosen) {
-      const r = await dialog.showSaveDialog(win, {
-        title: 'Сохранить оверлей',
-        defaultPath: join(req.suggestedDir ?? app.getPath('videos'), `${req.suggestedName}_subs.${ext}`),
-        filters: [{ name: ext === 'mp4' ? 'MP4' : 'QuickTime MOV', extensions: [ext] }]
-      })
-      if (r.canceled || !r.filePath) return null
-      chosen = r.filePath
-    }
-    const out = extname(chosen).toLowerCase() === `.${ext}` ? chosen : `${chosen}.${ext}`
-    renderCancel = { cancelled: false }
-    try {
-      return await renderOverlay(req, out, send, renderCancel)
-    } finally {
-      renderCancel = null
-    }
-  })
   ipcMain.handle('render:cancel', () => {
     if (renderCancel) renderCancel.cancelled = true
   })
@@ -583,8 +553,8 @@ function registerIpc(): void {
     const audio = isAudioFormat(String(req?.format))
     const side = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 16 && v <= 8192
     if (!audio && (!side(req?.width) || !side(req?.height) || !(typeof req.fps === 'number' && req.fps >= 1 && req.fps <= 120))) throw new Error('Неверный размер или частота кадров')
-    const ext = audio ? req.format : req.format === 'prores422' ? 'mov' : req.format === 'overlay' ? (req.overlayFormat === 'h264-green' ? 'mp4' : 'mov') : 'mp4'
-    const suffix = req.format === 'overlay' ? '_subs' : ''
+    const ext = audio ? req.format : req.format === 'prores422' ? 'mov' : 'mp4'
+    const suffix = ''
     const forced = process.env['TS_RENDER_OUT']
     let out = forced ? join(forced, `${slug(clean.name) || 'Проект'}${suffix}.${ext}`) : ''
     if (!out) {
@@ -764,7 +734,7 @@ function assertModelId(id: unknown): asserts id is ModelId {
 }
 
 // Один экземпляр на профиль: два окна затирали бы друг другу настройки и проекты. Самотест живёт сам по себе.
-const primary = process.env['TS_SELFTEST'] || process.env['TS_ASS_COMPARE'] ? true : app.requestSingleInstanceLock()
+const primary = process.env['TS_SELFTEST'] ? true : app.requestSingleInstanceLock()
 if (!primary) app.quit()
 else {
   app.on('second-instance', () => {
@@ -803,11 +773,7 @@ void app.whenReady().then(() => {
     void import('./selftest').then((m) => m.runSelfTest(process.env['TS_SELFTEST']!))
     return
   }
-  // TS_ASS_COMPARE=<папка> — только для разработки: сравнить старую подпись с ASS и выйти
-  if (process.env['TS_ASS_COMPARE']) {
-    void import('./assCompare').then((m) => m.startAssCompare(process.env['TS_ASS_COMPARE']!))
-    return
-  }
+
   createWindow()
   live()?.webContents.once('did-finish-load', () => {
     void getAppSettings().then((st) => setupUpdater((e) => toWin('update', e), st.autoUpdate))

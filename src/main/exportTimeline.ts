@@ -10,7 +10,7 @@ import { extname, join } from 'node:path'
 import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
 import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
-import { itemEnd, mediaOf, projectDuration, subtitleLayers, timelineWords, type Project } from '../shared/project'
+import { itemEnd, mediaOf, subtitleLayers, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
 import { isAudioFormat, type ClipsExportRequest, type ClipsExportResult, type ExportRequest, type ExportResult, type ProgressEvent } from '../shared/types'
 import { ffmpegErrorText } from '../shared/ffmpeg'
@@ -18,7 +18,7 @@ import { av1InputArgs, withCodecs } from './decoder'
 import { exportEncoder, markGpuFailed } from './gpu'
 import { externalEncodeArgs, GPU_API_TITLE, gpuVideoArgs } from '../shared/gpu'
 import { FFMPEG } from './paths'
-import { renderLayerPng, renderOverlay, type CancelToken } from './render'
+import { renderLayerPng, type CancelToken } from './render'
 import { builtinAssFont, subtitleFontsDir, writeAssLayer } from './assSubs'
 import { readFontInfo } from './fontInfo'
 import type { AssFont } from '../shared/ass'
@@ -232,7 +232,6 @@ export async function exportTimeline(
   cancel: CancelToken
 ): Promise<ExportResult> {
   const started = Date.now()
-  if (req.format === 'overlay') return exportOverlayOnly(p, req, outPath, emit, cancel, started)
   if (isAudioFormat(req.format)) {
     // переходы действуют на звук так же, как в видео
     const cmd = buildAudioExport(resolveTransitions(p), { format: req.format, quality: req.quality }, outPath)
@@ -299,35 +298,3 @@ export async function exportClips(
   return { dir, files, clips: chosen.length, seconds: (Date.now() - started) / 1000, bytes, encoder, gpuFailed }
 }
 
-/** Только субтитры: прозрачный (или зелёный) ролик на всю длину таймлайна — для наложения в другом редакторе. */
-async function exportOverlayOnly(
-  p: Project,
-  req: ExportRequest,
-  outPath: string,
-  emit: (e: ProgressEvent) => void,
-  cancel: CancelToken,
-  started: number
-): Promise<ExportResult> {
-  const words = timelineWords(p)
-  if (words.length === 0) throw new Error('На таймлайне нет субтитров: нажми «Субтитры»')
-  const duration = projectDuration(p)
-  const r = await renderOverlay(
-    {
-      words,
-      style: normalizeStyle(p.style ?? DEFAULT_STYLE),
-      duration,
-      width: req.width,
-      height: req.height,
-      fps: req.fps,
-      format: req.overlayFormat ?? 'animation',
-      quality: req.quality,
-      greenColor: req.greenColor ?? '#00FF00',
-      withAudio: false,
-      suggestedName: 'subs'
-    },
-    outPath,
-    emit,
-    cancel
-  )
-  return { path: r.path, seconds: (Date.now() - started) / 1000, bytes: r.bytes, duration }
-}

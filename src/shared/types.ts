@@ -6,7 +6,6 @@ import type { FontMetrics } from './ass'
 import type { DlInfo, DlRequest, DlTask } from './download'
 import type { FaceBox, FaceScan } from './face'
 import type { Canvas, Project } from './project'
-import type { SubtitleStyle } from './timeline'
 
 export interface Word {
   id: number
@@ -78,39 +77,7 @@ export interface ProgressEvent {
   label: string
 }
 
-/** prores4444 — MOV с альфой; animation — MOV QuickTime Animation с альфой (легче); h264-green — MP4 на зелёном. */
-export type RenderFormat = 'prores4444' | 'animation' | 'h264-green'
 export type H264Quality = 'high' | 'medium' | 'small'
-
-export interface RenderRequest {
-  /** слова уже со сдвигом по времени */
-  words: Word[]
-  style: SubtitleStyle
-  duration: number
-  width: number
-  height: number
-  fps: number
-  format: RenderFormat
-  quality: H264Quality
-  /** цвет фона для h264-green, #RRGGBB */
-  greenColor: string
-  /** положить в файл звук исходника (без видеодорожки исходника) */
-  withAudio: boolean
-  /** путь исходника; нужен только при withAudio */
-  sourcePath?: string
-  /** имя без расширения, для диалога сохранения */
-  suggestedName: string
-  suggestedDir?: string
-}
-
-export interface RenderResult {
-  path: string
-  seconds: number
-  frames: number
-  /** сколько кадров реально рисовали (остальные — повтор) */
-  drawnFrames: number
-  bytes: number
-}
 
 /** Строка списка проектов на стартовом экране. */
 export interface ProjectSummary {
@@ -133,12 +100,7 @@ export type VideoFormat = 'h264' | 'prores422'
 export type AudioFormat = 'mp3' | 'wav'
 
 export interface ExportRequest {
-  /** overlay — только субтитры отдельным файлом (с альфой или на зелёном) */
-  format: VideoFormat | AudioFormat | 'overlay'
-  /** для overlay: формат файла субтитров */
-  overlayFormat?: RenderFormat
-  /** для overlay на зелёном: цвет фона #RRGGBB */
-  greenColor?: string
+  format: VideoFormat | AudioFormat
   quality: H264Quality
   width: number
   height: number
@@ -356,8 +318,7 @@ export interface Api {
   exportLog(): Promise<string | null>
   /** экспорт папки клипов 9:16; null — пользователь закрыл диалог выбора папки */
   exportClips(p: Project, req: ClipsExportRequest): Promise<ClipsExportResult | null>
-  /** null — пользователь закрыл диалог сохранения */
-  render(req: RenderRequest): Promise<RenderResult | null>
+  /** прервать идущий экспорт */
   cancelRender(): Promise<void>
   revealFile(path: string): Promise<void>
   mediaUrl(path: string): string

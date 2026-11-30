@@ -98,7 +98,6 @@ const api: Api = {
   exportLog: () => ipcRenderer.invoke('export:log'),
   gpuStatus: () => ipcRenderer.invoke('gpu:status'),
   gpuRecheck: () => ipcRenderer.invoke('gpu:recheck'),
-  render: (req) => ipcRenderer.invoke('render:start', req),
   cancelRender: () => ipcRenderer.invoke('render:cancel'),
   revealFile: (path) => ipcRenderer.invoke('app:reveal', path),
   mediaUrl: (path) => `media://local/${encodeURIComponent(path)}`,

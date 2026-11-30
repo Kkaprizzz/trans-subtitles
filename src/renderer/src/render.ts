@@ -1,10 +1,10 @@
 /**
- * Страница рендера. Живёт в скрытом offscreen-окне главного процесса, который
- * вызывает __init один раз и затем __frame(t) на каждый кадр перед снимком.
+ * Страница рендера в скрытом offscreen-окне главного процесса: меряет раскладку подписей для ASS (__init, затем
+ * __layout) и рисует картинки надписей и фигур (__plate, __shape). Сами субтитры рисует libass.
  */
 import './fonts'
 import { fontFamilyOf } from '../../shared/fonts'
-import { buildPhrases, captionAt, type Phrase, type SubtitleStyle } from '../../shared/timeline'
+import { buildPhrases, type Phrase, type SubtitleStyle } from '../../shared/timeline'
 import type { Word } from '../../shared/types'
 import type { Plate } from '../../shared/plate'
 import type { Shape } from '../../shared/shape'
@@ -25,12 +25,6 @@ interface InitConfig {
 declare global {
   interface Window {
     __init(cfg: InitConfig): Promise<void>
-    __frame(t: number): Promise<void>
-    /**
-     * Полоса кадра по вертикали, где может оказаться текст подписей (с запасом на тень, обводку и появление):
-     * экспорт снимает и передаёт только её, а не весь кадр. null — подписей нет.
-     */
-    __band(): { y0: number; y1: number } | null
     /** Раскладка каждой фразы в покое для генератора ASS (shared/ass.ts): кегль, центр блока, плашка, слова и буквы, px кадра. */
     __layout(): PhraseLayout[]
     /** нарисовать одну текстовую плашку на прозрачном фоне кадра W×H */
@@ -69,46 +63,6 @@ window.__init = async (cfg) => {
 
   view.configure(words, phrases, style, family)
   view.render(null)
-}
-
-window.__frame = (t) => {
-  view.render(captionAt(words, phrases, style, t))
-  // два rAF: стиль применён и закоммичен в композитор до снимка
-  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-}
-
-window.__band = () => {
-  const stage = document.getElementById('stage')!
-  let y0 = Infinity
-  let y1 = -Infinity
-  let pad = 0
-  // каждая фраза целиком, каждое её слово по очереди активно на пике «попа» (так подпись занимает больше всего места)
-  for (let pi = 0; pi < phrases.length; pi++) {
-    const ph = phrases[pi]
-    for (let k = ph.first; k <= ph.last; k++) {
-      view.render({ phrase: pi, active: k, enter: 1, pop: 1, typed: Number.MAX_SAFE_INTEGER })
-      for (const el of stage.querySelectorAll<HTMLElement>('*')) {
-        const r = el.getBoundingClientRect()
-        if (r.width <= 0 || r.height <= 0) continue
-        y0 = Math.min(y0, r.top)
-        y1 = Math.max(y1, r.bottom)
-      }
-    }
-    // запас: тень (сдвиг + размытие), обводка, подъём при появлении и выносные элементы букв (Й, ударения)
-    const span = stage.querySelector<HTMLElement>('[data-word]') ?? stage.firstElementChild?.firstElementChild
-    if (span instanceof HTMLElement) {
-      const cs = getComputedStyle(span)
-      const fs = parseFloat(cs.fontSize) || 0
-      const nums = (cs.textShadow.match(/-?[\d.]+px/g) ?? []).map((x) => Math.abs(parseFloat(x)))
-      // text-shadow: сдвиг x, сдвиг y, размытие — размытие тянется примерно на свой радиус в каждую сторону
-      const shadow = nums.length >= 3 ? nums[0] + nums[1] + nums[2] * 2 : 0
-      const stroke = parseFloat(cs.getPropertyValue('-webkit-text-stroke-width')) || 0
-      pad = Math.max(pad, shadow + stroke + fs * 0.35 + 8)
-    }
-  }
-  view.render(null)
-  if (!Number.isFinite(y0) || !Number.isFinite(y1)) return null
-  return { y0: y0 - pad, y1: y1 + pad }
 }
 
 window.__layout = () => measureLayouts(document.getElementById('stage')!, view, phrases, style) as PhraseLayout[]
