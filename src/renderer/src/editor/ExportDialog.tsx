@@ -7,6 +7,8 @@ import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, ty
 import { fmtTime } from '../format'
 import { refreshFiles, seedDrafts, type Seed } from './publishStore'
 import { setYt } from './ytStore'
+import { useGpu } from './useGpu'
+import { encoderSummary } from '../../../shared/gpu'
 
 interface Props {
   project: Project
@@ -50,6 +52,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const [writeText, setWriteText] = useState(true)
   // после экспорта есть ролики, которые можно выложить на YouTube
   const [canPublish, setCanPublish] = useState(false)
+  const { gpu, refresh: refreshGpu } = useGpu()
   const cv = p.project.canvas ?? { w: 1920, h: 1080 }
   const short = Math.min(cv.w, cv.h)
   // выбранный размер, если он по-прежнему меньше проектного
@@ -103,6 +106,10 @@ export default function ExportDialog(p: Props): React.JSX.Element {
       const r = await window.api.exportClips(p.project, { clipIds: ids, quality: s.quality, burnSubtitles: hasSubs, writeText })
       if (r) {
         setClipsResult(r)
+        if (r.gpuFailed) {
+          void window.api.exportLog().then(setLog, () => {})
+          void refreshGpu()
+        }
         // ролики лежат в папке в том же порядке, что и рамки в списке
         const mp4 = r.files.filter((f) => /\.mp4$/i.test(f))
         const seeds = list
@@ -154,6 +161,10 @@ export default function ExportDialog(p: Props): React.JSX.Element {
       })
       if (r) {
         setResult(r)
+        if (r.gpuFailed) {
+          void window.api.exportLog().then(setLog, () => {})
+          void refreshGpu()
+        }
         if (s.format === 'h264') void afterExport([{ path: r.path, title: '', description: '', hashtags: [], text: timelineWords(p.project).map((w) => w.text).join(' ') }])
       }
     } catch (e) {
@@ -186,7 +197,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           )}
           {mode === 'clips' ? (
             <>
-              <p className="dim mono">1080×1920 · {p.project.fps} fps · MP4 · по ролику на клип</p>
+              <p className="dim mono">1080×1920 · {p.project.fps} fps · MP4 · по ролику на клип · {encoderSummary(gpu)}</p>
               <ul className="exp-clips">
                 {list.map(({ clip, at }, i) => (
                   <li key={clip.id}>
@@ -245,6 +256,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                   )}
                 </p>
               )}
+              {clipsResult?.gpuFailed && <p className="hint warn">Видеокарта не справилась — клипы сделаны на процессоре.{' '}{log && (<button className="link" onClick={() => void window.api.revealFile(log)}>Показать лог</button>)}</p>}
               {clipsResult && (
                 <p className="render-result">
                   <span>
@@ -266,7 +278,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           ) : (
             <>
           <p className="dim mono">
-            {audio ? `${s.format === 'mp3' ? `MP3 · ${MP3_KBPS[s.quality]} кбит/с` : 'WAV · 48 кГц · 16 бит'} · ${fmtTime(dur)}` : `${out.w}×${out.h} · ${outFps} fps · ${fmtTime(dur)}`}
+            {audio ? `${s.format === 'mp3' ? `MP3 · ${MP3_KBPS[s.quality]} кбит/с` : 'WAV · 48 кГц · 16 бит'} · ${fmtTime(dur)}` : `${out.w}×${out.h} · ${outFps} fps · ${fmtTime(dur)}${s.format === 'h264' ? ` · ${encoderSummary(gpu)}` : ''}`}
           </p>
           <label className="insp-row">
             <span>Формат</span>
@@ -356,6 +368,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                   )}
                 </p>
               )}
+          {result?.gpuFailed && <p className="hint warn">Видеокарта не справилась — ролик сделан на процессоре.{' '}{log && (<button className="link" onClick={() => void window.api.revealFile(log)}>Показать лог</button>)}</p>}
           {result && (
             <p className="render-result">
               <span>

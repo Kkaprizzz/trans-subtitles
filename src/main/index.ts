@@ -17,6 +17,7 @@ import { getPeaks } from './peaks'
 import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, writeProject } from './projectStore'
 import { exportClips, exportTimeline } from './exportTimeline'
 import { lastExportLog, resetExportLog } from './exportLog'
+import { gpuStatus, recheckGpu } from './gpu'
 import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
@@ -567,6 +568,9 @@ function registerIpc(): void {
     return t
   })
   ipcMain.handle('export:log', () => lastExportLog())
+  // видеокарта: состояние (режим берём из настроек каждый раз — его могли только что поменять) и повторная проверка
+  ipcMain.handle('gpu:status', async () => ({ ...gpuStatus(), mode: (await getAppSettings()).gpuEncode }))
+  ipcMain.handle('gpu:recheck', () => recheckGpu())
   ipcMain.handle('export:timeline', async (_e, p: Project, req: ExportRequest) => {
     resetExportLog()
     if (!win) return null
@@ -797,6 +801,8 @@ void app.whenReady().then(() => {
   createWindow()
   live()?.webContents.once('did-finish-load', () => {
     void getAppSettings().then((st) => setupUpdater((e) => toWin('update', e), st.autoUpdate))
+    // видеокарту проверяем в фоне заранее: к первому экспорту ответ уже готов
+    gpuStatus()
   })
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

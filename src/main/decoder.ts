@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process'
 import { AV1_FALLBACK, needsAv1Fallback } from '../shared/ffmpeg'
 import type { Project } from '../shared/project'
 import { FFMPEG, FFPROBE } from './paths'
+import { av1OnGpu } from './gpu'
 
 let fallback: Promise<boolean> | null = null
 
@@ -35,10 +36,21 @@ export function videoCodecOf(path: string): Promise<string | null> {
   return c
 }
 
-/** Параметры входа для ffmpeg перед `-i path`: явный декодер для AV1, где без него не обойтись; иначе пусто. */
-export async function videoInputArgs(path: string): Promise<string[]> {
+/**
+ * Как читать AV1 в этой сборке ffmpeg: пусто — сама (есть dav1d); иначе видеокартой (d3d11va, Windows), если карта умеет AV1,
+ * или запасным libaom (медленнее, ~250 МБ памяти на каждый открытый файл).
+ */
+export async function av1InputArgs(): Promise<string[]> {
   if (!(await av1Fallback())) return []
-  return (await videoCodecOf(path)) === 'av1' ? ['-c:v', AV1_FALLBACK] : []
+  if (await av1OnGpu()) return ['-hwaccel', 'd3d11va']
+  return ['-c:v', AV1_FALLBACK]
+}
+
+/** Параметры входа для ffmpeg перед `-i path`: как читать AV1, где без этого не обойтись; иначе пусто. */
+export async function videoInputArgs(path: string): Promise<string[]> {
+  const av1 = await av1InputArgs()
+  if (av1.length === 0) return []
+  return (await videoCodecOf(path)) === 'av1' ? av1 : []
 }
 
 /** Проект с кодеками видео у файлов, где их не записали (старые проекты): экспорту нужно знать, где AV1. */

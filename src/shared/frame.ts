@@ -104,7 +104,13 @@ export interface FrameDyn {
  * dyn — положение и масштаб меняются по времени (анимация): тогда выражения считаются на каждый кадр (scale eval=frame),
  * а null не возвращается.
  */
-export function frameFilters(f: Frame, fw: number, fh: number, dyn?: FrameDyn): { chain: string[]; crop: string[]; scale: string[]; x: string; y: string } | null {
+export function frameFilters(
+  f: Frame,
+  fw: number,
+  fh: number,
+  dyn?: FrameDyn,
+  canvas?: { W: number; H: number }
+): { chain: string[]; crop: string[]; scale: string[]; x: string; y: string } | null {
   if (!dyn && isDefaultFrame(f)) return null
   const sv: DynValue = dyn ? dyn.scale : { c: f.scale / 100 }
   const S = sv.e !== undefined ? `(${sv.e})` : f4(sv.c ?? 1)
@@ -124,6 +130,32 @@ export function frameFilters(f: Frame, fw: number, fh: number, dyn?: FrameDyn): 
   const offX = ((f.cl - f.cr) / 200) * fw
   const offY = ((f.ct - f.cb) / 200) * fh
   const off = (o: number): string => (o === 0 ? '0' : sv.e !== undefined ? `${f4(o)}*${S}` : f4(o * (sv.c ?? 1)))
+
+  // Увеличение больше 100 % без анимации: в кадре виден только кусок увеличенной картинки. Растягивать всю картинку незачем
+  // (при 316 % кадр 1080×1920 стал бы 3413×6067 и такие кадры копились бы в очередях overlay до «Cannot allocate memory»):
+  // вырезаем видимую часть и растягиваем только её — слой не больше кадра, картинка та же (с точностью до долей пикселя).
+  if (canvas && !dyn && sv.e === undefined) {
+    const s1 = sv.c ?? 1
+    if (s1 > 1.0001) {
+      const pw = fw * (1 - (f.cl + f.cr) / 100)
+      const ph = fh * (1 - (f.ct + f.cb) / 100)
+      const sw = pw * s1
+      const sh = ph * s1
+      const left = canvas.W / 2 + canvas.W * (f.x / 100) + offX * s1 - sw / 2
+      const top = canvas.H / 2 + canvas.H * (f.y / 100) + offY * s1 - sh / 2
+      const vx0 = Math.max(0, -left)
+      const vx1 = Math.min(sw, canvas.W - left)
+      const vy0 = Math.max(0, -top)
+      const vy1 = Math.min(sh, canvas.H - top)
+      const cutsSomething = vx0 > 0.5 || vy0 > 0.5 || vx1 < sw - 0.5 || vy1 < sh - 0.5
+      if (cutsSomething && vx1 - vx0 >= 2 && vy1 - vy0 >= 2) {
+        const ev = (n: number): number => Math.max(2, 2 * Math.round(n / 2))
+        const visibleCrop = [...crop, `crop=w='iw*${f4((vx1 - vx0) / sw)}':h='ih*${f4((vy1 - vy0) / sh)}':x='iw*${f4(vx0 / sw)}':y='ih*${f4(vy0 / sh)}'`]
+        const visibleScale = [`scale=${ev(vx1 - vx0)}:${ev(vy1 - vy0)}`]
+        return { chain: [...visibleCrop, ...visibleScale], crop: visibleCrop, scale: visibleScale, x: String(Math.round(Math.max(0, left))), y: String(Math.round(Math.max(0, top))) }
+      }
+    }
+  }
   return {
     chain: [...crop, ...scale],
     crop,

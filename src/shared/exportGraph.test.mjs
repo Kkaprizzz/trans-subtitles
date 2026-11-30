@@ -71,7 +71,11 @@ assert.equal(subTrack, videoTracks(sp)[0].id, 'субтитры на самой 
 cmd = buildExport(sp, { ...opts, subLayers: [{ trackId: subTrack, path: '/tmp/sub1.mov', start: 0, end: 10 }] }, '/o.mp4')
 g = graphOf(cmd)
 assert.equal(inputsOf(cmd).at(-1), '/tmp/sub1.mov', 'слой субтитров — отдельный вход')
-assert.match(g, /\[3:v\]format=gbrap,setpts=PTS-STARTPTS\+0\.000\/TB\[s3\]/)
+assert.match(g, /\[3:v\]format=yuva420p,setpts=PTS-STARTPTS\+0\.000\/TB\[s3\]/, 'слой субтитров накладывается в YUV, без перевода кадров в RGB')
+assert.match(g, /\[s3\]overlay=x=0:y=0:format=yuv420:/, 'слой во весь кадр — в начало кадра')
+// слой, снятый полосой: накладывается на свою высоту
+const banded = graphOf(buildExport(sp, { ...opts, subLayers: [{ trackId: subTrack, path: '/tmp/sub1.mov', start: 0, end: 10, y: 1240 }] }, '/o.mp4'))
+assert.match(banded, /\[s3\]overlay=x=0:y=1240:format=yuv420:/)
 // порядок: видео a (низ), видео b и субтитры лежат на одной верхней дорожке — субтитры не ниже a
 const order = [...g.matchAll(/overlay=[^;]*\[(o\d)\]/g)].map((m) => m[1])
 assert.equal(order.length, 3)

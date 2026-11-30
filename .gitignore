@@ -15,3 +15,5 @@ resources/whisper/
 *.webm
 *.mkv
 clips-preview/
+# крошечный AV1-ролик для проверки видеокарты — нужен в сборке
+!resources/av1-probe.mkv

@@ -55,6 +55,9 @@ win:
   extraResources:
     - from: resources/whisper/win-x64
       to: whisper
+    # крошечный AV1-ролик: по нему проверяется, читает ли видеокарта AV1 (иначе медленный libaom)
+    - from: resources/av1-probe.mkv
+      to: av1-probe.mkv
 
 nsis:
   oneClick: false

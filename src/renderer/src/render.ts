@@ -24,6 +24,11 @@ declare global {
   interface Window {
     __init(cfg: InitConfig): Promise<void>
     __frame(t: number): Promise<void>
+    /**
+     * Полоса кадра по вертикали, где может оказаться текст подписей (с запасом на тень, обводку и появление):
+     * экспорт снимает и передаёт только её, а не весь кадр. null — подписей нет.
+     */
+    __band(): { y0: number; y1: number } | null
     /** нарисовать одну текстовую плашку на прозрачном фоне кадра W×H */
     __plate(cfg: { plate: Plate; W: number; H: number; flipH?: boolean; flipV?: boolean }): Promise<void>
     __shape(cfg: { shape: Shape; W: number; H: number; flipH?: boolean; flipV?: boolean }): Promise<void>
@@ -66,6 +71,40 @@ window.__frame = (t) => {
   view.render(captionAt(words, phrases, style, t))
   // два rAF: стиль применён и закоммичен в композитор до снимка
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+}
+
+window.__band = () => {
+  const stage = document.getElementById('stage')!
+  let y0 = Infinity
+  let y1 = -Infinity
+  let pad = 0
+  // каждая фраза целиком, каждое её слово по очереди активно на пике «попа» (так подпись занимает больше всего места)
+  for (let pi = 0; pi < phrases.length; pi++) {
+    const ph = phrases[pi]
+    for (let k = ph.first; k <= ph.last; k++) {
+      view.render({ phrase: pi, active: k, enter: 1, pop: 1, typed: Number.MAX_SAFE_INTEGER })
+      for (const el of stage.querySelectorAll<HTMLElement>('*')) {
+        const r = el.getBoundingClientRect()
+        if (r.width <= 0 || r.height <= 0) continue
+        y0 = Math.min(y0, r.top)
+        y1 = Math.max(y1, r.bottom)
+      }
+    }
+    // запас: тень (сдвиг + размытие), обводка, подъём при появлении и выносные элементы букв (Й, ударения)
+    const span = stage.querySelector<HTMLElement>('[data-word]') ?? stage.firstElementChild?.firstElementChild
+    if (span instanceof HTMLElement) {
+      const cs = getComputedStyle(span)
+      const fs = parseFloat(cs.fontSize) || 0
+      const nums = (cs.textShadow.match(/-?[\d.]+px/g) ?? []).map((x) => Math.abs(parseFloat(x)))
+      // text-shadow: сдвиг x, сдвиг y, размытие — размытие тянется примерно на свой радиус в каждую сторону
+      const shadow = nums.length >= 3 ? nums[0] + nums[1] + nums[2] * 2 : 0
+      const stroke = parseFloat(cs.getPropertyValue('-webkit-text-stroke-width')) || 0
+      pad = Math.max(pad, shadow + stroke + fs * 0.35 + 8)
+    }
+  }
+  view.render(null)
+  if (!Number.isFinite(y0) || !Number.isFinite(y1)) return null
+  return { y0: y0 - pad, y1: y1 + pad }
 }
 
 window.__plate = async (cfg) => {

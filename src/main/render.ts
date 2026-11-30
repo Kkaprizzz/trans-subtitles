@@ -65,12 +65,26 @@ export interface CaptionFrames {
  * Готовит страницу подписей в offscreen-окне и отдаёт кадры по времени.
  * Окно одно на приложение, поэтому одновременно работает только один такой генератор.
  */
+/** Текст подписи упёрся в край полосы: слой надо перерисовать полным кадром. */
+export class BandClipped extends Error {
+  constructor() {
+    super('Подпись не влезла в полосу')
+  }
+}
+
+/** Полоса кадра для снимка: только она рисуется, передаётся в ffmpeg и накладывается на видео. */
+export interface Band {
+  y: number
+  h: number
+}
+
 export async function openCaptionFrames(
   words: Word[],
   style: SubtitleStyle,
   W: number,
   H: number,
-  background: string | null
+  background: string | null,
+  band?: Band
 ): Promise<CaptionFrames> {
   const w = getWindow()
   const wc = w.webContents
@@ -93,18 +107,51 @@ export async function openCaptionFrames(
       const key = frameKey(captionAt(words, phrases, style, t))
       if (key !== prevKey || !buf) {
         await wc.executeJavaScript(`window.__frame(${t})`)
-        const img = await wc.capturePage()
+        const img = band ? await wc.capturePage({ x: 0, y: band.y, width: W, height: band.h }) : await wc.capturePage()
         const size = img.getSize()
-        if (size.width !== W || size.height !== H) {
-          throw new Error(`Chromium отдал кадр ${size.width}×${size.height} вместо ${W}×${H}`)
+        const wantH = band ? band.h : H
+        if (size.width !== W || size.height !== wantH) {
+          throw new Error(`Chromium отдал кадр ${size.width}×${size.height} вместо ${W}×${wantH}`)
         }
         buf = img.toBitmap()
+        // страховка: в крайних строках полосы (если это не край кадра) не должно быть ни одного видимого пикселя,
+        // иначе подпись срезана — слой перерисуется полным кадром
+        if (band && edgeTouched(buf, W, band.h, band.y > 0, band.y + band.h < H)) throw new BandClipped()
         prevKey = key
         drawn++
       }
       return buf
     }
   }
+}
+
+/** Есть ли непрозрачные пиксели в верхней/нижней строке кадра BGRA (stride = w*4). */
+function edgeTouched(buf: Buffer, w: number, h: number, top: boolean, bottom: boolean): boolean {
+  const rowHas = (y: number): boolean => {
+    const base = y * w * 4
+    for (let x = 0; x < w; x++) if (buf[base + x * 4 + 3] !== 0) return true
+    return false
+  }
+  return (top && rowHas(0)) || (bottom && rowHas(h - 1))
+}
+
+/**
+ * Полоса, где может оказаться текст подписей (страница меряет все фразы на пике анимации и добавляет запас).
+ * null — полоса почти во весь кадр или подписей нет: тогда снимается весь кадр, как раньше.
+ */
+export async function measureCaptionBand(words: Word[], style: SubtitleStyle, W: number, H: number): Promise<Band | null> {
+  const w = getWindow()
+  const wc = w.webContents
+  await loadRenderPage(w)
+  await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false })
+  await wc.executeJavaScript(`window.__init(${JSON.stringify({ words, style, background: null })})`)
+  const r = (await wc.executeJavaScript('window.__band()')) as { y0: number; y1: number } | null
+  if (!r) return null
+  const y = Math.max(0, Math.floor(r.y0 / 2) * 2)
+  const bottom = Math.min(H, Math.ceil(r.y1 / 2) * 2)
+  const h = bottom - y
+  if (h < 2 || h > H * 0.85) return null
+  return { y, h }
 }
 
 /** Что нарисовать в слое: надпись или фигура, с зеркалом (оно рисуется внутри картинки слоя). */
@@ -186,7 +233,8 @@ export async function renderOverlay(
   req: RenderRequest,
   outputPath: string,
   emit: (e: ProgressEvent) => void,
-  cancel: CancelToken
+  cancel: CancelToken,
+  band?: Band
 ): Promise<RenderResult> {
   validate(req)
   const W = even(req.width)
@@ -196,7 +244,9 @@ export async function renderOverlay(
   const green = req.format === 'h264-green'
   const started = Date.now()
 
-  const frames = await openCaptionFrames(req.words, req.style, W, H, green ? req.greenColor : null)
+  // слой для экспорта может сниматься полосой (только там, где бывает текст): кадр ffmpeg тогда W×band.h
+  const frames = await openCaptionFrames(req.words, req.style, W, H, green ? req.greenColor : null, band)
+  const frameH = band ? band.h : H
 
   // Звук исходника кладём в тот же файл; видеодорожку исходника не берём (map только 0:v и 1:a).
   const audioInputArgs = req.withAudio ? ['-i', req.sourcePath as string] : []
@@ -214,7 +264,7 @@ export async function renderOverlay(
     FFMPEG,
     [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-f', 'rawvideo', '-pix_fmt', 'bgra', '-video_size', `${W}x${H}`, '-framerate', String(fps),
+      '-f', 'rawvideo', '-pix_fmt', 'bgra', '-video_size', `${W}x${frameH}`, '-framerate', String(fps),
       '-i', 'pipe:0',
       ...audioInputArgs,
       ...encoderArgs(req.format, req.quality),

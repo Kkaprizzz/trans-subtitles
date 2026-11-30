@@ -1,6 +1,7 @@
 /** Общие типы для main / preload / renderer. */
 import type { ClipCandidate } from './clips'
 import type { MetaSuggestion, PublishEvent, PublishFile, PublishJob, YtKeysPatch, YtSettings } from './youtube'
+import type { GpuStatus } from './gpu'
 import type { DlInfo, DlRequest, DlTask } from './download'
 import type { FaceBox, FaceScan } from './face'
 import type { Canvas, Project } from './project'
@@ -166,6 +167,10 @@ export interface ClipsExportResult {
   clips: number
   seconds: number
   bytes: number
+  /** чем кодировалось («NVIDIA GeForce RTX 2050 · NVENC», «процессор (x264)») */
+  encoder?: string
+  /** видеокарта упала, ролик переделан на процессоре */
+  gpuFailed?: boolean
 }
 
 export interface ExportResult {
@@ -174,6 +179,10 @@ export interface ExportResult {
   bytes: number
   /** длина ролика, с */
   duration: number
+  /** чем кодировалось («NVIDIA GeForce RTX 2050 · NVENC», «процессор (x264)»); нет — звук или оверлей */
+  encoder?: string
+  /** видеокарта упала, ролик переделан на процессоре */
+  gpuFailed?: boolean
 }
 
 /** Настройки приложения. */
@@ -189,6 +198,8 @@ export interface AppSettings {
   autoUpdate: boolean
   /** папка для скачанных по ссылке файлов; null — «Видео/Бобина» */
   downloadDir: string | null
+  /** кодировать H.264 на видеокарте: auto — если она есть и работает, off — всегда процессором */
+  gpuEncode: 'auto' | 'off'
 }
 
 export interface CacheInfo {
@@ -332,6 +343,10 @@ export interface Api {
   /** прервать идущее распознавание речи (если его нет — ничего не делает) */
   cancelAsr(): Promise<void>
   cancelAnalyze(): Promise<void>
+  /** видеокарта для экспорта: что найдено и на чём пойдёт кодирование (первый вызов запускает проверку) */
+  gpuStatus(): Promise<GpuStatus>
+  /** проверить видеокарту заново */
+  gpuRecheck(): Promise<GpuStatus>
   /** путь к логу последнего сбоя экспорта (полный вывод ffmpeg и сведения о системе); null — лога нет */
   exportLog(): Promise<string | null>
   /** экспорт папки клипов 9:16; null — пользователь закрыл диалог выбора папки */

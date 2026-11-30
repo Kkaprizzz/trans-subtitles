@@ -2,6 +2,8 @@
 import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useState } from 'react'
 import { setYt, useYt } from './ytStore'
+import { useGpu } from './useGpu'
+import { encoderSummary } from '../../../shared/gpu'
 import type {
   AiProvider,
   AiSettings,
@@ -69,6 +71,7 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
   const [info, setInfo] = useState<AppInfo | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const yt = useYt()
+  const { gpu, recheck, refresh: refreshGpu } = useGpu()
   const [ytId, setYtId] = useState('')
   const [ytSecret, setYtSecret] = useState('')
   const [connecting, setConnecting] = useState(false)
@@ -334,6 +337,30 @@ export default function SettingsDialog(p: Props): React.JSX.Element {
                     <option value="small">Малый размер</option>
                   </select>
                 </label>
+                <label className="insp-row">
+                  <span>Видеокарта</span>
+                  <select value={st.gpuEncode} onChange={(e) => void saveSt({ gpuEncode: e.target.value as AppSettings['gpuEncode'] }).then(refreshGpu)}>
+                    <option value="auto">Авто — кодировать на ней, если есть</option>
+                    <option value="off">Выкл — всегда процессором</option>
+                  </select>
+                </label>
+                <div className="insp-row">
+                  <span>MP4 кодирует</span>
+                  <span className={`set-path${gpu?.encoder && gpu.mode === 'auto' && !gpu.failed ? '' : ' dim'}`} title={gpu?.cards.length ? `Найдено: ${gpu.cards.join(', ')}` : undefined}>
+                    {encoderSummary(gpu)}
+                  </span>
+                  <span className="set-actions">
+                    <button className="btn small" onClick={() => void recheck()} disabled={!gpu || gpu.checking}>
+                      Проверить снова
+                    </button>
+                  </span>
+                </div>
+                {gpu && gpu.av1Gpu !== null && (
+                  <div className="insp-row">
+                    <span>AV1 читает</span>
+                    <span className={`set-path${gpu.av1Gpu ? '' : ' dim'}`}>{gpu.av1Gpu ? 'видеокарта' : 'процессор (libaom — медленнее и больше памяти)'}</span>
+                  </div>
+                )}
               </>
             )}
 

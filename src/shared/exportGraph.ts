@@ -26,6 +26,8 @@ export interface SubLayerInput {
   path: string
   start: number
   end: number
+  /** слой снят полосой: где её верх в кадре (0 — слой во весь кадр) */
+  y?: number
 }
 
 /** Кусок файла рамки заполняет кадр 9:16 по-своему (обрезка или блюр-фон); остальные куски вписываются как обычно. */
@@ -59,6 +61,15 @@ export interface GraphOpts {
   textLayers?: TextLayerInput[]
   /** запасной декодер AV1 (ffmpeg без libdav1d): им читаются видео с кодеком av1, остальные — как обычно */
   av1Decoder?: string
+  /** как читать AV1 целиком (важнее av1Decoder): ['-hwaccel','d3d11va'] — видеокартой, ['-c:v','libaom-av1'] — запасным декодером */
+  av1Args?: string[]
+  /** H.264 на видеокарте этим же ffmpeg (Windows): pre — до входов, video — вместо libx264 */
+  gpu?: { pre: string[]; video: string[] }
+  /**
+   * Отдать готовые кадры и звук без сжатия в stdout (nut: rawvideo + pcm) — их кодирует другой ffmpeg (Linux: системный,
+   * со своей видеокартой). Прогресс тогда пишет тот, второй процесс.
+   */
+  pipeRaw?: boolean
   /** клип: общая громкость и плавное появление/исчезновение готового ролика (картинка и звук) */
   master?: { volume: number; fadeIn: number; fadeOut: number }
 }
@@ -96,6 +107,13 @@ const retime = (speed: number, start: string, fps: number): string =>
   Math.abs(speed - 1) < 1e-6
     ? `fps=${fps},setpts=PTS-STARTPTS+${start}/TB`
     : `setpts=(PTS-STARTPTS)/${speed.toFixed(4)}+${start}/TB,fps=${fps}`
+
+/**
+ * То же время без fps: частота кадров проекта выставляется в конце цепочки куска (lateFps), чтобы масштаб, кроп и эффекты
+ * считались на кадрах файла, а не на размноженных до частоты проекта (30 к/с в проекте на 60 — вдвое меньше работы).
+ */
+const shiftOnly = (speed: number, start: string): string =>
+  Math.abs(speed - 1) < 1e-6 ? `setpts=PTS-STARTPTS+${start}/TB` : `setpts=(PTS-STARTPTS)/${speed.toFixed(4)}+${start}/TB`
 
 /** Стоп-кадр: один кадр размножается на всю длину куска (len секунд) и встаёт на своё время. */
 const freezeTiming = (len: number, start: string, fps: number): string => {
@@ -224,7 +242,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     const k = inputCount++
     // вход режется по файлу (секунды исходника); скорость применяется фильтрами ниже
     // стоп-кадр берёт из файла один кадр с секунды in
-    inputs.push('-ss', f3(it.in), '-t', it.kind === 'freeze' ? '0.5' : f3(it.out - it.in), ...(useV && o.av1Decoder && m.videoCodec === 'av1' ? ['-c:v', o.av1Decoder] : []), '-i', m.path)
+    inputs.push('-ss', f3(it.in), '-t', it.kind === 'freeze' ? '0.5' : f3(it.out - it.in), ...(useV && m.videoCodec === 'av1' ? (o.av1Args ?? (o.av1Decoder ? ['-c:v', o.av1Decoder] : [])) : []), '-i', m.path)
     const s = f3(it.start)
     const e = f3(itemEnd(it))
     if (useV) {
@@ -233,7 +251,6 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
         sort: it.start,
         apply: () => {
           const framed = o.framing && o.framing.mediaId === it.mediaId
-          const timing = it.kind === 'freeze' ? freezeTiming(itemDur(it), s, o.fps) : retime(it.speed, s, o.fps)
           // эффекты кладутся на готовый кадр куска (после вписывания/кадрирования): сила блюра считается от высоты кадра
           const fx = effectFilters(it.effects, H)
           // размер вписанной картинки в кадре (для кропа и положения); у кадрированного клипа картинка занимает весь кадр
@@ -243,11 +260,14 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
           const ex = animExpr(it, len, it.start, 't')
           const moving = ex.x.e !== undefined || ex.y.e !== undefined || ex.scale.e !== undefined
           const op = animExpr(it, len, it.start, 'T').opacity
-          const ff = frameFilters(it.frame, fit.w, fit.h, moving ? ex : undefined)
+          const ff = frameFilters(it.frame, fit.w, fit.h, moving ? ex : undefined, { W, H })
           // цепочка: вписывание/кадрирование → эффекты → кроп → прозрачность → масштаб → наложение (положение от центра кадра)
           // зеркало — сразу после эффектов, до кропа: кроп считается по тому, что видно на экране
           const pre = [...fx, ...flipFilters(it.frame), ...(ff ? ff.crop : [])]
           const opaque = needsOpacity(op)
+          // с маской прозрачности частота нужна сразу (маска идёт с частотой проекта и сводится с картинкой покадрово)
+          const lateFps = !opaque && it.kind !== 'freeze'
+          const timing = it.kind === 'freeze' ? freezeTiming(itemDur(it), s, o.fps) : lateFps ? shiftOnly(it.speed, s) : retime(it.speed, s, o.fps)
           const hasAlpha = !!m.hasAlpha
           const scaleSteps = ff ? ff.scale : []
           // без прозрачности вся цепочка идёт одним куском (как раньше); с ней масштаб переносится после маски
@@ -275,8 +295,13 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
             cur = nx
           }
           if (tail.length) graph.push(`[${cur}]${tail.join(',')}[v${k}]`)
+          let layerOut = `v${k}`
+          if (lateFps) {
+            graph.push(`[v${k}]fps=${o.fps}[w${k}]`)
+            layerOut = `w${k}`
+          }
           const pos = ff ? `x='${ff.x}':y='${ff.y}'` : 'x=(W-w)/2:y=(H-h)/2'
-          graph.push(`[${last}][v${k}]overlay=${pos}:eof_action=pass:enable='between(t,${s},${e})'[o${k}]`)
+          graph.push(`[${last}][${layerOut}]overlay=${pos}:eof_action=pass:enable='between(t,${s},${e})'[o${k}]`)
           last = `o${k}`
         }
       })
@@ -298,9 +323,10 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
       z: trackIdx.get(sl.trackId) ?? 0,
       sort: sl.start,
       apply: () => {
+        // наложение в YUV: в RGB каждый кадр видео гонялся бы туда и обратно (это занимало бóльшую часть сборки)
         graph.push(
-          `[${k}:v]format=gbrap,setpts=PTS-STARTPTS+${s}/TB[s${k}]`,
-          `[${last}][s${k}]overlay=x=0:y=0:format=auto:eof_action=pass:enable='between(t,${s},${e})'[o${k}]`
+          `[${k}:v]format=yuva420p,setpts=PTS-STARTPTS+${s}/TB[s${k}]`,
+          `[${last}][s${k}]overlay=x=0:y=${Math.max(0, Math.round(sl.y ?? 0))}:format=yuv420:eof_action=pass:enable='between(t,${s},${e})'[o${k}]`
         )
         last = `o${k}`
       }
@@ -368,13 +394,19 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
   const aEnd = `${aTail.map((f) => `,${f}`).join('')}[aout]`
   agraph.push(mixLine(aLabels, total, aEnd))
 
-  const enc =
-    o.format === 'prores422'
-      ? ['-c:v', 'prores_ks', '-profile:v', o.quality === 'small' ? '2' : '3', '-vendor', 'apl0', '-c:a', 'pcm_s16le']
-      : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(CRF[o.quality]), '-profile:v', 'high', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart']
+  const h264 = o.format !== 'prores422'
+  const enc = !h264
+    ? ['-c:v', 'prores_ks', '-profile:v', o.quality === 'small' ? '2' : '3', '-vendor', 'apl0', '-c:a', 'pcm_s16le']
+    : o.pipeRaw
+      ? ['-c:v', 'rawvideo', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le']
+      : [...(o.gpu ? o.gpu.video : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(CRF[o.quality]), '-profile:v', 'high']), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart']
+  const pipe = h264 && !!o.pipeRaw
 
   const args = [
-    '-hide_banner', '-loglevel', 'error', '-y', '-nostats', '-progress', 'pipe:1',
+    '-hide_banner', '-loglevel', 'error', '-y', '-nostats',
+    // при выдаче кадров в stdout он занят данными — прогресс тогда пишет кодирующий процесс
+    ...(pipe ? [] : ['-progress', 'pipe:1']),
+    ...(h264 && o.gpu && !pipe ? o.gpu.pre : []),
     ...inputs,
     '-filter_complex', graph.join(';'),
     '-filter_complex', agraph.join(';'),
@@ -382,8 +414,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     '-r', String(o.fps), '-t', f3(total),
     ...enc,
     '-ar', '48000',
-    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-    outPath
+    ...(pipe ? ['-f', 'nut', 'pipe:1'] : ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', outPath])
   ]
   return { args, total }
 }

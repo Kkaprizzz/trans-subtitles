@@ -347,13 +347,13 @@ void subsOf
   }
   const e2 = gx(at2.p)
   near(e2.total, 20, 'длина экспорта: первый 10 с, второй 10 с')
-  assert.match(e2.g, /setpts=\(PTS-STARTPTS\)\/2\.0000\+0\.000\/TB,fps=25/, 'картинка: время сжато, потом fps')
+  assert.match(e2.g, /setpts=\(PTS-STARTPTS\)\/2\.0000\+0\.000\/TB\[v0\];\[v0\]fps=25\[w0\]/, 'картинка: время сжато, частота проекта — в конце цепочки куска')
   assert.match(e2.g, /atempo=2\.0000/, 'звук: atempo')
   const ia2 = e2.args.indexOf('/a.mp4')
   assert.deepEqual(e2.args.slice(ia2 - 5, ia2), ['-ss', '0.000', '-t', '20.000', '-i'], 'вход режется по файлу')
   assert.match(gx(slow.p).g, /atempo=0\.5000/)
   assert.doesNotMatch(gx(q).g, /atempo/, 'на скорости 1 всё как раньше')
-  assert.match(gx(q).g, /fps=25,setpts=PTS-STARTPTS/)
+  assert.match(gx(q).g, /setsar=1,setpts=PTS-STARTPTS\+[\d.]+\/TB\[v0\];\[v0\]fps=25\[w0\];\[base\]\[w0\]overlay/, 'на скорости 1 — сдвиг времени, частота в конце')
   assert.equal(tempoFilter(0.25), 'atempo=0.5000,atempo=0.5000')
   assert.equal(tempoFilter(4), 'atempo=2.0000,atempo=2.0000')
   assert.equal(tempoFilter(0.75), 'atempo=0.7500')
@@ -562,6 +562,74 @@ void subsOf
   assert.match(ff.x, /^W\/2\+W\*0\.1\+-?[\d.]+-w\/2$/)
   near(Number(/\+(-?[\d.]+)-w/.exec(ff.x)[1]), 64, 'кроп слева 20% при масштабе 50%: центр остатка сдвинут вправо на 10% ширины × 0.5')
   near(fitSize(1280, 720, 1080, 1920).h, 607.5)
+
+  // увеличение >100 %: растягивается только видимая часть, слой не больше кадра; геометрия та же, что у старой цепочки
+  {
+    const canvas = { W: 1080, H: 1920 }
+    const within = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} != ${b} (допуск ${tol})`)
+    const evalExpr = (e, w, h) => new Function('W', 'H', 'w', 'h', `return ${e}`)(canvas.W, canvas.H, w, h)
+    const pick = (chain, re) => chain.find((c) => re.test(c))
+    let checked = 0
+    let reduced = 0
+    for (const [fw, fh] of [[1080, 1920], [1080, 607.5]]) {
+      for (const scale of [120, 150, 200, 316, 500, 800]) {
+        for (const x of [0, 20, -40]) {
+          for (const y of [0, 30, -60]) {
+            for (const crops of [{}, { cl: 10, cr: 5 }, { ct: 20 }]) {
+              const f = { ...DEFAULT_FRAME, scale, x, y, ...crops }
+              const old = frameFilters(f, fw, fh)
+              const neu = frameFilters(f, fw, fh, undefined, canvas)
+              const s1 = scale / 100
+              const pw = fw * (1 - ((f.cl ?? 0) + (f.cr ?? 0)) / 100)
+              const ph = fh * (1 - ((f.ct ?? 0) + (f.cb ?? 0)) / 100)
+              // старая цепочка: слой 2*trunc(p*s/2) на 2*trunc(p*s/2), левый верх — по выражениям x/y
+              const ow = 2 * Math.trunc((pw * s1) / 2)
+              const oh = 2 * Math.trunc((ph * s1) / 2)
+              const oLeft = evalExpr(old.x, ow, oh)
+              const oTop = evalExpr(old.y, ow, oh)
+              const oVis = { x0: Math.max(0, oLeft), x1: Math.min(canvas.W, oLeft + ow), y0: Math.max(0, oTop), y1: Math.min(canvas.H, oTop + oh) }
+              const sc = pick(neu.chain, /^scale=\d+:\d+$/)
+              if (!sc) {
+                // слой целиком внутри кадра по обеим осям — граф прежний
+                assert.deepEqual(neu.chain, old.chain)
+                assert.equal(neu.x, old.x)
+                continue
+              }
+              reduced++
+              const [nw, nh] = /^scale=(\d+):(\d+)$/.exec(sc).slice(1).map(Number)
+              const nx = Number(neu.x)
+              const ny = Number(neu.y)
+              const msg = `scale ${scale} x ${x} y ${y} ${JSON.stringify(crops)} ${fw}x${fh}`
+              assert.ok(nw <= canvas.W + 2 && nh <= canvas.H + 2, `слой не больше кадра: ${msg}`)
+              within(nx, oVis.x0, 1.6, `левый край: ${msg}`)
+              within(ny, oVis.y0, 1.6, `верхний край: ${msg}`)
+              within(nx + nw, oVis.x1, 2.1, `правый край: ${msg}`)
+              within(ny + nh, oVis.y1, 2.1, `нижний край: ${msg}`)
+              // та же картинка: окно кропа в долях картинки и масштаб слоя
+              const cr = pick(neu.crop, /^crop=w=/)
+              const [cw, ch, cx, cy] = [...cr.matchAll(/iw\*([\d.]+)|ih\*([\d.]+)/g)].map((m) => Number(m[1] ?? m[2]))
+              within(cx * pw * s1, oVis.x0 - oLeft, 2.2, `окно кропа по x: ${msg}`)
+              within(cy * ph * s1, oVis.y0 - oTop, 2.2, `окно кропа по y: ${msg}`)
+              within((nw / (cw * pw)) / s1, 1, 0.01, `масштаб по x: ${msg}`)
+              within((nh / (ch * ph)) / s1, 1, 0.01, `масштаб по y: ${msg}`)
+              checked++
+            }
+          }
+        }
+      }
+    }
+    assert.ok(reduced > 100 && checked === reduced, `проверено ${checked} сочетаний с обрезкой до масштаба`)
+    // главный случай из жизни: кадр 1080x1920 при 316 % больше не раздувается до 3413x6067
+    const big = frameFilters({ ...DEFAULT_FRAME, scale: 316 }, 1080, 1920, undefined, canvas)
+    assert.deepEqual(big.scale, ['scale=1080:1920'])
+    assert.equal(big.x, '0')
+    assert.equal(big.y, '0')
+    assert.match(big.crop[0], /^crop=w='iw\*0\.3165':h='ih\*0\.3165':x='iw\*0\.3418':y='ih\*0\.3418'$/)
+    // уменьшение и 100 % граф не меняют; анимация масштаба — тоже
+    assert.deepEqual(frameFilters({ ...DEFAULT_FRAME, scale: 50 }, 1080, 1920, undefined, canvas).chain, frameFilters({ ...DEFAULT_FRAME, scale: 50 }, 1080, 1920).chain)
+    const dyn = { x: { c: 0 }, y: { c: 0 }, scale: { e: '1+t*0.1' } }
+    assert.deepEqual(frameFilters({ ...DEFAULT_FRAME, scale: 200 }, 1080, 1920, dyn, canvas).chain, frameFilters({ ...DEFAULT_FRAME, scale: 200 }, 1080, 1920, dyn).chain)
+  }
   const rect = frameRect({ ...DEFAULT_FRAME, scale: 200, x: 25 }, 1600, 900, 800, 450)
   near(rect.w, 1600); near(rect.h, 900); near(rect.x, 400 + 200 - 800, 'центр сдвинут на 25% ширины кадра')
 
