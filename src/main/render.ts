@@ -39,6 +39,17 @@ function getWindow(): BrowserWindow {
   return win
 }
 
+/**
+ * Окно одно, а клипы экспортируются параллельно: обращения к странице (замер подписей, картинки надписей) идут
+ * строго по очереди — иначе один клип перезагружал бы страницу посреди работы другого.
+ */
+let queue: Promise<unknown> = Promise.resolve()
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn)
+  queue = run.catch(() => undefined)
+  return run
+}
+
 export function disposeRenderWindow(): void {
   if (win && !win.isDestroyed()) win.destroy()
   win = null
@@ -52,7 +63,11 @@ async function loadRenderPage(w: BrowserWindow): Promise<void> {
 
 
 /** Раскладка всех фраз подписи в кадре W×H (для генератора ASS). */
-export async function captionPageLayout(words: Word[], style: SubtitleStyle, W: number, H: number): Promise<PhraseLayout[]> {
+export function captionPageLayout(words: Word[], style: SubtitleStyle, W: number, H: number): Promise<PhraseLayout[]> {
+  return exclusive(() => captionPageLayoutNow(words, style, W, H))
+}
+
+async function captionPageLayoutNow(words: Word[], style: SubtitleStyle, W: number, H: number): Promise<PhraseLayout[]> {
   const w = getWindow()
   const wc = w.webContents
   await loadRenderPage(w)
@@ -70,7 +85,11 @@ export interface LayerDraw {
 }
 
 /** Надпись или фигура в PNG с прозрачностью (кадр W×H) — для вставки в экспорт. Окно то же, что у субтитров, одно на всё. */
-export async function renderLayerPng(draw: LayerDraw, W: number, H: number, outPath: string): Promise<void> {
+export function renderLayerPng(draw: LayerDraw, W: number, H: number, outPath: string): Promise<void> {
+  return exclusive(() => renderLayerPngNow(draw, W, H, outPath))
+}
+
+async function renderLayerPngNow(draw: LayerDraw, W: number, H: number, outPath: string): Promise<void> {
   const w = getWindow()
   const wc = w.webContents
   const dbg = wc.debugger

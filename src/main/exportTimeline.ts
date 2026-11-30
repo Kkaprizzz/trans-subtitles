@@ -7,6 +7,8 @@ import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
+import { freemem } from 'node:os'
+import { canStartClip, clipsLabel } from '../shared/clipPool'
 import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
 import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
@@ -107,7 +109,7 @@ async function runFfmpeg(
   } catch (e) {
     // сбой (не отмена): полный лог в файл — по нему можно разобраться, не имея доступа к компьютеру пользователя
     if (!cancel.cancelled) {
-      await writeExportLog({
+      const logPath = await writeExportLog({
         title: diag?.title ?? (prefix.trim() || 'Экспорт'),
         error: e instanceof Error ? e.message : String(e),
         args: encoder ? [...cmd.args, '|', encoder.ffmpeg, ...encoder.args] : cmd.args,
@@ -115,6 +117,8 @@ async function runFfmpeg(
         inputs: diag?.inputs ?? [],
         settings: diag?.settings ?? ''
       })
+      // клипы идут пачкой: у каждого свой лог, ошибка несёт путь к нему
+      if (e instanceof Error && logPath) Object.assign(e, { logPath })
     }
     kill()
     await Promise.all([exited, encExited])
@@ -265,36 +269,97 @@ export async function exportClips(
   const missing = chosen.find((c) => !c.at && !mediaOf(p, c.clip.mediaId))
   if (missing) throw new Error(`Файла клипа «${missing.clip.title || 'без названия'}» уже нет в проекте — сними галочку`)
   await mkdir(dir, { recursive: true })
-  const files: string[] = []
-  let bytes = 0
+
+  // клипы по одному: замеры показали, что после субтитров через ASS один клип уже загружает процессор (или единственный
+  // кодировщик видеокарты), а параллельные клипы дают ≤10 % скорости при тройной памяти. Пул оставлен с пределом 1.
+  const total = chosen.length
+  const freeMB = (): number => Math.round(freemem() / 1048576)
+  // TS_CLIP_JOBS=<n> — только для замеров: сколько клипов сразу
+  const forced = Number(process.env['TS_CLIP_JOBS'] ?? 0)
+  const limit = forced > 0 ? Math.min(forced, total) : 1
+  const fraction = new Map<number, number>()
+  const items: Array<{ k: number; clipId: string; path: string; text?: string; bytes: number }> = []
+  const failed: NonNullable<ClipsExportResult['failed']> = []
   let encoder = CPU_LABEL
   let gpuFailed = false
+  let next = 0
+  let done = 0
+  const report = (): void => {
+    let part = 0
+    for (const v of fraction.values()) part += v
+    emit({ stage: 'render', value: Math.min(1, (done + failed.length + part) / total), label: clipsLabel(done, total, fraction.size, failed.length) })
+  }
 
-  for (let k = 0; k < chosen.length; k++) {
-    if (cancel.cancelled) throw new Error('Отменено')
+  const one = async (k: number): Promise<void> => {
     const { clip, at } = chosen[k]
     const base = clipFileBase(k, clip)
     const out = join(dir, `${base}.mp4`)
-    const cp = withClipLook(at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project), clip.look)
-    const r = await renderCore(
-      cp,
-      { W: CLIP_W, H: CLIP_H, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style: clipStyleFor(p.style, clip.look), framing: { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX }, master: clipMaster(clip.look) },
-      out,
-      (e) => emit({ stage: 'render', value: (k + e.value) / chosen.length, label: e.label }),
-      cancel,
-      `Клип ${k + 1} из ${chosen.length}. `
-    )
-    encoder = r.encoder
-    gpuFailed ||= r.gpuFailed
-    files.push(out)
-    bytes += (await stat(out)).size
-    if (req.writeText) {
-      const txt = join(dir, `${base}.txt`)
-      await writeFile(txt, clipText(clip))
-      files.push(txt)
+    fraction.set(k, 0)
+    report()
+    try {
+      // TS_CLIP_FAIL=<номер с 1> — только для автотестов: этот клип падает (проверка «остальные доделываются»)
+      if (Number(process.env['TS_CLIP_FAIL'] ?? 0) === k + 1) throw new Error('Проверка сбоя клипа')
+      const cp = withClipLook(at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project), clip.look)
+      const r = await renderCore(
+        cp,
+        { W: CLIP_W, H: CLIP_H, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style: clipStyleFor(p.style, clip.look), framing: { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX }, master: clipMaster(clip.look) },
+        out,
+        (e) => {
+          fraction.set(k, e.value)
+          report()
+        },
+        cancel,
+        `Клип ${k + 1}. `
+      )
+      encoder = r.encoder
+      gpuFailed ||= r.gpuFailed
+      let text: string | undefined
+      if (req.writeText) {
+        text = join(dir, `${base}.txt`)
+        await writeFile(text, clipText(clip))
+      }
+      items.push({ k, clipId: clip.id, path: out, text, bytes: (await stat(out)).size })
+      done++
+    } catch (e) {
+      if (cancel.cancelled) throw e
+      // сбой одного клипа пачку не останавливает: остальные доделываются, этот — в список «не вышли»
+      failed.push({ name: base, error: e instanceof Error ? e.message : String(e), log: (e as { logPath?: string }).logPath ?? null })
+    } finally {
+      fraction.delete(k)
+      report()
     }
   }
-  emit({ stage: 'render', value: 1, label: `Готово: ${chosen.length} клипов` })
-  return { dir, files, clips: chosen.length, seconds: (Date.now() - started) / 1000, bytes, encoder, gpuFailed }
+
+  // пул: запускаем, пока есть место и память; ждём любой завершившийся
+  const running = new Set<Promise<void>>()
+  while (next < total || running.size > 0) {
+    if (cancel.cancelled) break
+    if (next < total && canStartClip(running.size, limit, freeMB())) {
+      const job: Promise<void> = one(next++).finally(() => running.delete(job))
+      running.add(job)
+      continue
+    }
+    await Promise.race([...running, new Promise((r) => setTimeout(r, 500))])
+  }
+  // отмена: дождаться, пока все запущенные остановятся и уберут недописанное
+  await Promise.allSettled([...running])
+  if (cancel.cancelled) throw new Error('Отменено')
+  if (items.length === 0 && failed.length > 0) throw new Error(`Ни один клип не вышел: ${failed[0].error}`)
+
+  items.sort((a, b) => a.k - b.k)
+  const files = items.flatMap((x) => (x.text ? [x.path, x.text] : [x.path]))
+  emit({ stage: 'render', value: 1, label: failed.length ? `Готово ${items.length} из ${total}, не вышло ${failed.length}` : `Готово: ${total} клипов` })
+  return {
+    dir,
+    files,
+    clips: items.length,
+    seconds: (Date.now() - started) / 1000,
+    bytes: items.reduce((n, x) => n + x.bytes, 0),
+    encoder,
+    gpuFailed,
+    items: items.map((x) => ({ clipId: x.clipId, path: x.path })),
+    failed: failed.length ? failed : undefined,
+    parallel: limit
+  }
 }
 

@@ -134,6 +134,12 @@ export interface ClipsExportResult {
   encoder?: string
   /** видеокарта упала, ролик переделан на процессоре */
   gpuFailed?: boolean
+  /** какой ролик у какого клипа (порядок — как в списке; невышедших нет) */
+  items?: Array<{ clipId: string; path: string }>
+  /** клипы, которые не вышли: имя файла, причина, лог сбоя */
+  failed?: Array<{ name: string; error: string; log: string | null }>
+  /** сколько клипов делалось одновременно */
+  parallel?: number
 }
 
 export interface ExportResult {

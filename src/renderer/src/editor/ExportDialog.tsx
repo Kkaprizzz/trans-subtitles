@@ -108,25 +108,21 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           void window.api.exportLog().then(setLog, () => {})
           void refreshGpu()
         }
-        // ролики лежат в папке в том же порядке, что и рамки в списке
-        const mp4 = r.files.filter((f) => /\.mp4$/i.test(f))
+        // какой ролик у какого клипа — по ответу экспорта (невышедшие клипы в него не попадают)
+        const pathOf = new Map((r.items ?? []).map((x) => [x.clipId, x.path]))
         const seeds = list
-          .filter((c) => ids.includes(c.clip.id))
-          .flatMap((c, i): Seed[] =>
-            mp4[i]
-              ? [
-                  {
-                    path: mp4[i],
-                    title: c.clip.title,
-                    description: c.clip.description,
-                    hashtags: c.clip.hashtags,
-                    text: (p.project.words[c.clip.mediaId] ?? [])
-                      .filter((w) => w.start >= c.clip.start - 0.01 && w.end <= c.clip.end + 0.01)
-                      .map((w) => w.text)
-                      .join(' ')
-                  }
-                ]
-              : []
+          .filter((c) => pathOf.has(c.clip.id))
+          .map(
+            (c): Seed => ({
+              path: pathOf.get(c.clip.id) as string,
+              title: c.clip.title,
+              description: c.clip.description,
+              hashtags: c.clip.hashtags,
+              text: (p.project.words[c.clip.mediaId] ?? [])
+                .filter((w) => w.start >= c.clip.start - 0.01 && w.end <= c.clip.end + 0.01)
+                .map((w) => w.text)
+                .join(' ')
+            })
           )
         void afterExport(seeds)
       }
@@ -253,10 +249,29 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                 </p>
               )}
               {clipsResult?.gpuFailed && <p className="hint warn">Видеокарта не справилась — клипы сделаны на процессоре.{' '}{log && (<button className="link" onClick={() => void window.api.revealFile(log)}>Показать лог</button>)}</p>}
+              {clipsResult?.failed && (
+                <div className="hint warn">
+                  Не вышли: {clipsResult.failed.length}
+                  <ul className="exp-failed">
+                    {clipsResult.failed.map((f) => (
+                      <li key={f.name}>
+                        <span>{f.name}</span>
+                        <span className="dim">{f.error}</span>
+                        {f.log && (
+                          <button className="link" onClick={() => void window.api.revealFile(f.log as string)}>
+                            Показать лог
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {clipsResult && (
                 <p className="render-result">
                   <span>
                     Готово: {clipsResult.clips} клипов за {clipsResult.seconds.toFixed(0)} с, {fmtMB(clipsResult.bytes)}
+                    {clipsResult.parallel && clipsResult.parallel > 1 ? ` · по ${clipsResult.parallel} сразу` : ''}
                   </span>
                   <span className="render-links">
                     {canPublish && (

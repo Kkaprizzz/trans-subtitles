@@ -3329,3 +3329,32 @@ textarea {
 .pl-hit:hover {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
+
+/* --- экспорт клипов: какие не вышли --- */
+.exp-failed {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.exp-failed li {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.exp-failed li > span:first-child {
+  flex: none;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exp-failed li > .dim {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
