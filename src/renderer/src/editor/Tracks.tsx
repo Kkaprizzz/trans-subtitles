@@ -611,9 +611,26 @@ function Tracks(p: Props): React.JSX.Element {
     }
   }, [menu])
 
+  /** Тачпад или колесо мыши: тачпад даёт мелкие шаги и две оси, колесо — крупные шаги по одной. Вид помним на время жеста. */
+  const wheelKind = useRef<{ touchpad: boolean; t: number }>({ touchpad: false, t: 0 })
+  const isTouchpad = (e: React.WheelEvent): boolean => {
+    const now = performance.now()
+    const k = wheelKind.current
+    // события одного жеста идут подряд: вид не меняется, пока они не прервались
+    if (now - k.t > 150) {
+      const mouse = e.deltaMode !== 0 || (e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50)
+      k.touchpad = !mouse
+    }
+    k.t = now
+    return k.touchpad
+  }
   const onWheel = (e: React.WheelEvent): void => {
     if (e.ctrlKey || e.metaKey) setView((v) => clampView(zoomAt(v, Math.exp(-e.deltaY * 0.0015), local(e).x, minPps, MAX_PPS)))
-    else if (e.shiftKey) {
+    else if (isTouchpad(e)) {
+      // двумя пальцами обе оси независимо: влево-вправо — по времени, вверх-вниз — дорожки
+      if (e.deltaX !== 0) setView((v) => clampView({ ...v, start: v.start + e.deltaX / v.pps }))
+      if (e.deltaY !== 0) setScrollY((v) => Math.max(0, Math.min(maxY, Math.min(v, maxY) + e.deltaY)))
+    } else if (e.shiftKey) {
       // Shift+колесо — по вертикали (Chromium при Shift присылает прокрутку в deltaX)
       const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       setScrollY((v) => Math.max(0, Math.min(maxY, Math.min(v, maxY) + d)))
@@ -621,6 +638,33 @@ function Tracks(p: Props): React.JSX.Element {
       const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY
       setView((v) => clampView({ ...v, start: v.start + d / v.pps }))
     }
+  }
+
+  /** Зажатое колёсико: таймлайн тащится за мышью по времени и по дорожкам сразу. */
+  const [panning, setPanning] = useState(false)
+  const startPan = (e: React.PointerEvent): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    let lx = e.clientX
+    let ly = e.clientY
+    setPanning(true)
+    const move = (m: PointerEvent): void => {
+      const dx = m.clientX - lx
+      const dy = m.clientY - ly
+      lx = m.clientX
+      ly = m.clientY
+      setView((v) => clampView({ ...v, start: v.start - dx / v.pps }))
+      setScrollY((v) => Math.max(0, Math.min(maxY, Math.min(v, maxY) - dy)))
+    }
+    const up = (): void => {
+      setPanning(false)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   const onBgDown = (e: React.PointerEvent): void => {
@@ -1193,9 +1237,12 @@ function Tracks(p: Props): React.JSX.Element {
       </div>
       <div className="tr-wrap">
       <div
-        className="tr-body"
+        className={`tr-body${panning ? ' panning' : ''}`}
         ref={boxRef}
         onWheel={onWheel}
+        onPointerDownCapture={(e) => e.button === 1 && startPan(e)}
+        onMouseDownCapture={(e) => e.button === 1 && e.preventDefault()}
+        onAuxClick={(e) => e.button === 1 && e.preventDefault()}
         onPointerDown={onBgDown}
         onPointerMove={onMove}
         onPointerUp={onUp}

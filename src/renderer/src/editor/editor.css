@@ -2886,3 +2886,9 @@ textarea {
     animation: none;
   }
 }
+
+/* перетаскивание таймлайна зажатым колёсиком */
+.tr-body.panning,
+.tr-body.panning * {
+  cursor: grabbing !important;
+}
