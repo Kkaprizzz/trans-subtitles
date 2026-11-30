@@ -29,7 +29,9 @@ import {
   itemTrackKind,
   mediaOf,
   moveItem,
+  moveItems,
   moveMarker,
+  planGroupMove,
   patchMarker,
   projectDuration,
   srcToTl,
@@ -160,7 +162,7 @@ interface DropPrev {
 }
 
 type Drag =
-  | { kind: 'move'; id: string; p0: Project; x0: number; y0: number; moved: boolean; grab: number }
+  | { kind: 'move'; id: string; p0: Project; x0: number; y0: number; moved: boolean; grab: number; ids: string[] }
   | { kind: 'trim'; id: string; edge: 'start' | 'end'; p0: Project; moved: boolean }
   | { kind: 'marker'; id: string; x0: number; moved: boolean }
   | { kind: 'gain-base'; id: string; p0: Project; top: number; h: number }
@@ -381,6 +383,8 @@ function Tracks(p: Props): React.JSX.Element {
   const [h, setH] = useState(0)
   const [view, setView] = useState<TimelineView>({ start: 0, pps: 20 })
   const [ghost, setGhost] = useState<{ id: string; trackId: string; start: number; top: number; height: number } | null>(null)
+  /** перенос группы: тени всех двигающихся кусков и итоговый сдвиг (по времени и по дорожкам) */
+  const [groupGhost, setGroupGhost] = useState<{ dt: number; rows: number; list: Array<{ id: string; start: number; dur: number; top: number; height: number }> } | null>(null)
   const [fxOver, setFxOver] = useState<string | null>(null)
   const [joinOver, setJoinOver] = useState<string | null>(null)
   const joinList = useMemo(() => joins(p.project), [p.project])
@@ -762,13 +766,13 @@ function Tracks(p: Props): React.JSX.Element {
     p.onMarkerPop(null)
     setSelKey(null)
     const multi = e.ctrlKey || e.metaKey || e.shiftKey
-    if (multi) p.onSelect(p.selected.includes(it.id) ? p.selected.filter((x) => x !== it.id) : [...p.selected, it.id])
-    else if (!p.selected.includes(it.id)) p.onSelect([it.id])
+    const sel = multi ? (p.selected.includes(it.id) ? p.selected.filter((x) => x !== it.id) : [...p.selected, it.id]) : p.selected.includes(it.id) ? p.selected : [it.id]
+    if (multi || !p.selected.includes(it.id)) p.onSelect(sel)
     p.onSelectTrack(it.trackId)
     const { x, y } = local(e)
     dragRef.current =
       mode === 'move'
-        ? { kind: 'move', id: it.id, p0: p.project, x0: x, y0: y, moved: false, grab: xToTime(x, view) - it.start }
+        ? { kind: 'move', id: it.id, p0: p.project, x0: x, y0: y, moved: false, grab: xToTime(x, view) - it.start, ids: sel.includes(it.id) ? sel : [it.id] }
         : { kind: 'trim', id: it.id, edge: mode, p0: p.project, moved: false }
     // щелчок по слову внутри куска субтитров выбирает слово
     if (it.kind === 'subs' && mode === 'move') {
@@ -1021,6 +1025,36 @@ function Tracks(p: Props): React.JSX.Element {
     if (!it) return
     const kind = itemTrackKind(d.p0, it)
     let start = Math.max(0, xToTime(x, view) - d.grab)
+    if (d.ids.length > 1) {
+      // группа: одинаковый сдвиг по времени и по дорожкам; привязка — любой край любого куска группы
+      const group = d.p0.items.filter((i) => d.ids.includes(i.id))
+      let dt = start - it.start
+      if (snapOn) {
+        const targets = targetsFor(d.ids.flatMap((i) => exceptFor(d.p0, i)))
+        let best: { shift: number; hit: number } | null = null
+        for (const g of group) {
+          const sn = snapSpan(Math.max(0, g.start + dt), itemDur(g), targets, tol)
+          if (sn.hit !== null && (!best || Math.abs(sn.start - (g.start + dt)) < Math.abs(best.shift))) best = { shift: sn.start - (g.start + dt), hit: sn.hit }
+        }
+        if (best) dt += best.shift
+        setGuide(best ? best.hit : null)
+      } else setGuide(null)
+      const list = d.p0.tracks.filter((t) => t.kind === kind)
+      const own = list.findIndex((t) => t.id === it.trackId)
+      const r = rowAt(y)
+      const rowsWanted = r === 'above' ? -99 : r === 'below' ? 99 : r && typeof r === 'object' && r.track.kind === kind ? list.findIndex((t) => t.id === r.track.id) - own : 0
+      const plan = planGroupMove(d.p0, d.ids, dt, rowsWanted)
+      setGroupGhost({
+        dt: plan.dt,
+        rows: plan.rows,
+        list: plan.moves.flatMap((m) => {
+          const row = rows.find((rr) => rr.track.id === m.trackId)
+          const src = d.p0.items.find((i) => i.id === m.id)
+          return row && src ? [{ id: m.id, start: m.start, dur: itemDur(src), top: row.top, height: row.h }] : []
+        })
+      })
+      return
+    }
     if (snapOn) {
       const sn = snapSpan(start, itemDur(it), targetsFor(exceptFor(d.p0, d.id)), tol)
       start = sn.start
@@ -1064,7 +1098,8 @@ function Tracks(p: Props): React.JSX.Element {
       return
     }
     dragRef.current = null
-    if (d?.kind === 'move' && d.moved && ghost) p.onCommit(moveItem(d.p0, d.id, ghost.trackId, ghost.start))
+    if (d?.kind === 'move' && d.moved && d.ids.length > 1 && groupGhost) p.onCommit(moveItems(d.p0, d.ids, groupGhost.dt, groupGhost.rows))
+    else if (d?.kind === 'move' && d.moved && ghost) p.onCommit(moveItem(d.p0, d.id, ghost.trackId, ghost.start))
     // щелчок по метке без перетаскивания открывает её окошко
     if (d?.kind === 'marker' && !d.moved) p.onMarkerPop(d.id)
     // щелчок по рамке без перетаскивания ставит курсор на её начало
@@ -1073,6 +1108,7 @@ function Tracks(p: Props): React.JSX.Element {
       if (at) p.onSeek(at.start)
     }
     setGhost(null)
+    setGroupGhost(null)
   }
 
   // --- бросок файла из «Медиа» ---
@@ -1309,7 +1345,7 @@ function Tracks(p: Props): React.JSX.Element {
           const isVideo = !isSubs && onVideoTrack && !!m?.hasVideo
           const sel = p.selected.includes(it.id)
           const pk = !isSubs && m ? p.peaks[m.id] : undefined
-          const dragging = ghost?.id === it.id
+          const dragging = ghost?.id === it.id || !!groupGhost?.list.some((g) => g.id === it.id)
           const locked = row.track.locked
           const sound = hasSound(p.project, it)
           // у видеокуска картинка сверху, звук — узкой полосой под ней; у звукового куска всё в одном
@@ -1468,6 +1504,9 @@ function Tracks(p: Props): React.JSX.Element {
             <div className="tr-dim" style={{ left: Math.max(0, timeToX(p.focus.end, view)), right: 0, top: RULER, height: Math.max(h, bottom) }} />
           </>
         )}
+        {groupGhost?.list.map((g) => (
+          <div key={g.id} className="tr-ghost" style={{ left: timeToX(g.start, view), width: Math.max(2, g.dur * view.pps), top: g.top, height: g.height }} />
+        ))}
         {ghost && ghostItem && (
           <div className="tr-ghost" style={{ left: timeToX(ghost.start, view), width: Math.max(2, itemDur(ghostItem) * view.pps), top: ghost.top, height: ghost.height }} />
         )}

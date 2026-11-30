@@ -55,6 +55,21 @@ try {
   await sleep(300)
   check((await items()) === 4, 'S режет оба куска под курсором')
 
+  // 2b. выделили всё и потянули один кусок: едут все на одну величину; отмена возвращает
+  cdp('key', 'KeyA', 'ctrl')
+  await sleep(200)
+  const lefts = () => evalJs("[...document.querySelectorAll('.tr-item')].map((e)=>Math.round(e.getBoundingClientRect().left))")
+  const before = await lefts()
+  const pt = evalJs("(()=>{const e=document.querySelector('.tr-item.video'); const r=e.getBoundingClientRect(); return [Math.round(r.left+r.width/2), Math.round(r.top+8)]})()")
+  cdp('drag', String(pt[0]), String(pt[1]), String(pt[0] + 120), String(pt[1]))
+  await sleep(300)
+  const after = await lefts()
+  const deltas = after.map((x, i) => x - before[i])
+  check(deltas[0] > 60 && deltas.every((d) => Math.abs(d - deltas[0]) <= 1), `группа поехала целиком на одну величину: ${deltas.join(',')}`)
+  cdp('key', 'KeyZ', 'ctrl')
+  await sleep(300)
+  check((await lefts()).join() === before.join(), 'Ctrl+Z вернул группу одним шагом')
+
   // 3. экспорт 480p / 24 fps
   cdp('click', '1715', '22')
   await sleep(700)

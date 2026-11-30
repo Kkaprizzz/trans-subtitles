@@ -519,6 +519,82 @@ export function moveItem(p: Project, id: string, trackId: string, start: number)
   return finish({ ...placed.p, items: [...placed.p.items, { ...it, trackId: placed.id, start }] })
 }
 
+/** Куда встаёт каждый кусок группы при переносе: сдвиг по времени, сдвиг по дорожкам и новые места. */
+export interface GroupMove {
+  dt: number
+  rows: number
+  /** только двигающиеся куски (на запертых дорожках остаются на месте) */
+  moves: Array<{ id: string; trackId: string; start: number }>
+}
+
+/**
+ * Перенос группы кусков за раз: все едут на одну величину по времени и на столько же дорожек (внутри своего вида дорожек).
+ * Группа не заезжает на куски, которых нет в выделении, и не уходит левее нуля: желаемый сдвиг (dt, rows) урезается.
+ * Куски на запертых дорожках стоят на месте. Связанные субтитры невыделенного несущего куска подтягивает finish.
+ */
+export function planGroupMove(p: Project, ids: string[], dt: number, rows: number): GroupMove {
+  const picked = new Set(ids)
+  const moving = p.items.filter((i) => picked.has(i.id) && !lockedItem(p, i))
+  const none: GroupMove = { dt: 0, rows: 0, moves: [] }
+  if (moving.length === 0) return none
+  const movingIds = new Set(moving.map((i) => i.id))
+  // невыделенные субтитры, привязанные к едущему куску, поедут за ним сами: преградой не считаются
+  const followers = new Set(p.items.filter((s) => s.kind === 'subs' && s.link && movingIds.has(s.link) && !movingIds.has(s.id)).map((s) => s.id))
+  const lists = new Map<TrackKind, Track[]>()
+  const listOf = (k: TrackKind): Track[] => {
+    let l = lists.get(k)
+    if (!l) lists.set(k, (l = p.tracks.filter((t) => t.kind === k)))
+    return l
+  }
+  const idx = new Map(moving.map((i) => [i.id, listOf(itemTrackKind(p, i)).findIndex((t) => t.id === i.trackId)]))
+  const targetOf = (it: Item, r: number): Track | undefined => listOf(itemTrackKind(p, it))[(idx.get(it.id) ?? -1) + r]
+  // дорожки: уменьшаем сдвиг к нулю, пока каждому куску есть куда встать (нужный вид, не заперта)
+  let r = Math.trunc(rows)
+  while (r !== 0 && !moving.every((i) => { const t = targetOf(i, r); return !!t && !t.locked })) r += r > 0 ? -1 : 1
+  // время: преграды — невыделенные куски на целевых дорожках
+  const eps = 1e-6
+  const lo = -Math.min(...moving.map((i) => i.start))
+  const forb: Array<[number, number]> = []
+  for (const it of moving) {
+    const t = targetOf(it, r)
+    if (!t) continue
+    const d = itemDur(it)
+    for (const o of p.items) {
+      if (o.trackId !== t.id || movingIds.has(o.id) || followers.has(o.id)) continue
+      forb.push([o.start - (it.start + d), itemEnd(o) - it.start])
+    }
+  }
+  const valid = (x: number): boolean => x >= lo - eps && !forb.some(([a, b]) => x > a + eps && x < b - eps)
+  let out: number
+  if (valid(0)) {
+    // идём от нуля к желаемому месту и встаём у первой преграды (через куски не перепрыгиваем)
+    if (dt > 0) out = Math.min(dt, ...forb.filter(([a]) => a >= -eps).map(([a]) => a))
+    else out = Math.max(dt, lo, ...forb.filter(([, b]) => b <= eps).map(([, b]) => b))
+  } else if (valid(dt)) out = dt
+  else {
+    // на новой дорожке в исходной точке занято: ближайшее свободное место к желаемому
+    const cand = [lo, ...forb.flat()].filter(valid)
+    out = cand.length ? cand.reduce((best, c) => (Math.abs(c - dt) < Math.abs(best - dt) ? c : best)) : 0
+  }
+  out = r3(out)
+  const moves = moving.map((i) => ({ id: i.id, trackId: targetOf(i, r)?.id ?? i.trackId, start: Math.max(0, r3(i.start + out)) }))
+  return { dt: out, rows: r, moves }
+}
+
+/** Перенести выделенные куски разом по плану planGroupMove. Субтитры, чей несущий кусок не едет вместе с ними, теряют связь. */
+export function moveItems(p: Project, ids: string[], dt: number, rows: number): Project {
+  const plan = planGroupMove(p, ids, dt, rows)
+  if (plan.moves.length === 0 || (plan.dt === 0 && plan.rows === 0)) return p
+  const to = new Map(plan.moves.map((m) => [m.id, m]))
+  const items = p.items.map((it) => {
+    const m = to.get(it.id)
+    if (!m) return it
+    const keep = it.kind === 'subs' && it.link && to.has(it.link)
+    return { ...(keep ? it : unlinked(it)), trackId: m.trackId, start: m.start }
+  })
+  return finish({ ...p, items })
+}
+
 /**
  * Перетаскивание края куска в точку t таймлайна. Левый край меняет in и start, правый — out.
  * Край не выходит за файл, за другой край ближе MIN_ITEM и за соседей по дорожке.
