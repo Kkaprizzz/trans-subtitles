@@ -52,3 +52,13 @@ assert.ok(ev.some((l) => l.includes('\\fscx120') && l.includes(assColor(style.ac
 assert.ok(ev.every((l) => { const t = l.split(',')[1]; const s = +t.split(':')[2]; return Math.abs(((s * 30) % 1) - 0.5) < 0.31 || s === 0 }), 'начала событий между кадрами')
 
 console.log('ass: ok')
+
+// --- окно (плеер): события только с from до duration
+{
+  const t = (l) => { const [h, m, x] = l.split(',')[1].split(':'); return +h * 3600 + +m * 60 + +x }
+  const win = buildAss({ words, phrases, layouts, style, W: 1080, H: 1920, fps: 30, duration: 2.0, from: 1.2, font: { family: 'Montserrat', weight: 800, metrics: mont } })
+  const evw = win.split('\n').filter((l) => l.startsWith('Dialogue:'))
+  assert.ok(evw.length > 0 && evw.length < ev.length, 'окно меньше целого')
+  assert.ok(evw.every((l) => t(l) >= 1.18), 'ничего раньше начала окна')
+}
+console.log('ass window: ok')

@@ -2,6 +2,7 @@
 import type { ClipCandidate } from './clips'
 import type { MetaSuggestion, PublishEvent, PublishFile, PublishJob, YtKeysPatch, YtSettings } from './youtube'
 import type { GpuStatus } from './gpu'
+import type { FontMetrics } from './ass'
 import type { DlInfo, DlRequest, DlTask } from './download'
 import type { FaceBox, FaceScan } from './face'
 import type { Canvas, Project } from './project'
@@ -326,6 +327,10 @@ export interface Api {
   transcribeRange(mediaPath: string, id: ModelId, start: number, end: number, label: string): Promise<Word[]>
   /** Диалог выбора файла шрифта; null — отмена или неподходящий файл */
   pickFont(): Promise<{ path: string; name: string } | null>
+  /** Шрифты субтитров для плеера: метрики по шрифтам и файлы (уже разрешены к чтению через font://) */
+  subsFonts(): Promise<{ metrics: Record<string, { family: string; weights: Record<string, FontMetrics> }>; files: Array<{ id: string; weight: number; path: string }> }>
+  /** Имя семейства и метрики своего шрифта (TTF/OTF); null — файл не читается */
+  subsFontInfo(path: string): Promise<{ family: string; weight: number; metrics: FontMetrics } | null>
   /** Разрешить показ ранее выбранного шрифта после перезапуска; false — файла больше нет */
   allowFont(path: string): Promise<boolean>
   /** Сделать (или взять из кэша) копию видео для превью; возвращает путь к копии */

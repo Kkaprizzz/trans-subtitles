@@ -6,19 +6,18 @@
  */
 import { SAFE_ZONE } from '../../../shared/stylePresets'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { fontFamilyOf } from '../../../shared/fonts'
 import { CLIP_H, CLIP_W, clipEffects, clipFade, clipMaster, clipStyleFor } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
 import { faceAt, faceFrameAt, faceKeys, followOffset } from '../../../shared/face'
 import { gainAt } from '../../../shared/audio'
 import { BLUR_EDGE_FILTER_ID, blurActive, cssFilter } from '../../../shared/effects'
+import AssLayer, { type WordLocator } from './AssLayer'
 import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/frame'
 import { fillPlate, loadPlateFont } from '../plateDom'
 import { fillShape } from '../shapeDom'
 import type { Shape } from '../../../shared/shape'
 import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Framing, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
-import { buildPhrases, captionAt, DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../../../shared/timeline'
-import { createCaptionView, setupStage, type CaptionView } from '../caption'
+import { DEFAULT_STYLE, normalizeStyle } from '../../../shared/timeline'
 import EditPop from '../EditPop'
 
 interface Props {
@@ -71,55 +70,6 @@ export interface PlateStart {
 
 /** z-index слоя по положению дорожки: выше дорожка — выше слой. */
 export const layerZ = (trackIdx: number): number => 1000 - trackIdx * 10
-
-interface CaptionLayerProps {
-  layer: SubLayer
-  style: SubtitleStyle
-  time: number
-  z: number
-  fontTick: number
-  frameW: number
-  frameH: number
-  register(trackId: string, view: CaptionView | null): void
-  onClick(w: TlWord): void
-}
-
-/** Один слой субтитров: свой хост с подписью, лежит в стопке слоёв на высоте своей дорожки. */
-function CaptionLayer(p: CaptionLayerProps): React.JSX.Element {
-  const hostRef = useRef<HTMLDivElement>(null)
-  const viewRef = useRef<CaptionView | null>(null)
-  const layerRef = useRef(p.layer)
-  layerRef.current = p.layer
-  const clickRef = useRef(p.onClick)
-  clickRef.current = p.onClick
-  const words = useMemo(() => p.layer.words.map((w) => ({ id: w.id, text: w.text, start: w.start, end: w.end })), [p.layer])
-  const phrases = useMemo(() => buildPhrases(words, p.style), [words, p.style])
-
-  useLayoutEffect(() => {
-    if (!hostRef.current) return
-    setupStage(hostRef.current)
-    const view = createCaptionView(hostRef.current)
-    view.onWordClick = (idx) => {
-      const w = layerRef.current.words[idx]
-      if (w) clickRef.current(w)
-    }
-    viewRef.current = view
-    p.register(p.layer.trackId, view)
-    return () => {
-      p.register(p.layer.trackId, null)
-      viewRef.current = null
-    }
-  }, [p.layer.trackId]) // eslint-disable-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => {
-    viewRef.current?.configure(words, phrases, p.style, fontFamilyOf(p.style))
-  }, [words, phrases, p.style, p.fontTick, p.frameW, p.frameH])
-  const caption = useMemo(() => (words.length ? captionAt(words, phrases, p.style, p.time) : null), [words, phrases, p.style, p.time])
-  useLayoutEffect(() => {
-    viewRef.current?.render(caption)
-  }, [caption])
-
-  return <div className="pl-captions" ref={hostRef} style={{ zIndex: p.z }} />
-}
 
 /** Одна надпись в кадре: рисуется тем же кодом, что и в экспорте; выделенную можно таскать. anim — сдвиг, масштаб и прозрачность в этот момент. */
 function PlateView(p: { item: Item; z: number; W: number; H: number; selected: boolean; anim: Anim; startAt: PlateStart; onMove?(dx: number, dy: number, start: PlateStart): void }): React.JSX.Element | null {
@@ -326,7 +276,7 @@ type El = HTMLVideoElement | HTMLAudioElement
 export default function Player(p: Props): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
-  const views = useRef(new Map<string, CaptionView>())
+  const views = useRef(new Map<string, WordLocator>())
   const pool = useRef(new Map<string, { el: El; src: string; lastFrame: number }>())
   const [box, setBox] = useState({ w: 0, h: 0 })
   /** Ждём подгрузки: нужный кусок ещё перематывается или не набрал данных. Часы таймлайна на это время стоят. */
@@ -606,7 +556,7 @@ export default function Player(p: Props): React.JSX.Element {
   // --- субтитры поверх кадра (тот же код, что в экспорте), по слою на дорожку ---
   const style = useMemo(() => (cv ? clipStyleFor(p.project.style, cv.look) : normalizeStyle(p.project.style ?? DEFAULT_STYLE)), [p.project.style, !!cv, cv?.look]) // eslint-disable-line react-hooks/exhaustive-deps
   const register = useMemo(
-    () => (trackId: string, view: CaptionView | null) => {
+    () => (trackId: string, view: WordLocator | null) => {
       if (view) views.current.set(trackId, view)
       else views.current.delete(trackId)
     },
@@ -758,15 +708,16 @@ export default function Player(p: Props): React.JSX.Element {
           </div>
         )}
         {p.layers.map((l) => (
-          <CaptionLayer
+          <AssLayer
             key={l.trackId}
             layer={l}
             style={style}
             time={p.time}
             z={layerZ(trackOrder.get(l.trackId) ?? 0)}
             fontTick={p.fontTick}
-            frameW={frameW}
-            frameH={frameH}
+            W={canvas.w}
+            H={canvas.h}
+            fps={p.project.fps}
             register={register}
             onClick={p.onWordClick}
           />

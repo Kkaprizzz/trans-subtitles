@@ -3306,3 +3306,26 @@ textarea {
     transition: none;
   }
 }
+
+/* --- субтитры в плеере: холст libass (JASSUB) и невидимые рамки слов для правки щелчком --- */
+.pl-ass {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.pl-hits {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pl-hit {
+  position: absolute;
+  pointer-events: auto;
+  cursor: text;
+  border-radius: 4px;
+}
+.pl-hit:hover {
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}

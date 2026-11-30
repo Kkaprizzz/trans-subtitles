@@ -66,8 +66,10 @@ export interface AssInput {
   W: number
   H: number
   fps: number
-  /** длина слоя, с */
+  /** длина слоя, с (события — до этого момента) */
   duration: number
+  /** с какого момента собирать события, с (плеер берёт окно вокруг текущего времени; экспорт — с начала) */
+  from?: number
   font: AssFont
 }
 
@@ -162,6 +164,22 @@ function glyphsOf(st: CaptionState, ph: Phrase, L: PhraseLayout, style: Subtitle
   return { glyphs, blockScale, rise, opacity }
 }
 
+/** Рамки слов, видимых в момент t (px кадра, с учётом появления и «попа»): по ним в плеере щёлкают для правки. */
+export function wordBoxesAt(o: Pick<AssInput, 'words' | 'phrases' | 'layouts' | 'style'>, t: number): Array<Box & { idx: number }> {
+  const st = captionAt(o.words, o.phrases, o.style, t)
+  if (!st) return []
+  const ph = o.phrases[st.phrase]
+  const L = o.layouts[st.phrase]
+  if (!ph || !L) return []
+  const pop = o.style.enter === 'pop' && o.style.mode !== 'typewriter'
+  const s = pop ? o.style.enterScale + (1 - o.style.enterScale) * st.enter : 1
+  const rise = pop ? (1 - st.enter) * 0.08 * L.fontPx : 0
+  return L.words.map((wb) => {
+    const k = s * (o.style.mode === 'highlight' && wb.idx === st.active ? 1 + (o.style.pop - 1) * st.pop : 1)
+    return { idx: wb.idx, x: L.cx + s * (wb.x - L.cx), y: L.cy + s * (wb.y - L.cy) + rise, w: wb.w * k, h: wb.h * k }
+  })
+}
+
 /** Готовый ASS-файл слоя субтитров. */
 export function buildAss(o: AssInput): string {
   const { style, W, H, fps, font } = o
@@ -185,8 +203,9 @@ export function buildAss(o: AssInput): string {
   const lines: string[] = []
   const total = Math.max(1, Math.ceil(o.duration * fps))
   // кадры с одинаковым состоянием подписи — одно событие; граница событий — посередине между кадрами
-  let f0 = 0
-  let key0 = frameKey(captionAt(o.words, o.phrases, style, 0))
+  const first = Math.min(total - 1, Math.max(0, Math.floor((o.from ?? 0) * fps)))
+  let f0 = first
+  let key0 = frameKey(captionAt(o.words, o.phrases, style, first / fps))
   const emit = (fa: number, fb: number): void => {
     const st = captionAt(o.words, o.phrases, style, fa / fps)
     if (!st) return
@@ -228,7 +247,7 @@ export function buildAss(o: AssInput): string {
       )
     }
   }
-  for (let f = 1; f <= total; f++) {
+  for (let f = first + 1; f <= total; f++) {
     const key = f < total ? frameKey(captionAt(o.words, o.phrases, style, f / fps)) : '<end>'
     if (key !== key0) {
       emit(f0, f)

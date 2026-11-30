@@ -18,6 +18,8 @@ import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, 
 import { exportClips, exportTimeline } from './exportTimeline'
 import { lastExportLog, resetExportLog } from './exportLog'
 import { gpuStatus, recheckGpu } from './gpu'
+import { subtitleFontList } from './assSubs'
+import { readFontInfo } from './fontInfo'
 import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
@@ -711,6 +713,9 @@ function registerIpc(): void {
     return { path: r.filePaths[0], name: basename(r.filePaths[0]).replace(/\.[^.]+$/, '') }
   })
   ipcMain.handle('font:allow', (_e, path: string) => allowFontFile(path))
+  // субтитры в плеере рисует libass (JASSUB): ему нужны те же шрифты и метрики, что экспорту
+  ipcMain.handle('subs:fonts', () => subtitleFontList())
+  ipcMain.handle('subs:font-info', (_e, path: unknown) => (typeof path === 'string' && allowedFonts.has(path) ? readFontInfo(path) : null))
 
   ipcMain.handle('models:list', () => listModels())
   ipcMain.handle('models:download', (_e, id: unknown) => {

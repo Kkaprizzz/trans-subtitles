@@ -10,7 +10,8 @@ import type { Plate } from '../../shared/plate'
 import type { Shape } from '../../shared/shape'
 import { fillShape } from './shapeDom'
 import { createCaptionView, setupStage, type CaptionView } from './caption'
-import type { PhraseLayout, WordBox } from '../../shared/ass'
+import type { PhraseLayout } from '../../shared/ass'
+import { measureLayouts } from './captionLayout'
 import { fillPlate, loadPlateFont } from './plateDom'
 import { loadCustomFont } from './customFont'
 
@@ -110,35 +111,7 @@ window.__band = () => {
   return { y0: y0 - pad, y1: y1 + pad }
 }
 
-window.__layout = () => {
-  const stage = document.getElementById('stage')!
-  const up = (t: string): string => (style.uppercase ? t.toLocaleUpperCase('ru') : t)
-  const box = (r: DOMRect): { x: number; y: number; w: number; h: number } => ({ x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height })
-  const out: PhraseLayout[] = []
-  for (let pi = 0; pi < phrases.length; pi++) {
-    // фраза в покое: появилась полностью, ни одно слово не подскочило
-    view.render({ phrase: pi, active: -1, enter: 1, pop: 0, typed: Number.MAX_SAFE_INTEGER })
-    const block = stage.firstElementChild as HTMLElement
-    const plate = block.firstElementChild as HTMLElement
-    const b = block.getBoundingClientRect()
-    const words: WordBox[] = []
-    for (const el of block.querySelectorAll<HTMLElement>('[data-word]')) {
-      const wb: WordBox = { idx: Number(el.dataset.word), text: up(el.textContent ?? ''), ...box(el.getBoundingClientRect()) }
-      if (style.mode === 'typewriter') wb.letters = [...el.children].map((l) => ({ text: up(l.textContent ?? ''), ...box(l.getBoundingClientRect()) }))
-      words.push(wb)
-    }
-    const pr = plate.getBoundingClientRect()
-    out.push({
-      fontPx: parseFloat(getComputedStyle(block).fontSize),
-      cx: b.left + b.width / 2,
-      cy: b.top + b.height / 2,
-      plate: style.plateOn ? { x: pr.left, y: pr.top, w: pr.width, h: pr.height, r: parseFloat(getComputedStyle(plate).borderTopLeftRadius) || 0 } : null,
-      words
-    })
-  }
-  view.render(null)
-  return out
-}
+window.__layout = () => measureLayouts(document.getElementById('stage')!, view, phrases, style) as PhraseLayout[]
 
 window.__plate = async (cfg) => {
   document.documentElement.style.background = 'transparent'

@@ -13,6 +13,7 @@
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) и модели [Whisper](https://github.com/openai/whisper) | распознавание речи | MIT |
 | electron-updater, electron-builder | автообновление и сборка | MIT |
 | React | интерфейс | MIT |
+| [JASSUB](https://github.com/ThaUnknown/jassub) (libass, FreeType, HarfBuzz, FriBidi в WebAssembly) | субтитры в плеере тем же движком, что в экспорте | LGPL-2.1-or-later, FTL/GPL-2.0, MIT, ISC и др. (см. пакет jassub); WASM-файлы лежат отдельно и заменяемы, исходники — по ссылке |
 | Montserrat, Commissioner, IBM Plex Sans, Arsenal, Spectral, Prata (через @fontsource и статические TTF из [Google Fonts](https://github.com/google/fonts) в `resources/fonts`, урезаны до латиницы и кириллицы скриптом `scripts/fonts/build-fonts.py`; тексты лицензий лежат рядом) | шрифты субтитров | SIL Open Font License 1.1 |
 
 ## О FFmpeg
