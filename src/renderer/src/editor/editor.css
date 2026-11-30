@@ -303,11 +303,10 @@ textarea {
   display: grid;
   grid-template-columns: var(--mw, 260px) 4px minmax(0, 1fr) 4px var(--iw, 300px);
   grid-template-rows: minmax(0, 1fr) 4px var(--th, 300px);
-  grid-template-areas:
-    'media sv1 center sv2 insp'
-    'sh sh sh sh sh'
-    'tl tl tl tl tl';
+  /* места: лево | щель | центр | щель | право; строки: верх | щель | таймлайн.
+     Куда встаёт каждая панель, считает Editor (--g-*): панели меняются местами, таймлайн сужается */
   padding: 0 4px 4px;
+  position: relative;
   background: var(--bg);
 }
 .editor.loading {
@@ -360,13 +359,106 @@ textarea {
   background: var(--accent);
 }
 .splitter.sv1 {
-  grid-area: sv1;
+  grid-area: var(--g-sv1);
 }
 .splitter.sv2 {
-  grid-area: sv2;
+  grid-area: var(--g-sv2);
 }
 .splitter.sh {
-  grid-area: sh;
+  grid-area: var(--g-sh);
+}
+.splitter.sv1b {
+  grid-area: var(--g-sv1b);
+}
+.splitter.sv2b {
+  grid-area: var(--g-sv2b);
+}
+/* край таймлайна у края окна: тянется к центру, освобождая боковую панель на всю высоту */
+.tl-edge {
+  position: absolute;
+  bottom: 4px;
+  width: 8px;
+  z-index: 5;
+  cursor: col-resize;
+  touch-action: none;
+}
+.tl-edge.l {
+  left: 0;
+}
+.tl-edge.r {
+  right: 0;
+}
+.tl-edge::after {
+  content: '';
+  position: absolute;
+  top: 30%;
+  bottom: 30%;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.tl-edge.l::after {
+  left: 3px;
+}
+.tl-edge.r::after {
+  right: 3px;
+}
+.tl-edge:hover::after,
+.tl-edge.drag::after {
+  background: var(--accent);
+}
+
+/* перетаскивание панели: цели поверх мест, подпись у курсора */
+.panel-drop {
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--line);
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  font-weight: 600;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+.panel-drop.src {
+  background: rgb(0 0 0 / 0.35);
+}
+.panel-drop.over {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-color: var(--accent);
+}
+.drag-chip {
+  position: fixed;
+  z-index: 60;
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink, #000);
+  font-weight: 600;
+  pointer-events: none;
+}
+.editor.moving,
+.editor.moving * {
+  cursor: grabbing !important;
+}
+/* заголовки, за которые панель тащат; кнопки внутри остаются кнопками */
+.media-panel .pane-head,
+.inspector > .pane-head,
+.inspector > .tabs,
+.inspector > .insp-tabs,
+.pl-grip {
+  cursor: grab;
+}
+.pl-grip {
+  flex: none;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+  user-select: none;
 }
 .editor.resizing,
 .editor.resizing * {
@@ -386,7 +478,7 @@ textarea {
 
 /* --- медиа --- */
 .media-panel {
-  grid-area: media;
+  grid-area: var(--g-media);
   display: flex;
   flex-direction: row;
 }
@@ -556,7 +648,7 @@ textarea {
 
 /* --- плеер --- */
 .ed-center {
-  grid-area: center;
+  grid-area: var(--g-player);
   display: flex;
   flex-direction: column;
 }
@@ -758,7 +850,7 @@ textarea {
 
 /* --- инспектор --- */
 .inspector {
-  grid-area: insp;
+  grid-area: var(--g-insp);
   display: flex;
   flex-direction: column;
 }
@@ -812,7 +904,7 @@ textarea {
 
 /* --- таймлайн --- */
 .ed-timeline {
-  grid-area: tl;
+  grid-area: var(--g-tl);
   display: flex;
   flex-direction: column;
 }

@@ -179,6 +179,8 @@ export default function App(): React.JSX.Element {
         { label: 'Отдалить', shortcut: 'Ctrl+−', disabled: !inEditor, action: () => c()?.zoomOut() },
         { label: 'Весь таймлайн', shortcut: 'Shift+Z', disabled: !inEditor, action: () => c()?.fit() },
         'sep',
+        { label: 'Сбросить раскладку', disabled: !inEditor, action: () => c()?.resetLayout() },
+        'sep',
         { label: 'В начало', shortcut: 'Home', disabled: !inEditor, action: () => c()?.home() },
         { label: 'В конец', shortcut: 'End', disabled: !inEditor, action: () => c()?.end() }
       ]

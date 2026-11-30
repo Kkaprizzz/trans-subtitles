@@ -70,6 +70,7 @@ import Transport, { useMasterVolume } from './Transport'
 import { loadModelId, type SettingsSection } from './SettingsDialog'
 import SubsPanel, { type SubsTab } from './SubsPanel'
 import Tracks, { type Peaks } from './Tracks'
+import { clampLayout, edgeCovers, gridAreas, normalizeLayout, PANEL_DEFAULT, PANEL_NAMES, PANEL_IDS, swapPanels, type PanelId, type PanelLayout } from '../../../shared/panelLayout'
 
 /** Команды редактора для верхнего меню (App вызывает их по пунктам меню). */
 export interface EditorCommands {
@@ -106,6 +107,8 @@ export interface EditorCommands {
   zoomIn(): void
   zoomOut(): void
   fit(): void
+  /** вернуть панели на места и размеры по умолчанию */
+  resetLayout(): void
   home(): void
   end(): void
 }
@@ -140,19 +143,16 @@ interface Props {
   onOpenSettings(section: SettingsSection): void
 }
 
-/** Размеры панелей (тянутся мышью за границы), запоминаются между запусками. */
-interface Layout {
-  mw: number
-  iw: number
-  th: number
-}
+/** Раскладка панелей (размеры, места, покрытие таймлайна) запоминается между запусками. */
+type Layout = PanelLayout
+type SizeKey = 'mw' | 'iw' | 'th'
 const LAYOUT_KEY = 'layout-v1'
-const LAYOUT_DEFAULT: Layout = { mw: 280, iw: 340, th: 300 }
+const LAYOUT_DEFAULT = PANEL_DEFAULT
 function loadLayout(): Layout {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY)
     if (raw) {
-      const l = { ...LAYOUT_DEFAULT, ...(JSON.parse(raw) as Partial<Layout>) }
+      const l = normalizeLayout(JSON.parse(raw))
       // раньше умолчание было 300: если ширину не меняли, берём новую
       if (l.iw === 300) l.iw = LAYOUT_DEFAULT.iw
       // левая панель стала шире из-за подписей у вкладок
@@ -164,15 +164,9 @@ function loadLayout(): Layout {
   }
   return LAYOUT_DEFAULT
 }
-/** Пределы: плеру всегда остаётся не меньше 420px в ширину и 200px в высоту. */
-function clampLayout(l: Layout): Layout {
-  const W = window.innerWidth
-  const H = window.innerHeight
-  const mw = Math.min(Math.max(280, l.mw), Math.max(280, Math.min(560, W - 420 - Math.max(220, l.iw))))
-  const iw = Math.min(Math.max(220, l.iw), Math.max(220, Math.min(600, W - 420 - mw)))
-  const th = Math.min(Math.max(150, l.th), Math.max(150, H - 44 - 200))
-  return { mw: Math.round(mw), iw: Math.round(iw), th: Math.round(th) }
-}
+const fitLayout = (l: Layout): Layout => clampLayout(l, window.innerWidth, window.innerHeight)
+/** Заголовки панелей, за которые их можно тащить на другую панель. */
+const GRIP_SEL = '.pane-head, .tabs, .insp-tabs, .pl-grip'
 
 const reducer = histReducer as (h: Hist<Project>, a: HistAction<Project>) => Hist<Project>
 /** Несколько файлов не открылись: одной строкой «Не открылись: a, b». */
@@ -308,9 +302,9 @@ export default function Editor(p: Props): React.JSX.Element {
       mounted.current = false
     }
   }, [])
-  const [layout, setLayout] = useState<Layout>(() => clampLayout(loadLayout()))
-  const [resizing, setResizing] = useState<keyof Layout | null>(null)
-  const resizeRef = useRef<{ which: keyof Layout; x: number; y: number; start: Layout } | null>(null)
+  const [layout, setLayout] = useState<Layout>(() => fitLayout(loadLayout()))
+  const [resizing, setResizing] = useState<string | null>(null)
+  const resizeRef = useRef<{ which: SizeKey; side: 'l' | 'r' | null; x: number; y: number; start: Layout } | null>(null)
   useEffect(() => {
     const h = setTimeout(() => {
       try {
@@ -322,44 +316,134 @@ export default function Editor(p: Props): React.JSX.Element {
     return () => clearTimeout(h)
   }, [layout])
   useEffect(() => {
-    const onResize = (): void => setLayout((l) => clampLayout(l))
+    const onResize = (): void => setLayout((l) => fitLayout(l))
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  const splitter = (which: keyof Layout, cls: string): React.JSX.Element => (
+  /**
+   * Граница, которую тянут. Нижняя половинка границы у освобождённой боковой колонки (side)
+   * ещё и возвращает таймлайн под колонку, если протянуть её к краю окна.
+   */
+  const splitter = (which: SizeKey, cls: string, side: 'l' | 'r' | null = null): React.JSX.Element => {
+    const end = (): void => {
+      resizeRef.current = null
+      setResizing(null)
+    }
+    return (
+      <div
+        className={`splitter ${which === 'th' ? 'h' : 'v'} ${cls}${resizing === cls ? ' drag' : ''}`}
+        role="separator"
+        aria-orientation={which === 'th' ? 'horizontal' : 'vertical'}
+        title={side ? 'Тяни, чтобы изменить ширину · к краю окна — таймлайн встанет под панель' : 'Тяни, чтобы изменить размер · двойной щелчок — как было'}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+          resizeRef.current = { which, side, x: e.clientX, y: e.clientY, start: layout }
+          setResizing(cls)
+        }}
+        onPointerMove={(e) => {
+          const r = resizeRef.current
+          if (!r) return
+          if (r.side && edgeCovers(r.side, e.clientX, window.innerWidth)) {
+            setLayout((l) => (r.side === 'l' ? { ...l, cl: true } : { ...l, cr: true }))
+            end()
+            return
+          }
+          const dx = e.clientX - r.x
+          const dy = e.clientY - r.y
+          const next = { ...r.start }
+          if (r.which === 'mw') next.mw = r.start.mw + dx
+          else if (r.which === 'iw') next.iw = r.start.iw - dx
+          else next.th = r.start.th - dy
+          setLayout(fitLayout(next))
+        }}
+        onPointerUp={end}
+        onPointerCancel={end}
+        onDoubleClick={() => setLayout((l) => fitLayout({ ...l, [which]: LAYOUT_DEFAULT[which] }))}
+      />
+    )
+  }
+  /** Край таймлайна у края окна: протянуть к центру — боковая панель встаёт на всю высоту. */
+  const tlEdge = (side: 'l' | 'r'): React.JSX.Element => (
     <div
-      className={`splitter ${which === 'th' ? 'h' : 'v'} ${cls}${resizing === which ? ' drag' : ''}`}
+      className={`tl-edge ${side}${resizing === `edge-${side}` ? ' drag' : ''}`}
       role="separator"
-      aria-orientation={which === 'th' ? 'horizontal' : 'vertical'}
-      title="Тяни, чтобы изменить размер · двойной щелчок — как было"
+      aria-orientation="vertical"
+      title="Протяни к центру — панель рядом встанет на всю высоту"
+      style={{ height: layout.th }}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
-        resizeRef.current = { which, x: e.clientX, y: e.clientY, start: layout }
-        setResizing(which)
+        setResizing(`edge-${side}`)
       }}
       onPointerMove={(e) => {
-        const r = resizeRef.current
-        if (!r) return
-        const dx = e.clientX - r.x
-        const dy = e.clientY - r.y
-        const next = { ...r.start }
-        if (r.which === 'mw') next.mw = r.start.mw + dx
-        else if (r.which === 'iw') next.iw = r.start.iw - dx
-        else next.th = r.start.th - dy
-        setLayout(clampLayout(next))
+        if (resizing !== `edge-${side}`) return
+        if (!edgeCovers(side, e.clientX, window.innerWidth)) {
+          setLayout((l) => (side === 'l' ? { ...l, cl: false } : { ...l, cr: false }))
+          setResizing(null)
+        }
       }}
-      onPointerUp={() => {
-        resizeRef.current = null
-        setResizing(null)
-      }}
-      onPointerCancel={() => {
-        resizeRef.current = null
-        setResizing(null)
-      }}
-      onDoubleClick={() => setLayout((l) => clampLayout({ ...l, [which]: LAYOUT_DEFAULT[which] }))}
+      onPointerUp={() => setResizing(null)}
+      onPointerCancel={() => setResizing(null)}
     />
   )
+
+  // --- перестановка панелей: тянешь заголовок на другую панель ---
+  const [panelDrag, setPanelDrag] = useState<{ from: PanelId; over: PanelId | null; x: number; y: number } | null>(null)
+  const onGripDown = (e: React.PointerEvent<HTMLElement>): void => {
+    if (e.button !== 0) return
+    const t = e.target as HTMLElement
+    if (t.closest('input, select, textarea')) return
+    const head = t.closest<HTMLElement>(GRIP_SEL)
+    const host = head?.parentElement
+    if (!head || !host || !host.matches('.media-panel, .media-body, .inspector, .ed-center')) return
+    const panel = host.closest('.media-panel') ? 'media' : host.closest('.ed-center') ? 'player' : 'insp'
+    const x0 = e.clientX
+    const y0 = e.clientY
+    let active = false
+    let over: PanelId | null = null
+    const stop = (): void => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('keydown', key, true)
+      active = false
+      setPanelDrag(null)
+    }
+    const move = (ev: PointerEvent): void => {
+      if (!active) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return
+        active = true
+      }
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-drop]')
+      over = (el?.dataset.drop as PanelId | undefined) ?? null
+      setPanelDrag({ from: panel, over, x: ev.clientX, y: ev.clientY })
+    }
+    const up = (): void => {
+      if (active) {
+        // щелчок, которым закончилось перетаскивание, не должен нажать кнопку заголовка
+        const swallow = (ev: Event): void => ev.stopPropagation()
+        window.addEventListener('click', swallow, { capture: true, once: true })
+        setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+        if (over && over !== panel) {
+          const to = over
+          setLayout((l) => fitLayout({ ...l, order: swapPanels(l.order, panel, to) }))
+        }
+      }
+      stop()
+    }
+    const cancel = (): void => stop()
+    const key = (ev: KeyboardEvent): void => {
+      if (ev.code !== 'Escape' || !active) return
+      ev.stopImmediatePropagation()
+      ev.preventDefault()
+      stop()
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('keydown', key, true)
+  }
   const [exporting, setExporting] = useState(false)
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [fitTick, setFitTick] = useState(0)
@@ -1554,6 +1638,7 @@ export default function Editor(p: Props): React.JSX.Element {
     zoomIn: () => setZoomTick((z) => ({ n: z.n + 1, factor: 1.5 })),
     zoomOut: () => setZoomTick((z) => ({ n: z.n + 1, factor: 1 / 1.5 })),
     fit: () => setFitTick((n) => n + 1),
+    resetLayout: () => setLayout(fitLayout(LAYOUT_DEFAULT)),
     home: () => seek(0),
     end: () => seek(duration)
   }
@@ -1581,14 +1666,46 @@ export default function Editor(p: Props): React.JSX.Element {
 
   if (!loaded) return <main className="editor loading">Открываю проект…</main>
 
+  const areas = gridAreas(layout)
   return (
     <main
-      className={`editor${resizing ? ' resizing' : ''}`}
-      style={{ '--mw': `${layout.mw}px`, '--iw': `${layout.iw}px`, '--th': `${layout.th}px` } as React.CSSProperties}
+      className={`editor${resizing || panelDrag ? ' resizing' : ''}${panelDrag ? ' moving' : ''}`}
+      style={
+        {
+          '--mw': `${layout.mw}px`,
+          '--iw': `${layout.iw}px`,
+          '--th': `${layout.th}px`,
+          '--g-media': areas.media,
+          '--g-player': areas.player,
+          '--g-insp': areas.insp,
+          '--g-tl': areas.tl,
+          '--g-sh': areas.sh,
+          '--g-sv1': areas.sv1,
+          '--g-sv1b': areas.sv1b,
+          '--g-sv2': areas.sv2,
+          '--g-sv2b': areas.sv2b
+        } as React.CSSProperties
+      }
+      onPointerDown={onGripDown}
     >
       {splitter('mw', 'sv1')}
       {splitter('iw', 'sv2')}
       {splitter('th', 'sh')}
+      {!layout.cl && splitter('mw', 'sv1b', 'l')}
+      {!layout.cr && splitter('iw', 'sv2b', 'r')}
+      {layout.cl && tlEdge('l')}
+      {layout.cr && tlEdge('r')}
+      {panelDrag &&
+        PANEL_IDS.map((id) => (
+          <div key={id} className={`panel-drop${panelDrag.from === id ? ' src' : ''}${panelDrag.over === id && panelDrag.from !== id ? ' over' : ''}`} data-drop={id} style={{ gridArea: `var(--g-${id})` }}>
+            {panelDrag.over === id && panelDrag.from !== id && <span>Поменять местами</span>}
+          </div>
+        ))}
+      {panelDrag && (
+        <div className="drag-chip" style={{ left: panelDrag.x + 12, top: panelDrag.y + 12 }}>
+          {PANEL_NAMES[panelDrag.from]}
+        </div>
+      )}
 
       <MediaPanel
         media={project.media}
@@ -1619,6 +1736,9 @@ export default function Editor(p: Props): React.JSX.Element {
       />
 
       <section className="ed-center">
+        <div className="pl-grip" title="Тяни на другую панель, чтобы поменять местами">
+          Плеер
+        </div>
         <div style={{ display: viewing ? 'none' : 'contents' }}>
         <Player
           project={playProject}
