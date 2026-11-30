@@ -18,6 +18,7 @@ import { buildPhrases, captionAt, frameKey, type SubtitleStyle } from '../shared
 import type { ProgressEvent, RenderFormat, RenderRequest, RenderResult, Word } from '../shared/types'
 import { FFMPEG } from './paths'
 import { even } from '../shared/num'
+import type { PhraseLayout } from '../shared/ass'
 
 export interface CancelToken {
   cancelled: boolean
@@ -152,6 +153,16 @@ export async function measureCaptionBand(words: Word[], style: SubtitleStyle, W:
   const h = bottom - y
   if (h < 2 || h > H * 0.85) return null
   return { y, h }
+}
+
+/** Раскладка всех фраз подписи в кадре W×H (для генератора ASS). */
+export async function captionPageLayout(words: Word[], style: SubtitleStyle, W: number, H: number): Promise<PhraseLayout[]> {
+  const w = getWindow()
+  const wc = w.webContents
+  await loadRenderPage(w)
+  await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false })
+  await wc.executeJavaScript(`window.__init(${JSON.stringify({ words, style, background: null })})`)
+  return (await wc.executeJavaScript('window.__layout()')) as PhraseLayout[]
 }
 
 /** Что нарисовать в слое: надпись или фигура, с зеркалом (оно рисуется внутри картинки слоя). */

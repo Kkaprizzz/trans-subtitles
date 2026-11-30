@@ -759,7 +759,7 @@ function assertModelId(id: unknown): asserts id is ModelId {
 }
 
 // Один экземпляр на профиль: два окна затирали бы друг другу настройки и проекты. Самотест живёт сам по себе.
-const primary = process.env['TS_SELFTEST'] ? true : app.requestSingleInstanceLock()
+const primary = process.env['TS_SELFTEST'] || process.env['TS_ASS_COMPARE'] ? true : app.requestSingleInstanceLock()
 if (!primary) app.quit()
 else {
   app.on('second-instance', () => {
@@ -796,6 +796,11 @@ void app.whenReady().then(() => {
   registerIpc()
   if (process.env['TS_SELFTEST']) {
     void import('./selftest').then((m) => m.runSelfTest(process.env['TS_SELFTEST']!))
+    return
+  }
+  // TS_ASS_COMPARE=<папка> — только для разработки: сравнить старую подпись с ASS и выйти
+  if (process.env['TS_ASS_COMPARE']) {
+    void import('./assCompare').then((m) => m.startAssCompare(process.env['TS_ASS_COMPARE']!))
     return
   }
   createWindow()

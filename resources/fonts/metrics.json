@@ -1,0 +1,193 @@
+{
+ "montserrat": {
+  "family": "Montserrat",
+  "weights": {
+   "400": {
+    "upm": 1000,
+    "winAscent": 1109,
+    "winDescent": 453,
+    "ascender": 968,
+    "descender": -251
+   },
+   "500": {
+    "upm": 1000,
+    "winAscent": 1109,
+    "winDescent": 453,
+    "ascender": 968,
+    "descender": -251
+   },
+   "600": {
+    "upm": 1000,
+    "winAscent": 1109,
+    "winDescent": 453,
+    "ascender": 968,
+    "descender": -251
+   },
+   "700": {
+    "upm": 1000,
+    "winAscent": 1109,
+    "winDescent": 453,
+    "ascender": 968,
+    "descender": -251
+   },
+   "800": {
+    "upm": 1000,
+    "winAscent": 1109,
+    "winDescent": 453,
+    "ascender": 968,
+    "descender": -251
+   },
+   "900": {
+    "upm": 1000,
+    "winAscent": 1109,
+    "winDescent": 453,
+    "ascender": 968,
+    "descender": -251
+   }
+  }
+ },
+ "commissioner": {
+  "family": "Commissioner",
+  "weights": {
+   "400": {
+    "upm": 2000,
+    "winAscent": 2424,
+    "winDescent": 586,
+    "ascender": 2034,
+    "descender": -412
+   },
+   "500": {
+    "upm": 2000,
+    "winAscent": 2424,
+    "winDescent": 586,
+    "ascender": 2034,
+    "descender": -412
+   },
+   "600": {
+    "upm": 2000,
+    "winAscent": 2424,
+    "winDescent": 586,
+    "ascender": 2034,
+    "descender": -412
+   },
+   "700": {
+    "upm": 2000,
+    "winAscent": 2424,
+    "winDescent": 586,
+    "ascender": 2034,
+    "descender": -412
+   },
+   "800": {
+    "upm": 2000,
+    "winAscent": 2424,
+    "winDescent": 586,
+    "ascender": 2034,
+    "descender": -412
+   },
+   "900": {
+    "upm": 2000,
+    "winAscent": 2424,
+    "winDescent": 586,
+    "ascender": 2034,
+    "descender": -412
+   }
+  }
+ },
+ "plex": {
+  "family": "IBM Plex Sans",
+  "weights": {
+   "400": {
+    "upm": 1000,
+    "winAscent": 1120,
+    "winDescent": 275,
+    "ascender": 1025,
+    "descender": -275
+   },
+   "500": {
+    "upm": 1000,
+    "winAscent": 1120,
+    "winDescent": 275,
+    "ascender": 1025,
+    "descender": -275
+   },
+   "600": {
+    "upm": 1000,
+    "winAscent": 1120,
+    "winDescent": 275,
+    "ascender": 1025,
+    "descender": -275
+   },
+   "700": {
+    "upm": 1000,
+    "winAscent": 1120,
+    "winDescent": 275,
+    "ascender": 1025,
+    "descender": -275
+   }
+  }
+ },
+ "arsenal": {
+  "family": "Arsenal",
+  "weights": {
+   "400": {
+    "upm": 1000,
+    "winAscent": 1044,
+    "winDescent": 339,
+    "ascender": 1000,
+    "descender": -254
+   },
+   "700": {
+    "upm": 1000,
+    "winAscent": 1044,
+    "winDescent": 339,
+    "ascender": 1000,
+    "descender": -254
+   }
+  }
+ },
+ "spectral": {
+  "family": "Spectral",
+  "weights": {
+   "400": {
+    "upm": 1000,
+    "winAscent": 1059,
+    "winDescent": 463,
+    "ascender": 1059,
+    "descender": -463
+   },
+   "600": {
+    "upm": 1000,
+    "winAscent": 1059,
+    "winDescent": 463,
+    "ascender": 1059,
+    "descender": -463
+   },
+   "700": {
+    "upm": 1000,
+    "winAscent": 1059,
+    "winDescent": 463,
+    "ascender": 1059,
+    "descender": -463
+   },
+   "800": {
+    "upm": 1000,
+    "winAscent": 1059,
+    "winDescent": 463,
+    "ascender": 1059,
+    "descender": -463
+   }
+  }
+ },
+ "prata": {
+  "family": "Prata",
+  "weights": {
+   "400": {
+    "upm": 1000,
+    "winAscent": 1201,
+    "winDescent": 362,
+    "ascender": 993,
+    "descender": -362
+   }
+  }
+ }
+}
