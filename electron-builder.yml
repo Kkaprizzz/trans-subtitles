@@ -41,6 +41,9 @@ linux:
   extraResources:
     - from: resources/whisper/linux-x64
       to: whisper
+    # шрифты субтитров для libass (экспорт)
+    - from: resources/fonts
+      to: fonts
 
 win:
   target:
@@ -58,6 +61,8 @@ win:
     # крошечный AV1-ролик: по нему проверяется, читает ли видеокарта AV1 (иначе медленный libaom)
     - from: resources/av1-probe.mkv
       to: av1-probe.mkv
+    - from: resources/fonts
+      to: fonts
 
 nsis:
   oneClick: false

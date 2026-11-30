@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { buildAudioExport, buildExport } from './exportGraph.ts'
+import { buildAudioExport, buildExport, filterPath } from './exportGraph.ts'
 import { addMedia, addSubtitles, applyRecognized, insertMedia, moveItem, newProject, setTrack, videoTracks } from './project.ts'
 
 const V = (path, duration, extra = {}) => ({ path, name: path, duration, hasVideo: true, hasAudio: true, width: 1280, height: 720, fps: 25, needsPreview: false, ...extra })
@@ -68,28 +68,28 @@ sp = applyRecognized(sp, ma, 0, 10, [{ id: 0, text: 'раз', start: 1, end: 1.5
 sp = addSubtitles(sp, [ia.id])
 const subTrack = sp.items.find((i) => i.kind === 'subs').trackId
 assert.equal(subTrack, videoTracks(sp)[0].id, 'субтитры на самой верхней дорожке')
-cmd = buildExport(sp, { ...opts, subLayers: [{ trackId: subTrack, path: '/tmp/sub1.mov', start: 0, end: 10 }] }, '/o.mp4')
+const L = (trackId, start, end, ass = '/tmp/sub1.ass') => ({ trackId, ass, fontsDir: '/opt/Бобина/fonts', start, end })
+cmd = buildExport(sp, { ...opts, subLayers: [L(subTrack, 0, 10)] }, '/o.mp4')
 g = graphOf(cmd)
-assert.equal(inputsOf(cmd).at(-1), '/tmp/sub1.mov', 'слой субтитров — отдельный вход')
-assert.match(g, /\[3:v\]format=yuva420p,setpts=PTS-STARTPTS\+0\.000\/TB\[s3\]/, 'слой субтитров накладывается в YUV, без перевода кадров в RGB')
-assert.match(g, /\[s3\]overlay=x=0:y=0:format=yuv420:/, 'слой во весь кадр — в начало кадра')
-// слой, снятый полосой: накладывается на свою высоту
-const banded = graphOf(buildExport(sp, { ...opts, subLayers: [{ trackId: subTrack, path: '/tmp/sub1.mov', start: 0, end: 10, y: 1240 }] }, '/o.mp4'))
-assert.match(banded, /\[s3\]overlay=x=0:y=1240:format=yuv420:/)
-// порядок: видео a (низ), видео b и субтитры лежат на одной верхней дорожке — субтитры не ниже a
-const order = [...g.matchAll(/overlay=[^;]*\[(o\d)\]/g)].map((m) => m[1])
+assert.ok(!inputsOf(cmd).includes('/tmp/sub1.ass'), 'субтитры не отдельный вход: их рисует фильтр ass на собранном кадре')
+assert.match(g, /ass=filename='\/tmp\/sub1\.ass':fontsdir='\/opt\/Бобина\/fonts'\[sub0\]/)
+// порядок: видео a (низ), затем видео b и субтитры на верхней дорожке — субтитры рисуются после нижнего видео
+const steps = (gr) => [...gr.matchAll(/(overlay=[^;]*\[(o\d)\]|ass=[^;]*\[(sub\d)\])/g)].map((m) => m[2] ?? m[3])
+const order = steps(g)
 assert.equal(order.length, 3)
-assert.ok(order.indexOf('o3') > order.indexOf('o0'), 'субтитры выше нижнего видео')
-// субтитры под оверлеем: переносим слой субтитров на нижнюю дорожку, а оверлей оставляем наверху
+assert.ok(order.indexOf('sub0') > order.indexOf('o0'), 'субтитры выше нижнего видео')
+// субтитры под оверлеем: слой субтитров на нижней дорожке, оверлей наверху — субтитры раньше верхнего видео
 let under = moveItem(sp, sp.items.find((i) => i.kind === 'subs').id, lowT, 20) // 20..30 на нижней, где a кончился на 10
 const subItem = under.items.find((i) => i.kind === 'subs')
 assert.equal(subItem.trackId, lowT)
-cmd = buildExport(under, { ...opts, subLayers: [{ trackId: lowT, path: '/tmp/s.mov', start: 20, end: 30 }] }, '/o.mp4')
-const ord2 = [...graphOf(cmd).matchAll(/overlay=[^;]*enable='between\(t,([\d.]+),([\d.]+)\)'\[(o\d)\]/g)].map((m) => `${m[1]}-${m[2]}`)
-assert.deepEqual(ord2, ['0.000-10.000', '20.000-30.000', '5.000-9.000'], 'слои: нижняя дорожка (a, субтитры), затем верхняя (b)')
+const g2 = graphOf(buildExport(under, { ...opts, subLayers: [L(lowT, 20, 30)] }, '/o.mp4'))
+// по шагам графа: что рисуется — видео a (0–10), субтитры, видео b (5–9)
+const what = [...g2.matchAll(/overlay=[^;]*enable='between\(t,([\d.]+),([\d.]+)\)'\[o\d\]|ass=[^;]*\[sub\d\]/g)].map((m) => (m[1] ? `${m[1]}-${m[2]}` : 'субтитры'))
+assert.deepEqual(what, ['0.000-10.000', 'субтитры', '5.000-9.000'], 'слои: нижняя дорожка (a, субтитры), затем верхняя (b)')
 // слой на скрытой дорожке не добавляется
-cmd = buildExport(setTrack(sp, subTrack, { hidden: true }), { ...opts, subLayers: [{ trackId: subTrack, path: '/tmp/x.mov', start: 0, end: 10 }] }, '/o.mp4')
-assert.ok(!inputsOf(cmd).includes('/tmp/x.mov'), 'слой скрытой дорожки пропускается')
+assert.doesNotMatch(graphOf(buildExport(setTrack(sp, subTrack, { hidden: true }), { ...opts, subLayers: [L(subTrack, 0, 10)] }, '/o.mp4')), /ass=/, 'слой скрытой дорожки пропускается')
+// путь Windows с диском и кавычкой — экранирован для фильтра
+assert.equal(filterPath("C:\\Users\\O'Neil\\a.ass"), "'C\\:/Users/O'\\''Neil/a.ass'")
 
 // без звука вообще — тишина нужной длины
 let s = newProject('S')

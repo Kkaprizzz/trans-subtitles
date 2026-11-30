@@ -5,8 +5,8 @@
  */
 import { app } from 'electron'
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
 import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
@@ -18,7 +18,10 @@ import { av1InputArgs, withCodecs } from './decoder'
 import { exportEncoder, markGpuFailed } from './gpu'
 import { externalEncodeArgs, GPU_API_TITLE, gpuVideoArgs } from '../shared/gpu'
 import { FFMPEG } from './paths'
-import { BandClipped, measureCaptionBand, renderLayerPng, renderOverlay, type CancelToken } from './render'
+import { renderLayerPng, renderOverlay, type CancelToken } from './render'
+import { builtinAssFont, subtitleFontsDir, writeAssLayer } from './assSubs'
+import { readFontInfo } from './fontInfo'
+import type { AssFont } from '../shared/ass'
 import { writeExportLog } from './exportLog'
 import { even } from '../shared/num'
 
@@ -140,40 +143,34 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
   const hiddenTracks = new Set(p.tracks.filter((t) => t.hidden).map((t) => t.id))
   const texts = p.items.filter((i) => ((i.kind === 'text' && i.plate) || (i.kind === 'shape' && i.shape)) && !hiddenTracks.has(i.trackId))
   const tmp = layers.length > 0 || texts.length > 0 ? await mkdtemp(join(app.getPath('temp'), 'ts-subs-')) : null
-  // доля шкалы прогресса, отданная на рисование слоёв субтитров
-  const pre = layers.length > 0 ? 0.3 : 0
+  // доля шкалы прогресса на подготовку слоёв субтитров (раскладка и ASS — секунды)
+  const pre = layers.length > 0 ? 0.03 : 0
   const subLayers: SubLayerInput[] = []
 
   try {
+    // шрифт субтитров для libass: встроенный — из resources/fonts; свой — копия файла во временной папке
+    let fontsDir = subtitleFontsDir()
+    let font: AssFont | undefined
+    if (layers.length > 0 && o.style.font === 'custom' && o.style.customFontPath) {
+      const info = await readFontInfo(o.style.customFontPath)
+      if (!info) throw new Error('Свой шрифт субтитров не читается: для экспорта нужен файл TTF или OTF')
+      fontsDir = join(tmp as string, 'fonts')
+      await mkdir(fontsDir, { recursive: true })
+      await copyFile(o.style.customFontPath, join(fontsDir, `custom${extname(o.style.customFontPath).toLowerCase()}`))
+      font = { family: info.family, weight: o.style.weight, metrics: info.metrics }
+    }
     for (let k = 0; k < layers.length; k++) {
+      if (cancel.cancelled) throw new Error('Отменено')
       const l = layers[k]
-      const dur = Math.max(0.2, l.end - l.start)
-      const file = join(tmp as string, `layer${k}.mov`)
-      const label = layers.length > 1 ? `Субтитры: слой ${k + 1} из ${layers.length}` : 'Субтитры'
-      const req = {
-        words: l.words.map((w, id) => ({ id, text: w.text, start: Math.max(0, w.start - l.start), end: Math.max(0.02, w.end - l.start) })),
-        style: o.style,
-        duration: dur,
-        width: o.W,
-        height: o.H,
-        fps: o.fps,
-        format: 'animation' as const,
-        quality: o.quality,
-        greenColor: '#00FF00',
-        withAudio: false,
-        suggestedName: 'layer'
-      }
-      const progress = (e: ProgressEvent): void => emit({ stage: 'render', value: ((k + e.value) / layers.length) * pre, label: `${prefix}${label} — ${Math.round(e.value * 100)}%` })
-      // снимаем только полосу, где бывает текст (в разы меньше данных); если подпись всё же упёрлась в край — весь кадр
-      let band = await measureCaptionBand(req.words, o.style, even(o.W), even(o.H))
-      try {
-        await renderOverlay(req, file, progress, cancel, band ?? undefined)
-      } catch (e) {
-        if (!(e instanceof BandClipped)) throw e
-        band = null
-        await renderOverlay(req, file, progress, cancel)
-      }
-      subLayers.push({ trackId: l.trackId, path: file, start: l.start, end: l.start + dur, y: band?.y ?? 0 })
+      const file = join(tmp as string, `layer${k}.ass`)
+      emit({ stage: 'render', value: (k / layers.length) * pre, label: `${prefix}Субтитры${layers.length > 1 ? `: слой ${k + 1} из ${layers.length}` : ''}` })
+      // время событий — время таймлайна: libass рисует их прямо на собранном кадре
+      await writeAssLayer(
+        { words: l.words.map((w, id) => ({ id, text: w.text, start: w.start, end: w.end })), style: o.style, W: o.W, H: o.H, fps: o.fps, duration: l.end },
+        file,
+        font ?? builtinAssFont(o.style)
+      )
+      subLayers.push({ trackId: l.trackId, ass: file, fontsDir, start: l.start, end: l.end })
     }
 
     const textLayers: TextLayerInput[] = []

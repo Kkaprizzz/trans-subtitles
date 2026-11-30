@@ -21,13 +21,23 @@ export type ExportFormat = 'h264' | 'prores422'
 export type ExportQuality = 'high' | 'medium' | 'small'
 
 /** Готовый прозрачный ролик одного слоя субтитров (рисуется заранее) и его место на таймлайне. */
+/** Слой субтитров: ASS-файл, который рисует сам ffmpeg (libass) прямо на собранном кадре. */
 export interface SubLayerInput {
   trackId: string
-  path: string
+  /** ASS-файл слоя (время событий — время таймлайна) */
+  ass: string
+  /** папка шрифтов для libass */
+  fontsDir: string
   start: number
   end: number
-  /** слой снят полосой: где её верх в кадре (0 — слой во весь кадр) */
-  y?: number
+}
+
+/**
+ * Путь как значение параметра фильтра ffmpeg: косые черты прямые, двоеточие (диск Windows) экранировано,
+ * всё в одинарных кавычках; кавычка внутри пути — закрыть, экранировать, открыть снова.
+ */
+export function filterPath(p: string): string {
+  return `'${p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "'\\''")}'`
 }
 
 /** Кусок файла рамки заполняет кадр 9:16 по-своему (обрезка или блюр-фон); остальные куски вписываются как обычно. */
@@ -313,25 +323,18 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
   }
 
   // слои субтитров встают на свои места среди видеослоёв (нижний — раньше)
-  for (const sl of o.subLayers) {
-    if (hidden.has(sl.trackId)) continue
-    const k = inputCount++
-    inputs.push('-i', sl.path)
-    const s = f3(sl.start)
-    const e = f3(sl.end)
+  o.subLayers.forEach((sl, i) => {
+    if (hidden.has(sl.trackId)) return
     layers.push({
       z: trackIdx.get(sl.trackId) ?? 0,
       sort: sl.start,
       apply: () => {
-        // наложение в YUV: в RGB каждый кадр видео гонялся бы туда и обратно (это занимало бóльшую часть сборки)
-        graph.push(
-          `[${k}:v]format=yuva420p,setpts=PTS-STARTPTS+${s}/TB[s${k}]`,
-          `[${last}][s${k}]overlay=x=0:y=${Math.max(0, Math.round(sl.y ?? 0))}:format=yuv420:eof_action=pass:enable='between(t,${s},${e})'[o${k}]`
-        )
-        last = `o${k}`
+        // субтитры рисует сам ffmpeg (libass) на собранном кадре — без отдельного ролика-слоя и без наложения
+        graph.push(`[${last}]ass=filename=${filterPath(sl.ass)}:fontsdir=${filterPath(sl.fontsDir)}[sub${i}]`)
+        last = `sub${i}`
       }
     })
-  }
+  })
   // надписи: готовые картинки на всё время куска, слой по высоте дорожки. Сдвиг, масштаб (от центра блока) и прозрачность
   // берутся у куска-надписи, если они заданы или меняются по времени
   for (const tl of o.textLayers ?? []) {
