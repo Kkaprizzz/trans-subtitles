@@ -4,7 +4,7 @@ import { buildExport } from './exportGraph.ts'
 import { tempoFilter } from './exportGraph.ts'
 import { insertFreeze, setFreezeLength, addEffect, patchEffect, removeEffect, canHaveEffects, dropOnTimeline } from './mix.ts'
 import { NEW_TRACK } from './project.ts'
-import { effectFilters, blurSigma, sameEffects, cleanEffects, cssFilter, newEffect, EFFECT_TYPES, FILTER_TYPES, clampParam } from './effects.ts'
+import { effectFilters, blurSigma, blurActive, BLUR_EDGE_FILTER_ID, sameEffects, cleanEffects, cssFilter, newEffect, EFFECT_TYPES, FILTER_TYPES, clampParam } from './effects.ts'
 import { cleanFrame, DEFAULT_FRAME, frameFilters, frameRect, isDefaultFrame, fitSize, patchFrameValues, sameFrame } from './frame.ts'
 import { patchFrame, resetFrame } from './mix.ts'
 import { insertText, patchPlate } from './mix.ts'
@@ -541,7 +541,10 @@ void subsOf
   assert.equal(cssFilter([bw], 700), 'grayscale(1.000)')
   assert.equal(cssFilter([col], 700), '')
   assert.match(cssFilter([{ ...col, values: { brightness: 0, contrast: 50, saturation: 0 } }], 700), /contrast\(1\.500\)/)
-  assert.match(cssFilter([newEffect('blur'), bw], 1000), /^blur\(20\.0px\) grayscale/, 'порядок — по списку')
+  assert.match(cssFilter([newEffect('blur'), bw], 1000), /^blur\(20\.0px\) url\(#ts-blur-edge\) grayscale/, 'порядок — по списку; после блюра — фильтр плотного края')
+  assert.equal(BLUR_EDGE_FILTER_ID, 'ts-blur-edge')
+  assert.ok(blurActive([newEffect('blur')], 1000) && !blurActive([bw], 1000) && !blurActive([{ ...newEffect('blur'), on: false }], 1000) && !blurActive([{ ...newEffect('blur'), values: { strength: 0 } }], 1000), 'блюр виден только включённым и не нулевым')
+  assert.ok(!cssFilter([bw], 700).includes('url('), 'без блюра SVG-фильтр не нужен')
   assert.ok(sameEffects([bw], [{ ...bw }]) && !sameEffects([bw], [{ ...bw, values: { strength: 3 } }]))
 
   // кадр

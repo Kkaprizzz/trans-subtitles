@@ -11,7 +11,7 @@ import { CLIP_H, CLIP_W, clipEffects, clipFade, clipMaster, clipStyleFor } from 
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
 import { faceAt, faceFrameAt, faceKeys, followOffset } from '../../../shared/face'
 import { gainAt } from '../../../shared/audio'
-import { cssFilter } from '../../../shared/effects'
+import { BLUR_EDGE_FILTER_ID, blurActive, cssFilter } from '../../../shared/effects'
 import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/frame'
 import { fillPlate, loadPlateFont } from '../plateDom'
 import { fillShape } from '../shapeDom'
@@ -481,7 +481,10 @@ export default function Player(p: Props): React.JSX.Element {
         }
         el.style.objectPosition = framed && cv.mode === 'crop' ? `${posX * 100}% 50%` : '50% 50%'
         // эффекты куска (блюр — в долях высоты кадра, как в экспорте)
-        el.style.filter = cssFilter(clipFx.length > 0 ? [...it.effects, ...clipFx] : it.effects, frameH)
+        const allFx = clipFx.length > 0 ? [...it.effects, ...clipFx] : it.effects
+        el.style.filter = cssFilter(allFx, frameH)
+        // у размытого слоя край кадра иначе полупрозрачный и пропускает нижний слой (стоп-кадр): обрезаем по границе картинки, как в экспорте
+        const blurred = blurActive(allFx, frameH)
         // кадр куска: кроп режет края вписанной картинки (clip-path в px элемента); положение, масштаб и прозрачность — по времени
         // куска (ключи и анимации, одна функция с экспортом), от центра кадра
         const fr = it.frame
@@ -489,8 +492,13 @@ export default function Player(p: Props): React.JSX.Element {
         const still = isDefaultFrame(fr) && !isAnimated(it)
         if (still) {
           el.style.transform = ''
-          el.style.clipPath = ''
           el.style.opacity = ''
+          if (blurred) {
+            const fit = framed ? { w: frameW, h: frameH } : fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
+            const mx = (frameW - fit.w) / 2
+            const my = (frameH - fit.h) / 2
+            el.style.clipPath = `inset(${my.toFixed(1)}px ${mx.toFixed(1)}px ${my.toFixed(1)}px ${mx.toFixed(1)}px)`
+          } else el.style.clipPath = ''
         } else {
           const fit = framed ? { w: frameW, h: frameH } : fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
           // кроп считается по экрану: при зеркале его стороны меняются местами (clip-path режет до отражения)
@@ -498,7 +506,7 @@ export default function Player(p: Props): React.JSX.Element {
           const r = (frameW - fit.w) / 2 + (fit.w * (fr.flipH ? fr.cl : fr.cr)) / 100
           const tp = (frameH - fit.h) / 2 + (fit.h * (fr.flipV ? fr.cb : fr.ct)) / 100
           const b = (frameH - fit.h) / 2 + (fit.h * (fr.flipV ? fr.ct : fr.cb)) / 100
-          el.style.clipPath = fr.cl || fr.cr || fr.ct || fr.cb ? `inset(${tp.toFixed(1)}px ${r.toFixed(1)}px ${b.toFixed(1)}px ${l.toFixed(1)}px)` : ''
+          el.style.clipPath = fr.cl || fr.cr || fr.ct || fr.cb || blurred ? `inset(${tp.toFixed(1)}px ${r.toFixed(1)}px ${b.toFixed(1)}px ${l.toFixed(1)}px)` : ''
           el.style.transform = `translate(${a.x}%, ${a.y}%) scale(${fr.flipH ? -a.scale : a.scale}, ${fr.flipV ? -a.scale : a.scale})`
           el.style.opacity = a.opacity < 1 ? String(a.opacity) : ''
         }
@@ -692,6 +700,14 @@ export default function Player(p: Props): React.JSX.Element {
           dragRef.current = null
         }}
       >
+        {/* фильтр плотного края для блюра: поднимает прозрачность после размытия (цвета не трогает) */}
+        <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
+          <filter id={BLUR_EDGE_FILTER_ID} colorInterpolationFilters="sRGB">
+            <feComponentTransfer>
+              <feFuncA type="linear" slope="6" />
+            </feComponentTransfer>
+          </filter>
+        </svg>
         {cv?.mode === 'fit-blur' && <canvas ref={bgRef} className="pl-bg" width={54} height={96} />}
         {activeAt(p.project, p.time)
           .filter((i) => i.kind === 'text' && !hidden.has(i.trackId))

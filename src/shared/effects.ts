@@ -199,6 +199,18 @@ export function effectFilters(effects: Effect[], H: number): string[] {
   return out
 }
 
+/**
+ * Id SVG-фильтра, который стоит в предпросмотре сразу после CSS-блюра. CSS-блюр размывает и прозрачный край кадра, из-за чего
+ * край становится полупрозрачным и сквозь него виден нижний слой (в экспорте такого нет: ffmpeg размывает только саму картинку).
+ * Фильтр поднимает прозрачность (цвет не меняет), а предпросмотр обрезает слой по границе картинки — край снова плотный.
+ */
+export const BLUR_EDGE_FILTER_ID = 'ts-blur-edge'
+
+/** Есть ли у куска видимый блюр (тогда предпросмотру нужна обрезка по границе картинки). */
+export function blurActive(effects: Effect[], H: number): boolean {
+  return effects.some((e) => e.on && e.type === 'blur' && blurSigma(e.values.strength ?? 0, H) >= 0.3)
+}
+
 /** Тот же набор для предпросмотра: CSS-фильтр (блюр точный, яркость и контраст приблизительно). Высота — кадра на экране. */
 export function cssFilter(effects: Effect[], H: number): string {
   const parts: string[] = []
@@ -206,7 +218,7 @@ export function cssFilter(effects: Effect[], H: number): string {
     if (!e.on || isNeutral(e)) continue
     if (e.type === 'blur') {
       const s = blurSigma(e.values.strength ?? 0, H)
-      if (s >= 0.3) parts.push(`blur(${s.toFixed(1)}px)`)
+      if (s >= 0.3) parts.push(`blur(${s.toFixed(1)}px)`, `url(#${BLUR_EDGE_FILTER_ID})`)
     } else if (e.type === 'bw') {
       const k = clamp(e.values.strength ?? 0, 0, 100) / 100
       if (k > 0) parts.push(`grayscale(${k.toFixed(3)})`)
