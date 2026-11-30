@@ -672,6 +672,18 @@ export function unlinkSubs(p: Project, subsId: string): Project {
   return { ...p, items: p.items.map((i) => (i.id === subsId && i.kind === 'subs' ? { ...i, link: null } : i)) }
 }
 
+/**
+ * Кусок, к которому привязываются субтитры видеокуска v: сам v, пока звук с ним; после «Отделить звук» — звуковой кусок
+ * того же файла и отрезка (на звуковой дорожке).
+ */
+export function subsCarrier(p: Project, v: Item): Item {
+  if (v.kind !== 'media' || v.audio) return v
+  const sound = p.items.find(
+    (x) => x.kind === 'media' && x.id !== v.id && x.audio && x.mediaId === v.mediaId && itemTrackKind(p, x) === 'audio' && Math.abs(x.in - v.in) < 1e-3 && Math.abs(x.out - v.out) < 1e-3
+  )
+  return sound ?? v
+}
+
 /** Связанные с видеокуском субтитры. */
 export const subsOf = (p: Project, itemId: string): Item[] => p.items.filter((i) => i.kind === 'subs' && i.link === itemId)
 
@@ -682,9 +694,11 @@ export const subsOf = (p: Project, itemId: string): Item[] => p.items.filter((i)
 export function addSubtitles(p: Project, itemIds: string[]): Project {
   let next = p
   const targets = p.items.filter((i) => itemIds.includes(i.id) && i.kind === 'media').sort((a, b) => a.start - b.start)
-  for (const v of targets) {
+  for (const t of targets) {
+    // субтитры идут за тем, что несёт звук: у видео с отделённым звуком — за звуковым куском
+    const v = subsCarrier(next, t)
     if (subsOf(next, v.id).length > 0) continue
-    const top = videoTracks(next).find((t) => !t.locked)
+    const top = videoTracks(next).find((x) => !x.locked)
     const placed = placeFree(next, 'video', v.start, itemEnd(v), top?.id)
     const s: Item = { id: uid('i'), kind: 'subs', mediaId: v.mediaId, trackId: placed.id, start: v.start, in: v.in, out: v.out, audio: false, speed: v.speed, volume: 1, gain: [], effects: [], frame: { ...DEFAULT_FRAME }, keys: noKeys(), plate: null, shape: null, face: null, link: v.id }
     next = { ...placed.p, items: [...placed.p.items, s] }
@@ -1155,5 +1169,15 @@ export function sanitizeProject(raw: unknown): Project | null {
     style: r.style && typeof r.style === 'object' ? (r.style as SubtitleStyle) : null
   }
   if (legacySubs.length > 0) p = addSubtitles(p, legacySubs)
+  // старые проекты: субтитры, привязанные к видео с отделённым звуком, переходят к звуковому куску
+  p = {
+    ...p,
+    items: p.items.map((i) => {
+      if (i.kind !== 'subs' || !i.link) return i
+      const t = p.items.find((x) => x.id === i.link)
+      const carrier = t && subsCarrier(p, t)
+      return carrier && carrier.id !== i.link ? { ...i, link: carrier.id } : i
+    })
+  }
   return finish(p)
 }

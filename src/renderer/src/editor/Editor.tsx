@@ -34,6 +34,7 @@ import {
   newProject,
   projectDuration,
   placeNewMedia,
+  subsCarrier,
   relinkMedia,
   removeMedia,
   setTlWordTiming,
@@ -994,7 +995,10 @@ export default function Editor(p: Props): React.JSX.Element {
       next = addSubtitles(next, targets.map((i) => i.id))
       commit(next)
       // выделяем созданные куски субтитров: справа сразу панель слов и стиля
-      setSelected(next.items.filter((i) => i.kind === 'subs' && i.link && targets.some((t) => t.id === i.link)).map((i) => i.id))
+      {
+        const carriers = new Set(targets.map((t) => subsCarrier(next, t).id))
+        setSelected(next.items.filter((i) => i.kind === 'subs' && i.link && carriers.has(i.link)).map((i) => i.id))
+      }
       setSelectedClip(null)
       setSubsSel(false)
       setSubsTab('words')

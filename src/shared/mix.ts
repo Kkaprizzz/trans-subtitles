@@ -40,7 +40,9 @@ export function detachAudio(p: Project, id: string): { p: Project; id: string; e
   // у звукового куска картинки нет: эффекты, кадр и ключи остаются у видео
   const sound: Item = { ...it, id: uid('i'), trackId: placed.id, audio: true, link: null, effects: [], frame: { ...DEFAULT_FRAME }, keys: noKeys(), face: null, tin: null }
   const video: Item = { ...it, audio: false, volume: 1, gain: [] }
-  return { p: finish({ ...placed.p, items: [...placed.p.items.map((x) => (x.id === id ? video : x)), sound] }), id: sound.id }
+  // субтитры расшифровывают звук, поэтому после отделения идут за звуковым куском, а не за картинкой
+  const items = placed.p.items.map((x) => (x.id === id ? video : x.kind === 'subs' && x.link === id ? { ...x, link: sound.id } : x))
+  return { p: finish({ ...placed.p, items: [...items, sound] }), id: sound.id }
 }
 
 /**
@@ -60,8 +62,13 @@ export function attachAudio(p: Project, soundId: string): Result {
   const v = candidates.reduce((a, b) => (Math.abs(b.start - s.start) < Math.abs(a.start - s.start) ? b : a))
   if (locked(p, v)) return { p, error: 'Дорожка видео закреплена: открепи её' }
   const back: Item = { ...v, audio: true, volume: s.volume, gain: s.gain }
+  // субтитры звукового куска переходят к видеокускам; если у видео свои уже есть, субтитры звука убираются
+  const vHasSubs = p.items.some((x) => x.kind === 'subs' && x.link === v.id)
+  const items = p.items
+    .filter((x) => x.id !== s.id && !(x.kind === 'subs' && x.link === s.id && vHasSubs))
+    .map((x) => (x.id === v.id ? back : x.kind === 'subs' && x.link === s.id ? { ...x, link: v.id } : x))
   // скорость берётся у видео: звук возвращается в его темп
-  return { p: finish({ ...p, items: p.items.filter((x) => x.id !== s.id).map((x) => (x.id === v.id ? back : x)) }) }
+  return { p: finish({ ...p, items }) }
 }
 
 // --- склейка ---

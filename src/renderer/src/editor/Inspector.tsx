@@ -851,7 +851,7 @@ function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): n
           )}
           {subsOf(pr, one.id).length > 0 && (
             <div className="insp-link">
-              <span className="dim">Субтитры едут вместе с этим видео</span>
+              <span className="dim">Субтитры едут вместе с этим куском</span>
               <button className="btn small" onClick={() => p.onCommit(subsOf(pr, one.id).reduce((acc, s) => unlinkSubs(acc, s.id), pr))}>
                 Разгруппировать
               </button>
