@@ -199,6 +199,17 @@ export interface Clip {
   lastAt?: { start: number; end: number } | null
   /** свои настройки ролика (стиль субтитров, фильтры, появление/исчезновение, громкость); нет — клип экспортируется как обычно */
   look?: ClipLook | null
+  /** кадр ролика; нет — 9:16 (так выходили все клипы, пока формат не стал выбираться) */
+  canvas?: Canvas | null
+  /** свой мини-таймлайн клипа: появляется при первом открытии (копия того, что лежало на общем таймлайне в границах рамки); нет — клип режется из общего */
+  seq?: ClipScene | null
+}
+
+/** Мини-таймлайн клипа: дорожки, куски и метки. Файлы, слова и стиль — общие с проектом. */
+export interface ClipScene {
+  tracks: Track[]
+  items: Item[]
+  markers: Marker[]
 }
 
 export const MARKER_COLORS = 6
@@ -746,7 +757,11 @@ export function removeMedia(p: Project, mediaId: string): Project {
   delete words[mediaId]
   const covered = { ...p.covered }
   delete covered[mediaId]
-  return finish({ ...p, media: p.media.filter((m) => m.id !== mediaId), items: p.items.filter((i) => i.mediaId !== mediaId), clips: p.clips.filter((c) => c.mediaId !== mediaId), words, covered })
+  // из мини-таймлайнов клипов файл тоже уходит (вместе со связанными субтитрами)
+  const clips = p.clips
+    .filter((c) => c.mediaId !== mediaId)
+    .map((c) => (c.seq ? { ...c, seq: { ...c.seq, items: c.seq.items.filter((i) => i.mediaId !== mediaId) } } : c))
+  return finish({ ...p, media: p.media.filter((m) => m.id !== mediaId), items: p.items.filter((i) => i.mediaId !== mediaId), clips, words, covered })
 }
 
 /** Разорвать связь субтитров с видео: дальше они живут сами. */
@@ -1063,6 +1078,12 @@ function sanitizeLastAt(raw: unknown): { start: number; end: number } | null {
   return start >= 0 && end > start ? { start: r4(start), end: r4(end) } : null
 }
 
+function sanitizeCanvas(raw: unknown): Canvas | null {
+  if (!raw || typeof raw !== 'object') return null
+  const c = raw as Record<string, unknown>
+  return num(c.w, 0) >= 16 && num(c.h, 0) >= 16 ? { w: capSide(num(c.w, 0)), h: capSide(num(c.h, 0)) } : null
+}
+
 function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
   if (!Array.isArray(raw)) return []
   const dur = new Map(media.map((m) => [m.id, m.duration]))
@@ -1092,7 +1113,8 @@ function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
       offsetX: Math.min(1, Math.max(0, num(c.offsetX, 0.5))),
       enabled: c.enabled !== false,
       lastAt: sanitizeLastAt(c.lastAt),
-      look: cleanLook(c.look)
+      look: cleanLook(c.look),
+      canvas: sanitizeCanvas(c.canvas)
     })
   }
   // рамки одного файла могут перекрываться (короткая и длинная версия одного момента); порядок — по файлу и началу
@@ -1253,5 +1275,20 @@ export function sanitizeProject(raw: unknown): Project | null {
       return carrier && carrier.id !== i.link ? { ...i, link: carrier.id } : i
     })
   }
-  return finish(p)
+  const done = finish(p)
+  // свои сцены клипов проходят ту же проверку, что и проект (файлы общие, слова для этого не нужны)
+  const scenes = new Map<string, Record<string, unknown>>()
+  if (Array.isArray(r.clips)) {
+    for (const x of r.clips as Array<Record<string, unknown>>) {
+      if (x && typeof x === 'object' && typeof x.id === 'string' && x.seq && typeof x.seq === 'object') scenes.set(x.id, x.seq as Record<string, unknown>)
+    }
+  }
+  if (scenes.size === 0) return done
+  const clips = done.clips.map((c) => {
+    const sc = scenes.get(c.id)
+    if (!sc) return c
+    const sp = sanitizeProject({ ...done, clips: [], words: {}, covered: {}, tracks: sc.tracks, items: sc.items, markers: sc.markers })
+    return sp ? { ...c, seq: { tracks: sp.tracks, items: sp.items, markers: sp.markers } } : c
+  })
+  return { ...done, clips }
 }

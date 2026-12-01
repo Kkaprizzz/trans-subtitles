@@ -17,7 +17,7 @@ import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
 import { shapeLabel } from '../../../shared/shape'
 import { itemGainAt, addGainPoint, addKeysAtTime, attachAudio, canHaveEffects, canJoin, deleteGainPoint, deleteKeysAtTime, detachAudio, hasSound, insertFreeze, joinWithNeighbor, keyTimes, moveGainPoint, moveKeysAtTime, setBaseVolume, setEaseAtTime, setFreezeLength, toggleFlip } from '../../../shared/mix'
-import { deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
+import { clipLength, deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
 import {
   MARKER_COLORS,
   NEW_TRACK,
@@ -846,10 +846,9 @@ function Tracks(p: Props): React.JSX.Element {
     if (m.kind === 'clip') {
       const c = pr.clips.find((k) => k.id === m.clipId)
       if (!c) return []
-      const away = !p.clips.find((k) => k.clip.id === c.id)?.at
       const out: Array<{ label: string; key?: string; run(): void }> = []
-      if (!away) out.push({ label: 'Открыть в фокусе', run: () => p.onClipOpen(c.id) })
       out.push(
+        { label: 'Открыть клип', run: () => p.onClipOpen(c.id) },
         { label: 'Переименовать', run: () => setRenaming(c.id) },
         { label: c.enabled ? 'Не экспортировать' : 'Вернуть в экспорт', run: () => p.onCommit(patchClip(pr, c.id, { enabled: !c.enabled })) },
         {
@@ -1379,13 +1378,13 @@ function Tracks(p: Props): React.JSX.Element {
                   p.onMarkerPop(null)
                   p.onSelectClip(clip.id)
                 }}
-                onDoubleClick={() => !away && p.onClipOpen(clip.id)}
-                title={`${clip.title || 'Клип'} · ${(clip.end - clip.start).toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, экспорт — из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}\nДвойной щелчок — фокус на клипе · правая кнопка — меню`}`}
+                onDoubleClick={() => p.onClipOpen(clip.id)}
+                title={`${clip.title || 'Клип'} · ${clipLength(clip).toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, клип открывается и экспортируется из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}\nДвойной щелчок — открыть клип · правая кнопка — меню`}`}
               >
                 {!away && visFrom === at.start && <span className="tr-edge l" onPointerDown={(e) => startClip(e, clip, 'start')} />}
                 {width > 40 && (
                   <span className="tr-clip-label">
-                    {clip.title || 'Клип'} <span className="mono">{(clip.end - clip.start).toFixed(1).replace(/\.0$/, '')} с{away ? ' · видео не на таймлайне' : ''}</span>
+                    {clip.title || 'Клип'} <span className="mono">{clipLength(clip).toFixed(1).replace(/\.0$/, '')} с{away ? ' · видео не на таймлайне' : ''}</span>
                   </span>
                 )}
                 {!away && visTo === at.end && <span className="tr-edge r" onPointerDown={(e) => startClip(e, clip, 'end')} />}

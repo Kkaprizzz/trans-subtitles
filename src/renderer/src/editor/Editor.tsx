@@ -14,7 +14,7 @@ import type { DlTask } from '../../../shared/download'
 import type { BannerEntry } from '../../../shared/types'
 import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
-import { fromCandidates, addClip, deleteClip, patchClip, placement, putClips, rememberPlaces } from '../../../shared/cut'
+import { fromCandidates, addClip, clipCanvas, clipView, deleteClip, newClipCanvas, placement, putClips, rememberPlaces, sceneFromMain, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
   addMarker,
@@ -45,6 +45,7 @@ import {
   subtitleLayers,
   timelineWordRefs,
   videoTracks,
+  type ClipScene,
   type Item,
   type Project,
   type TlWord
@@ -213,7 +214,11 @@ const I = {
 
 export default function Editor(p: Props): React.JSX.Element {
   const [hist, dispatch] = useReducer(reducer, emptyHist<Project>(newProject('…')))
-  const project = hist.present
+  const mainProject = hist.present
+  /** открытый клип: его мини-таймлайн заменяет проект для таймлайна, плеера и инспектора; draft — копия общего таймлайна, пока клип не правили */
+  const [openClip, setOpenClip] = useState<{ id: string; draft: ClipScene } | null>(null)
+  const openedClip = openClip ? mainProject.clips.find((c) => c.id === openClip.id) : undefined
+  const project = useMemo(() => (openClip && openedClip ? clipView(mainProject, openedClip, openedClip.seq ?? openClip.draft) : mainProject), [mainProject, openedClip, openClip])
   const [loaded, setLoaded] = useState(false)
   const [missing, setMissing] = useState<Set<string>>(new Set())
   const [time, setTime] = useState(0)
@@ -269,7 +274,6 @@ export default function Editor(p: Props): React.JSX.Element {
   const [leftTab, setLeftTab] = useState<LeftTab>('media')
   const leftTabRef = useRef<LeftTab>('media')
   leftTabRef.current = leftTab
-  const [focusClipId, setFocusClipId] = useState<string | null>(null)
   const [clipsOpen, setClipsOpen] = useState(false)
   /** окно «Паузы»: id кусков, в которых ищем */
   const [pauseIds, setPauseIds] = useState<string[] | null>(null)
@@ -460,11 +464,26 @@ export default function Editor(p: Props): React.JSX.Element {
   const prepared = useRef(new Set<string>())
   const projectRef = useRef(project)
   projectRef.current = project
+  const mainRef = useRef(mainProject)
+  mainRef.current = mainProject
+  const openRef = useRef(openClip)
+  openRef.current = openClip
 
   const commit = useCallback((next: Project, key?: string) => {
     // рамка клипа, у которого видео убрали с таймлайна, запоминает своё место и остаётся серой
-    dispatch({ type: 'commit', words: rememberPlaces(projectRef.current, next), key, now: Date.now() })
+    const open = openRef.current
+    if (open) {
+      // правка в мини-таймлайне клипа: сцена и кадр записываются в клип, файлы и слова — общие
+      if (next === projectRef.current) return
+      dispatch({ type: 'commit', words: writeClipView(mainRef.current, open.id, next, projectRef.current), key, now: Date.now() })
+    } else {
+      dispatch({ type: 'commit', words: rememberPlaces(mainRef.current, next), key, now: Date.now() })
+    }
     setViewing((v) => (v ? null : v))
+  }, [])
+  /** Правка самого проекта (рамки, тексты клипов), даже когда открыт клип. */
+  const commitMain = useCallback((next: Project, key?: string) => {
+    dispatch({ type: 'commit', words: rememberPlaces(mainRef.current, next), key, now: Date.now() })
   }, [])
   const duration = projectDuration(project)
   const tlWords = useMemo<TlWord[]>(() => timelineWordRefs(project), [project.items, project.words, project.tracks]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -476,16 +495,13 @@ export default function Editor(p: Props): React.JSX.Element {
     () => clipsPlaced.map((c) => (c.at || !c.clip.lastAt ? { ...c, away: false } : { clip: c.clip, at: { start: c.clip.lastAt.start, end: c.clip.lastAt.end, itemId: '' }, away: true })),
     [clipsPlaced]
   )
-  const focusClip = focusClipId ? project.clips.find((c) => c.id === focusClipId) : undefined
-  const focusAt = focusClip ? placement(project, focusClip) : null
-  const focusRange = focusAt ? { start: focusAt.start, end: focusAt.end } : null
-  const focusRef = useRef(focusRange)
-  focusRef.current = focusRange
-  const clipView = useMemo(() => (focusClip && focusAt ? { mediaId: focusClip.mediaId, mode: focusClip.framing, offsetX: focusClip.offsetX, look: focusClip.look ?? null, start: focusAt.start, end: focusAt.end } : null), [focusClip?.mediaId, focusClip?.framing, focusClip?.offsetX, focusClip?.look, focusAt?.start, focusAt?.end, !!focusAt]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** Плеер: фильтры, затемнение и громкость клипа поверх его мини-таймлайна (кадрирование куски клипа несут сами) */
+  const clipLook = openedClip?.look ?? null
+  const clipPlayer = useMemo(() => (openClip && openedClip ? { mediaId: '', mode: 'crop' as const, offsetX: 0.5, look: clipLook, start: 0, end: projectDuration(project) } : null), [!!openedClip, clipLook, project.items]) // eslint-disable-line react-hooks/exhaustive-deps
   /** проект с развёрнутыми переходами: его показывает плеер */
   const playProject = useMemo(() => resolveTransitions(project), [project])
   /** вертикальный кадр: проект 9:16 или режим клипа */
-  const portrait = !!clipView || (!!project.canvas && project.canvas.h > project.canvas.w)
+  const portrait = !!project.canvas && project.canvas.h > project.canvas.w
   // у выделенного одного куска картинки (видео, оверлей, стоп-кадр) в превью рамка: тянуть — положение, угол — масштаб
   const frameItemId = useMemo(() => {
     const it = selected.length === 1 && !selectedClip ? project.items.find((i) => i.id === selected[0]) : undefined
@@ -570,13 +586,13 @@ export default function Editor(p: Props): React.JSX.Element {
       return
     }
     const h = setTimeout(() => {
-      window.api.writeProject(project).then(
+      window.api.writeProject(mainProject).then(
         () => setSaveError(null),
         (e: unknown) => setSaveError(clean(e))
       )
     }, 600)
     return () => clearTimeout(h)
-  }, [project, loaded])
+  }, [mainProject, loaded])
 
   // --- подготовка файлов: миниатюры, волна, копия для просмотра ---
   useEffect(() => {
@@ -692,14 +708,6 @@ export default function Editor(p: Props): React.JSX.Element {
       }
       const t = clock.current.t0 + (now - clock.current.p0) / 1000
       const end = projectDuration(projectRef.current)
-      // фокус на клипе: проигрываем по кругу в границах рамки
-      const f = focusRef.current
-      if (f && t >= f.end) {
-        clock.current = { t0: f.start, p0: performance.now() }
-        setTime(f.start)
-        raf = requestAnimationFrame(tick)
-        return
-      }
       if (stopAtRef.current !== null && t >= stopAtRef.current) {
         stopAtRef.current = null
         setTime(t)
@@ -721,8 +729,7 @@ export default function Editor(p: Props): React.JSX.Element {
   const seek = useCallback((t: number) => {
     setViewing((v) => (v ? null : v))
     stopAtRef.current = null
-    const f = focusRef.current
-    const c = f ? Math.max(f.start, Math.min(t, f.end)) : Math.max(0, Math.min(t, projectDuration(projectRef.current)))
+    const c = Math.max(0, Math.min(t, projectDuration(projectRef.current)))
     clock.current = { t0: c, p0: performance.now() }
     setTime(c)
   }, [])
@@ -741,8 +748,7 @@ export default function Editor(p: Props): React.JSX.Element {
   const togglePlay = useCallback(() => {
     stopAtRef.current = null
     if (duration <= 0) return
-    const f = focusRef.current
-    if (!playing && time >= (f ? f.end : duration) - 0.01) seek(f ? f.start : 0)
+    if (!playing && time >= duration - 0.01) seek(0)
     setPlaying((v) => !v)
   }, [playing, time, duration, seek])
 
@@ -1014,7 +1020,7 @@ export default function Editor(p: Props): React.JSX.Element {
         else del(e.shiftKey)
       } else if (e.code === 'Escape') {
         if (markerPopId) setMarkerPopId(null)
-        else if (focusClipId) exitFocus()
+        else if (openClip) leaveClip()
         else if (selectedClip) setSelectedClip(null)
         else setSelected([])
       } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
@@ -1340,7 +1346,7 @@ export default function Editor(p: Props): React.JSX.Element {
       let next = applyAll(projectRef.current, results)
       // субтитры нужны, чтобы вшить их в ролики; кусок мог исчезнуть за время работы
       if (next.items.some((i) => i.id === target.id)) next = addSubtitles(next, [target.id])
-      const found = fromCandidates(target.mediaId, res.clips, res.notes)
+      const found = fromCandidates(target.mediaId, res.clips, res.notes, o.canvas)
       next = putClips(next, target.mediaId, found, o.replace)
       commit(next)
       const added = found.filter((c) => next.clips.some((k) => k.id === c.id))
@@ -1371,7 +1377,7 @@ export default function Editor(p: Props): React.JSX.Element {
       return
     }
     const at = time >= it.start && time <= itemEnd(it) ? sourceTime(it, time) : it.in
-    const r = addClip(pr, it.mediaId, at)
+    const r = addClip(pr, it.mediaId, at, undefined, { canvas: newClipCanvas(pr) })
     if (!r) {
       p.onError('Здесь файл заканчивается: подвинь курсор раньше')
       return
@@ -1389,30 +1395,65 @@ export default function Editor(p: Props): React.JSX.Element {
       setSubsSel(false)
     }
   }
-  const enterFocus = (id: string): void => {
-    const c = projectRef.current.clips.find((x) => x.id === id)
-    const at = c ? placement(projectRef.current, c) : null
-    if (!at) return
+  /** Открыть клип: на таймлайне его мини-таймлайн (при первом открытии — копия общего в границах рамки). */
+  const enterClip = (id: string): void => {
+    const m = mainRef.current
+    const c = m.clips.find((x) => x.id === id)
+    if (!c) return
+    const draft = c.seq ?? sceneFromMain(m, c)
+    if (!draft) {
+      p.onError('Клип не открыть: его файла уже нет в проекте')
+      return
+    }
+    p.onError(null)
     setPlaying(false)
-    setFocusClipId(id)
-    onSelectClip(id)
-    clock.current = { t0: at.start, p0: performance.now() }
-    setTime(at.start)
+    setSelected([])
+    setSelectedTracks([])
+    setSubsSel(false)
+    setSelectedClip(null)
+    setSelectedJoin(null)
+    setMarkerPopId(null)
+    setOpenClip({ id, draft })
+    clock.current = { t0: 0, p0: performance.now() }
+    setTime(0)
+    setFitTick((n) => n + 1)
   }
-  const exitFocus = (): void => setFocusClipId(null)
-  /** строка списка клипов: выбрать рамку и встать на её начало; в фокусе — перейти в фокус на этот клип */
+  /** Вернуться к проекту: курсор встаёт на рамку клипа, она остаётся выбранной. */
+  const leaveClip = (): void => {
+    const open = openRef.current
+    if (!open) return
+    const m = mainRef.current
+    const c = m.clips.find((x) => x.id === open.id)
+    const at = c ? placement(m, c) : null
+    setPlaying(false)
+    setSelected([])
+    setSelectedTracks([])
+    setSubsSel(false)
+    setSelectedJoin(null)
+    setMarkerPopId(null)
+    setOpenClip(null)
+    setSelectedClip(c ? c.id : null)
+    const t = at?.start ?? c?.lastAt?.start ?? 0
+    clock.current = { t0: t, p0: performance.now() }
+    setTime(t)
+    setFitTick((n) => n + 1)
+  }
+  /** строка списка клипов: выбрать рамку и встать на её начало; если открыт другой клип — открыть этот */
   const pickClip = (id: string): void => {
-    if (focusClipId && id !== focusClipId) return enterFocus(id)
+    if (openRef.current) {
+      if (id !== openRef.current.id) enterClip(id)
+      return
+    }
     onSelectClip(id)
-    const c = projectRef.current.clips.find((x) => x.id === id)
-    const at = c ? placement(projectRef.current, c) : null
+    const c = mainRef.current.clips.find((x) => x.id === id)
+    const at = c ? placement(mainRef.current, c) : null
     if (at) seek(at.start)
   }
-  // рамку удалили или убрали видео — из фокуса выходим
+  // рамку удалили (например, отменой) — открытый клип закрывается
   useEffect(() => {
-    if (focusClipId && !focusRange) setFocusClipId(null)
-    if (selectedClip && !project.clips.some((c) => c.id === selectedClip)) setSelectedClip(null)
-  }, [project.clips, focusRange, focusClipId, selectedClip])
+    if (openClip && !openedClip) leaveClip()
+    if (selectedClip && !project.clips.some((c) => c.id === selectedClip) && !openClip) setSelectedClip(null)
+  }, [openedClip, openClip, project.clips, selectedClip]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const indexOfWord = (w: TlWord): number => tlWords.findIndex((x) => x.itemId === w.itemId && x.idx === w.idx)
   const onWordClick = (w: TlWord): void => {
@@ -1640,7 +1681,7 @@ export default function Editor(p: Props): React.JSX.Element {
     addMedia: () => void importFiles(),
     download: () => setDlOpen(true),
     exportVideo: () => {
-      if (duration > 0 || projectRef.current.clips.some((c) => c.lastAt)) {
+      if (mainProject.items.length > 0 || mainRef.current.clips.some((c) => c.lastAt)) {
         setExportClipId(null)
         setExportOpen(true)
       }
@@ -1673,16 +1714,16 @@ export default function Editor(p: Props): React.JSX.Element {
 
   const asrLabel = asrBusy || clipsBusy ? `${progress?.label ?? (clipsBusy ? 'Нарезка: готовлю' : 'Субтитры: готовлю')}${progress?.stage === 'asr' ? ` — ${Math.round(progress.value * 100)}%` : ''}` : null
   const status = saveError ? `Не сохранено: ${saveError}` : asrLabel ?? (exporting && progress ? progress.label : savedNote)
-  const stateKey = [clipCount, asrBusy, clipsBusy, project.name, hist.past.length > 0, hist.future.length > 0, selected.length > 0, project.items.length > 0, duration, status, !!saveError].join('|')
+  const stateKey = [clipCount, asrBusy, clipsBusy, mainProject.name, hist.past.length > 0, hist.future.length > 0, selected.length > 0, project.items.length > 0, duration, status, !!saveError].join('|')
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
     p.onState({
-      name: project.name,
+      name: mainProject.name,
       canUndo: hist.past.length > 0,
       canRedo: hist.future.length > 0,
       hasSel: selected.length > 0,
       hasItems: project.items.length > 0,
-      canExport: project.items.length > 0 || project.clips.some((c) => c.lastAt),
+      canExport: mainProject.items.length > 0 || mainProject.clips.some((c) => c.lastAt),
       canPaste: clipCount > 0,
       duration,
       status,
@@ -1779,7 +1820,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onWordClick={onWordClick}
           onEditCommit={commitEdit}
           onEditCancel={() => setEditWord(null)}
-          clipView={clipView}
+          clipView={clipPlayer}
           safeZone={SAFE_ZONE_UI && safeZone}
           onBuffering={(b) => {
             bufferingRef.current = b
@@ -1791,14 +1832,13 @@ export default function Editor(p: Props): React.JSX.Element {
           onShapeEdit={onShapeEdit}
           onPlateMove={onPlateMove}
           onFrameDrag={onFrameDrag}
-          onOffset={focusClip ? (v) => commit(patchClip(projectRef.current, focusClip.id, { offsetX: v }), `co-${focusClip.id}`) : undefined}
         />
         <Transport
-          time={focusRange ? Math.max(0, time - focusRange.start) : time}
-          duration={focusRange ? focusRange.end - focusRange.start : duration}
+          time={time}
+          duration={duration}
           playing={playing}
           onTogglePlay={togglePlay}
-          onSeek={(t) => seek(focusRange ? focusRange.start + t : t)}
+          onSeek={seek}
           onScrubStart={scrubStart}
           onScrubEnd={scrubEnd}
           level={master.level}
@@ -1807,7 +1847,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onVolume={master.setVolume}
           onToggleMute={master.toggleMute}
           safeZone={SAFE_ZONE_UI && portrait ? { on: safeZone, toggle: toggleSafeZone } : undefined}
-          info={clipView ? `1080×1920 · ${project.fps} fps` : `${project.canvas ? `${project.canvas.w}×${project.canvas.h}` : 'кадр — по первому видео'} · ${project.fps} fps`}
+          info={`${project.canvas ? `${project.canvas.w}×${project.canvas.h}` : 'кадр — по первому видео'} · ${project.fps} fps`}
         />
         </div>
         {viewing && <FileView key={viewing.path} file={viewing} master={master} onClose={() => setViewing(null)} handle={viewCtl} />}
@@ -1838,24 +1878,24 @@ export default function Editor(p: Props): React.JSX.Element {
       ) : (
         <RightTabCtx.Provider value={{ tab: rightTab, set: setRightTab, clips: project.clips.length }}>
           {rightTab === 'clips' ? (
-            <ClipsPanel project={project} selectedClip={selectedClip} onPick={pickClip} onOpen={enterFocus} onProps={() => setRightTab('insp')} onCommit={commit} />
+            <ClipsPanel project={mainProject} selectedClip={openClip?.id ?? selectedClip} onPick={pickClip} onOpen={enterClip} onProps={() => setRightTab('insp')} onCommit={commitMain} />
           ) : (
-            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} clipMode={!!openClip} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
           )}
         </RightTabCtx.Provider>
       )}
 
       <section className="ed-timeline">
-        {focusClip && focusRange && (
+        {openedClip && openClip && (
           <div className="tl-crumb">
-            <button className="btn small" onClick={exitFocus} title="Выйти из фокуса (Esc)">
+            <button className="btn small" onClick={leaveClip} title="Вернуться к проекту (Esc)">
               ← К проекту
             </button>
             <span>
-              {mediaOf(project, focusClip.mediaId)?.name ?? 'Источник'} <span className="sep">›</span> <b>{focusClip.title || 'Клип'}</b>
+              {mediaOf(mainProject, openedClip.mediaId)?.name ?? 'Источник'} <span className="sep">›</span> <b>{openedClip.title || 'Клип'}</b>
             </span>
             <span className="mono dim">
-              {fmtTime(focusRange.end - focusRange.start)} · кадр 9:16 · {focusClip.framing === 'crop' ? 'кроп' : 'целиком на блюре'}
+              {fmtTime(duration)} · {clipCanvas(openedClip).w}×{clipCanvas(openedClip).h}
             </span>
           </div>
         )}
@@ -1904,10 +1944,10 @@ export default function Editor(p: Props): React.JSX.Element {
           <button className="btn" onClick={() => void openPauses()} disabled={project.items.length === 0 || asrBusy || clipsBusy} title="Вырезать паузы и «эээ»">
             Паузы
           </button>
-          <button className="btn" onClick={openClips} disabled={project.items.length === 0 || clipsBusy} title="ИИ найдёт клипы">
+          <button className="btn" onClick={openClips} disabled={project.items.length === 0 || clipsBusy || !!openClip} title={openClip ? 'Сначала вернись к проекту' : 'ИИ найдёт клипы'}>
             Нарезка
           </button>
-          <button className="btn ghost" onClick={addClipHere} disabled={project.items.length === 0} title="Поставить рамку клипа на 30 с от курсора">
+          <button className="btn ghost" onClick={addClipHere} disabled={project.items.length === 0 || !!openClip} title={openClip ? 'Сначала вернись к проекту' : 'Поставить рамку клипа на 30 с от курсора'}>
             <Icon d={I.plus} /> Клип
           </button>
           <span className="spacer" />
@@ -1948,7 +1988,7 @@ export default function Editor(p: Props): React.JSX.Element {
           clips={clipsShown}
           selectedClip={selectedClip}
           onSelectClip={onSelectClip}
-          onClipOpen={enterFocus}
+          onClipOpen={enterClip}
           onClipExport={(id) => {
             setExportClipId(id)
             setExportOpen(true)
@@ -1964,7 +2004,7 @@ export default function Editor(p: Props): React.JSX.Element {
           onCut={cutSel}
           onPaste={pasteHere}
           onDuplicate={duplicateSel}
-          focus={focusRange}
+          focus={null}
           fitTick={fitTick}
           zoomTick={zoomTick}
         />
@@ -2017,7 +2057,7 @@ export default function Editor(p: Props): React.JSX.Element {
           }}
         />
       )}
-      {exportOpen && <ExportDialog project={project} progress={progress} onlyClip={exportClipId ?? undefined} onClose={() => setExportOpen(false)} onBusy={setExporting} onPublish={() => (setExportOpen(false), p.onOpenPublish())} />}
+      {exportOpen && <ExportDialog project={mainProject} progress={progress} onlyClip={exportClipId ?? undefined} onClose={() => setExportOpen(false)} onBusy={setExporting} onPublish={() => (setExportOpen(false), p.onOpenPublish())} />}
     </main>
   )
 }

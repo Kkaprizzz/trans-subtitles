@@ -1,7 +1,7 @@
 /** Диалог экспорта таймлайна одним файлом. */
 import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useState } from 'react'
-import { clipSpeech, orderedClips } from '../../../shared/cut'
+import { clipCanvas, clipLength, clipSpeech, clipView, orderedClips } from '../../../shared/cut'
 import { mediaOf, projectDuration, timelineWords, type Project } from '../../../shared/project'
 import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, type ExportResult, type H264Quality, type ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
@@ -35,6 +35,9 @@ const SIDES = [2160, 1440, 1080, 720, 480]
 const FPS_LIST = [60, 50, 30, 25, 24]
 const evenPx = (n: number): number => Math.max(2, Math.round(n / 2) * 2)
 
+/** Кадры выбранных клипов в одну строку: «1080×1920», «1080×1920, 1920×1080». */
+const clipSizes = (pr: Project): string => [...new Set(pr.clips.map((c) => { const v = clipCanvas(c); return `${v.w}×${v.h}` }))].join(', ') || '—'
+
 const fmtMB = (b: number): string => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)} МБ`
 
 export default function ExportDialog(p: Props): React.JSX.Element {
@@ -63,7 +66,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const out = side ? { w: evenPx((cv.w * side) / short), h: evenPx((cv.h * side) / short) } : cv
   const outFps = s.fps > 0 && s.fps < p.project.fps ? s.fps : p.project.fps
   // субтитры есть на таймлайне или у клипа без видео — слова его файла (клип режется из файла вместе с ними)
-  const hasSubs = timelineWords(p.project).length > 0 || orderedClips(p.project).some((c) => !c.at && (p.project.words[c.clip.mediaId]?.length ?? 0) > 0)
+  const hasSubs = timelineWords(p.project).length > 0 || orderedClips(p.project).some((c) => (c.clip.seq ? timelineWords(clipView(p.project, c.clip, c.clip.seq)).length > 0 : !c.at && (p.project.words[c.clip.mediaId]?.length ?? 0) > 0))
   const dur = projectDuration(p.project)
   const audio = isAudioFormat(s.format)
 
@@ -197,7 +200,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
           )}
           {mode === 'clips' ? (
             <>
-              <p className="dim mono">1080×1920 · {p.project.fps} fps · MP4 · по ролику на клип · {encoderSummary(gpu)}</p>
+              <p className="dim mono">{clipSizes(p.project)} · {p.project.fps} fps · MP4 · по ролику на клип · {encoderSummary(gpu)}</p>
               <ul className="exp-clips">
                 {list.map(({ clip, at }, i) => (
                   <li key={clip.id}>
@@ -219,7 +222,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                         {String(i + 1).padStart(2, '0')} · {clip.title || 'Без названия'}
                       </span>
                     </label>
-                    <span className="mono dim">{at ? `${(at.end - at.start).toFixed(0)} с` : mediaOf(p.project, clip.mediaId) ? `${(clip.end - clip.start).toFixed(0)} с · из файла` : 'файла нет'}</span>
+                    <span className="mono dim">{at || clip.seq ? `${clipLength(clip).toFixed(0)} с` : mediaOf(p.project, clip.mediaId) ? `${(clip.end - clip.start).toFixed(0)} с · из файла` : 'файла нет'}</span>
                   </li>
                 ))}
               </ul>

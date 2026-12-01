@@ -9,7 +9,7 @@ import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { freemem } from 'node:os'
 import { canStartClip, clipsLabel } from '../shared/clipPool'
-import { CLIP_H, CLIP_W, clipFileBase, clipHasText, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
+import { clipCanvas, clipFileBase, clipHasText, clipMaster, clipSourceProject, clipStyleFor, clipText, clipView, cropProject, isPortrait, orderedClips, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
 import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
 import { itemEnd, mediaOf, subtitleLayers, type Project } from '../shared/project'
@@ -331,10 +331,12 @@ export async function exportClips(
     try {
       // TS_CLIP_FAIL=<номер с 1> — только для автотестов: этот клип падает (проверка «остальные доделываются»)
       if (Number(process.env['TS_CLIP_FAIL'] ?? 0) === k + 1) throw new Error('Проверка сбоя клипа')
-      const cp = withClipLook(at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project), clip.look)
+      // кадр клипа свой; клип со своим мини-таймлайном рендерится из него, остальные — из общего таймлайна (или файла) с кропом/блюром
+      const cv = clipCanvas(clip)
+      const cp = withClipLook(clip.seq ? clipView(p, clip, clip.seq) : at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project), clip.look)
       const r = await renderCore(
         cp,
-        { W: CLIP_W, H: CLIP_H, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style: clipStyleFor(p.style, clip.look), framing: { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX }, master: clipMaster(clip.look) },
+        { W: cv.w, H: cv.h, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style: clipStyleFor(p.style, clip.look, isPortrait(cv)), framing: clip.seq ? undefined : { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX }, master: clipMaster(clip.look) },
         out,
         (e) => {
           fraction.set(k, e.value)

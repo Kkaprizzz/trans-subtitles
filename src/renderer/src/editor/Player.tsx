@@ -6,7 +6,7 @@
  */
 import { SAFE_ZONE } from '../../../shared/stylePresets'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CLIP_H, CLIP_W, clipEffects, clipFade, clipFrames, clipMaster, clipStyleFor } from '../../../shared/cut'
+import { clipEffects, clipFade, clipFrames, clipMaster } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
 import { faceAt, faceFrameAt, faceKeys, followOffset } from '../../../shared/face'
 import { gainAt } from '../../../shared/audio'
@@ -288,7 +288,7 @@ export default function Player(p: Props): React.JSX.Element {
   const [waitTick, setWaitTick] = useState(0)
 
   const cv = p.clipView ?? null
-  const canvas = cv ? { w: CLIP_W, h: CLIP_H } : (p.project.canvas ?? { w: 1920, h: 1080 })
+  const canvas = p.project.canvas ?? { w: 1920, h: 1080 }
   const aspect = canvas.w / canvas.h
   const frameW = Math.max(0, Math.min(box.w - 24, (box.h - 24) * aspect))
   const frameH = frameW / aspect
@@ -554,7 +554,8 @@ export default function Player(p: Props): React.JSX.Element {
   }, [])
 
   // --- субтитры поверх кадра (тот же код, что в экспорте), по слою на дорожку ---
-  const style = useMemo(() => (cv ? clipStyleFor(p.project.style, cv.look) : normalizeStyle(p.project.style ?? DEFAULT_STYLE)), [p.project.style, !!cv, cv?.look]) // eslint-disable-line react-hooks/exhaustive-deps
+  // стиль клипа уже собран в проекте клипа (clipView): здесь он как у обычного проекта
+  const style = useMemo(() => normalizeStyle(p.project.style ?? DEFAULT_STYLE), [p.project.style])
   const register = useMemo(
     () => (trackId: string, view: WordLocator | null) => {
       if (view) views.current.set(trackId, view)

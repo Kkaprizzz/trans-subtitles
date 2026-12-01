@@ -4,6 +4,7 @@ import { estimateRun } from '../../../shared/clipsAnalyze'
 import { itemDur, mediaOf, neededRanges, type Item, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
+import { CANVASES } from './Inspector'
 
 export interface ClipsParams {
   count: number
@@ -11,6 +12,8 @@ export interface ClipsParams {
   maxDur: number
   /** убрать старые рамки этого файла (иначе новые добавятся к ним) */
   replace: boolean
+  /** кадр новых клипов */
+  canvas: { w: number; h: number }
 }
 
 interface Props {
@@ -34,8 +37,10 @@ interface Saved {
   count: number
   minDur: number
   maxDur: number
+  /** формат клипов: «ширинаxвысота»; запоминается последний выбор */
+  canvas: string
 }
-const DEFAULT: Saved = { count: 8, minDur: 30, maxDur: 60 }
+const DEFAULT: Saved = { count: 8, minDur: 30, maxDur: 60, canvas: '1080x1920' }
 function load(): Saved {
   try {
     const raw = localStorage.getItem(KEY)
@@ -73,11 +78,12 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
 
   const run = (): void => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ count, minDur, maxDur }))
+      localStorage.setItem(KEY, JSON.stringify({ count, minDur, maxDur, canvas: s.canvas }))
     } catch {
       /* не критично */
     }
-    p.onRun({ count, minDur, maxDur, replace: p.hasClips && replace })
+    const [w, h] = (CANVASES.some((c) => c.id === s.canvas) ? s.canvas : DEFAULT.canvas).split('x').map(Number)
+    p.onRun({ count, minDur, maxDur, replace: p.hasClips && replace, canvas: { w, h } })
   }
 
   return (
@@ -104,6 +110,16 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
           <label className="insp-row">
             <span>Длина до, с</span>
             <input type="number" min={15} max={180} value={s.maxDur} onChange={(e) => setS({ ...s, maxDur: Number(e.target.value) })} disabled={p.busy} />
+          </label>
+          <label className="insp-row">
+            <span>Формат клипов</span>
+            <select value={CANVASES.some((c) => c.id === s.canvas) ? s.canvas : DEFAULT.canvas} onChange={(e) => setS({ ...s, canvas: e.target.value })} disabled={p.busy}>
+              {CANVASES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
           </label>
           {p.hasClips && (
             <div className="clips-mode" role="radiogroup" aria-label="Что делать со старыми рамками">

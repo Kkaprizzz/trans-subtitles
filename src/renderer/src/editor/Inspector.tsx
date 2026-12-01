@@ -1,6 +1,6 @@
 /** Инспектор: свойства выделенного куска или, если ничего не выделено, — проекта. */
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
-import { clipSpeech, clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
+import { clipSpeech, clipCanvas, clipLength, clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
 import { errorText } from '../../../shared/errors'
 import { hasKeys, KEY_PROPS, type KeyProp } from '../../../shared/anim'
 import { EFFECTS, type Effect } from '../../../shared/effects'
@@ -33,6 +33,8 @@ interface Props {
   /** открыть окно «Следить за лицом» для куска */
   onFace(itemId: string): void
   clip: Clip | null
+  /** открыт мини-таймлайн клипа: «проект» здесь — сам клип (название, кадр), частота кадров общая и не меняется */
+  clipMode?: boolean
   onFocusClip(id: string): void
   onClipGone(): void
   /** выбранный стык и действия над его переходом */
@@ -46,7 +48,7 @@ interface Props {
   audioBusy: boolean
 }
 
-const CANVASES = [
+export const CANVASES = [
   { id: '1920x1080', label: '16:9 · 1920×1080' },
   { id: '1080x1920', label: '9:16 · 1080×1920' },
   { id: '1080x1080', label: '1:1 · 1080×1080' },
@@ -175,23 +177,44 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
       {tab === 'clip' && (
       <>
         <ClipTextFields project={pr} clip={c} onCommit={p.onCommit} />
-        <div className="insp-col">
-          <span>Кадр 9:16</span>
-          <div className="seg" role="radiogroup" aria-label="Способ кадрирования">
-            <button role="radio" aria-checked={c.framing === 'crop'} className={c.framing === 'crop' ? 'on' : ''} onClick={() => patch({ framing: 'crop' })}>
-              Кроп
-            </button>
-            <button role="radio" aria-checked={c.framing === 'fit-blur'} className={c.framing === 'fit-blur' ? 'on' : ''} onClick={() => patch({ framing: 'fit-blur' })}>
-              Целиком на блюре
-            </button>
-          </div>
-        </div>
-        {c.framing === 'crop' && (
-          <label className="insp-row">
-            <span>Сдвиг кадра</span>
-            <input type="range" min={0} max={1} step={0.01} value={c.offsetX} onChange={(e) => patch({ offsetX: Number(e.target.value) }, `co-${c.id}`)} />
-            <span className="mono">{Math.round(c.offsetX * 100)}%</span>
-          </label>
+        <label className="insp-row">
+          <span>Формат</span>
+          <select
+            value={`${clipCanvas(c).w}x${clipCanvas(c).h}`}
+            onChange={(e) => {
+              const [w, h] = e.target.value.split('x').map(Number)
+              if (w && h) patch({ canvas: { w, h } })
+            }}
+          >
+            {!CANVASES.some((k) => k.id === `${clipCanvas(c).w}x${clipCanvas(c).h}`) && <option value={`${clipCanvas(c).w}x${clipCanvas(c).h}`}>{`${clipCanvas(c).w}×${clipCanvas(c).h}`}</option>}
+            {CANVASES.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!c.seq && (
+          <>
+            <div className="insp-col">
+              <span>Кадр 9:16</span>
+              <div className="seg" role="radiogroup" aria-label="Способ кадрирования">
+                <button role="radio" aria-checked={c.framing === 'crop'} className={c.framing === 'crop' ? 'on' : ''} onClick={() => patch({ framing: 'crop' })}>
+                  Кроп
+                </button>
+                <button role="radio" aria-checked={c.framing === 'fit-blur'} className={c.framing === 'fit-blur' ? 'on' : ''} onClick={() => patch({ framing: 'fit-blur' })}>
+                  Целиком на блюре
+                </button>
+              </div>
+            </div>
+            {c.framing === 'crop' && (
+              <label className="insp-row">
+                <span>Сдвиг кадра</span>
+                <input type="range" min={0} max={1} step={0.01} value={c.offsetX} onChange={(e) => patch({ offsetX: Number(e.target.value) }, `co-${c.id}`)} />
+                <span className="mono">{Math.round(c.offsetX * 100)}%</span>
+              </label>
+            )}
+          </>
         )}
         <label className="check">
           <input type="checkbox" checked={c.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
@@ -202,7 +225,7 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
         {c.reason && <p className="hint">Почему выбран: {c.reason}</p>}
         <dl className="insp-grid mono">
           <dt>Длина</dt>
-          <dd>{(c.end - c.start).toFixed(1)} с</dd>
+          <dd>{clipLength(c).toFixed(1)} с</dd>
           <dt>Из файла</dt>
           <dd>
             {fmtTime(c.start)} – {fmtTime(c.end)}
@@ -219,8 +242,8 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
           )}
         </dl>
         <div className="insp-link">
-          <button className="btn small" onClick={() => p.onFocus(c.id)} disabled={!at}>
-            Открыть в фокусе
+          <button className="btn small" onClick={() => p.onFocus(c.id)}>
+            Открыть клип
           </button>
           <button
             className="btn small"
@@ -986,7 +1009,7 @@ function Inspector(p: Props): React.JSX.Element {
   return (
     <aside className="inspector">
       <div className="pane-head">
-        <span>{p.selected.length > 1 ? `Выделено кусков: ${p.selected.length}` : 'Проект'}</span>
+        <span>{p.selected.length > 1 ? `Выделено кусков: ${p.selected.length}` : p.clipMode ? 'Клип' : 'Проект'}</span>
         <RightSwitch />
       </div>
       <div className="insp-body">
@@ -1013,17 +1036,19 @@ function Inspector(p: Props): React.JSX.Element {
             ))}
           </select>
         </label>
-        <label className="insp-row">
-          <span>FPS</span>
-          <select value={String(pr.fps)} onChange={(e) => p.onCommit({ ...pr, fps: Number(e.target.value) })}>
-            {!FPS.includes(pr.fps) && <option value={String(pr.fps)}>{pr.fps}</option>}
-            {FPS.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!p.clipMode && (
+          <label className="insp-row">
+            <span>FPS</span>
+            <select value={String(pr.fps)} onChange={(e) => p.onCommit({ ...pr, fps: Number(e.target.value) })}>
+              {!FPS.includes(pr.fps) && <option value={String(pr.fps)}>{pr.fps}</option>}
+              {FPS.map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <dl className="insp-grid mono">
           <dt>Длина</dt>
           <dd>{fmtTime(projectDuration(pr))}</dd>

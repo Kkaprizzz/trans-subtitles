@@ -1,6 +1,6 @@
 /** Панель «Клипы»: список всех рамок; выбранная раскрывается, и название, описание и хэштеги правятся прямо в списке. */
 import { useEffect, useMemo, useRef } from 'react'
-import { clipHasText, orderedClips, patchClip } from '../../../shared/cut'
+import { clipHasText, clipLength, orderedClips, patchClip } from '../../../shared/cut'
 import type { Project } from '../../../shared/project'
 import { ClipTextFields, RightSwitch } from './Inspector'
 
@@ -9,7 +9,7 @@ interface Props {
   selectedClip: string | null
   /** выбрать рамку (и поставить курсор на её начало) */
   onPick(id: string): void
-  /** двойной щелчок: фокус на клипе */
+  /** двойной щелчок или «Открыть клип»: мини-таймлайн клипа */
   onOpen(id: string): void
   /** перейти на вкладку «Инспектор»: вид, субтитры, кадр */
   onProps(): void
@@ -40,7 +40,7 @@ export default function ClipsPanel(p: Props): React.JSX.Element {
           const sel = p.selectedClip === clip.id
           return (
             <div key={clip.id} ref={sel ? selRef : undefined} className={`cl-item${sel ? ' sel' : ''}${clip.enabled ? '' : ' off'}`}>
-              <div className="cl-row" onClick={() => p.onPick(clip.id)} onDoubleClick={() => at && p.onOpen(clip.id)} title={at ? 'Щелчок — выбрать, двойной — фокус на клипе' : 'Видео убрано с таймлайна: клип экспортируется из файла'}>
+              <div className="cl-row" onClick={() => p.onPick(clip.id)} onDoubleClick={() => p.onOpen(clip.id)} title={at ? 'Щелчок — выбрать, двойной — открыть клип' : 'Видео убрано с таймлайна: клип открывается и экспортируется из файла'}>
                 <input
                   type="checkbox"
                   checked={clip.enabled}
@@ -52,18 +52,16 @@ export default function ClipsPanel(p: Props): React.JSX.Element {
                 />
                 <span className="cl-n mono">{String(i + 1).padStart(2, '0')}</span>
                 <span className={`cl-title${clip.title ? '' : ' empty'}`}>{clip.title || 'Без названия'}</span>
-                <span className="cl-len mono">{fmtLen(clip.end - clip.start)}</span>
+                <span className="cl-len mono">{fmtLen(clipLength(clip))}</span>
                 <i className={`cl-dot${clipHasText(clip) ? ' has' : ''}`} title={clipHasText(clip) ? 'Есть текст для .txt' : 'Нет ни названия, ни описания, ни хэштегов'} />
               </div>
               {sel && (
                 <div className="cl-body">
                   <ClipTextFields key={clip.id} project={p.project} clip={clip} onCommit={p.onCommit} />
                   <div className="insp-link">
-                    {at && (
-                      <button className="btn small" onClick={() => p.onOpen(clip.id)}>
-                        Открыть в фокусе
-                      </button>
-                    )}
+                    <button className="btn small" onClick={() => p.onOpen(clip.id)}>
+                      Открыть клип
+                    </button>
                     <button className="btn small" onClick={p.onProps}>
                       Вид и субтитры →
                     </button>

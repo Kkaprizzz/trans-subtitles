@@ -3,7 +3,8 @@
  * поэтому едет за видео; где она стоит на таймлайне, считает placement. Для экспорта проект обрезается под рамку
  * (cropProject), и дальше работает обычный экспорт таймлайна.
  */
-import { shiftAll, cleanLook, type ClipLook } from './project.ts'
+import { shiftAll, cleanLook, removeMedia, projectDuration, type ClipLook, type ClipScene } from './project.ts'
+import { DEFAULT_FRAME, fitSize, isDefaultFrame, patchFrameValues, type Frame as ItemFrame } from './frame.ts'
 import { newEffect, type Effect } from './effects.ts'
 import { sliceEffects } from './anim.ts'
 import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project } from './project.ts'
@@ -38,7 +39,7 @@ export function makeClip(mediaId: string, start: number, end: number, extra: Par
   }
 }
 
-export function fromCandidates(mediaId: string, cands: ClipCandidate[], notes: Record<number, string> = {}): Clip[] {
+export function fromCandidates(mediaId: string, cands: ClipCandidate[], notes: Record<number, string> = {}, canvas: { w: number; h: number } | null = null): Clip[] {
   return cands.map((c) =>
     makeClip(mediaId, c.start, c.end, {
       title: c.title,
@@ -47,7 +48,8 @@ export function fromCandidates(mediaId: string, cands: ClipCandidate[], notes: R
       reason: c.reason,
       score: c.score,
       approx: c.approx,
-      note: notes[c.id] ?? ''
+      note: notes[c.id] ?? '',
+      canvas: canvas ? { ...canvas } : null
     })
   )
 }
@@ -198,13 +200,13 @@ export function duplicateClip(p: Project, id: string): { p: Project; id: string 
   const i = p.clips.findIndex((x) => x.id === id)
   if (i < 0) return null
   const src = p.clips[i]
-  const copy: Clip = { ...src, id: uid('c'), title: src.title ? `${src.title} (копия)`.slice(0, 120) : '', hashtags: [...src.hashtags], lastAt: src.lastAt ? { ...src.lastAt } : null, look: src.look ? (JSON.parse(JSON.stringify(src.look)) as ClipLook) : null }
+  const copy: Clip = { ...src, id: uid('c'), title: src.title ? `${src.title} (копия)`.slice(0, 120) : '', hashtags: [...src.hashtags], lastAt: src.lastAt ? { ...src.lastAt } : null, look: src.look ? (JSON.parse(JSON.stringify(src.look)) as ClipLook) : null, canvas: src.canvas ? { ...src.canvas } : null, seq: src.seq ? (JSON.parse(JSON.stringify(src.seq)) as ClipScene) : null }
   const clips = [...p.clips]
   clips.splice(i + 1, 0, copy)
   return { p: { ...p, clips }, id: copy.id }
 }
 
-export function patchClip(p: Project, id: string, patch: Partial<Pick<Clip, 'title' | 'description' | 'hashtags' | 'framing' | 'offsetX' | 'enabled' | 'note'>>): Project {
+export function patchClip(p: Project, id: string, patch: Partial<Pick<Clip, 'title' | 'description' | 'hashtags' | 'framing' | 'offsetX' | 'enabled' | 'note' | 'canvas'>>): Project {
   const safe = { ...patch }
   if (safe.offsetX !== undefined) safe.offsetX = clamp(safe.offsetX, 0, 1)
   return { ...p, clips: p.clips.map((c) => (c.id === id ? { ...c, ...safe } : c)) }
@@ -235,9 +237,10 @@ export function clipEffects(look: ClipLook | null | undefined): Effect[] {
   return out
 }
 
-/** Стиль субтитров клипа: стиль проекта в кадре 9:16, поверх него — свои правки клипа. */
-export function clipStyleFor(projectStyle: SubtitleStyle | null | undefined, look: ClipLook | null | undefined): SubtitleStyle {
-  return normalizeStyle({ ...clipSubtitleStyle(normalizeStyle(projectStyle ?? DEFAULT_STYLE)), ...(look?.style ?? {}) })
+/** Стиль субтитров клипа: стиль проекта (в вертикальном кадре — ниже и уже, мимо плашек соцсетей), поверх него — свои правки клипа. */
+export function clipStyleFor(projectStyle: SubtitleStyle | null | undefined, look: ClipLook | null | undefined, portrait = true): SubtitleStyle {
+  const base = normalizeStyle(projectStyle ?? DEFAULT_STYLE)
+  return normalizeStyle({ ...(portrait ? clipSubtitleStyle(base) : base), ...(look?.style ?? {}) })
 }
 
 /** Общая громкость и появление/исчезновение готового ролика; undefined — ничего не меняется. */
@@ -440,6 +443,88 @@ export function clipSpeech(p: Pick<Project, 'words'>, clip: Pick<Clip, 'mediaId'
     .filter((w) => w.start >= clip.start - 0.01 && w.end <= clip.end + 0.01)
     .map((w) => w.text)
     .join(' ')
+}
+
+
+// --- свой мини-таймлайн клипа ---
+
+/** Кадр клипа, пока формат не выбирали: 9:16. */
+export const LEGACY_CANVAS = { w: CLIP_W, h: CLIP_H }
+
+/** Кадр, в котором выходит клип (старые клипы — 9:16). */
+export function clipCanvas(c: Pick<Clip, 'canvas'>): { w: number; h: number } {
+  return c.canvas ?? LEGACY_CANVAS
+}
+
+/** Новый клип выходит в кадре проекта; у проекта кадра ещё нет (нет видео) — 16:9. */
+export const newClipCanvas = (p: Pick<Project, 'canvas'>): { w: number; h: number } => (p.canvas ? { ...p.canvas } : { w: 1920, h: 1080 })
+
+export const isPortrait = (c: { w: number; h: number }): boolean => c.h > c.w
+
+/** Длина клипа в секундах: у клипа со своим таймлайном — его длина, иначе длина рамки. */
+export function clipLength(c: Pick<Clip, 'start' | 'end' | 'seq'>): number {
+  return c.seq ? projectDuration({ items: c.seq.items } as Project) : c.end - c.start
+}
+
+/** Кусок картинки без своего кадрирования: стоит по умолчанию и без ключей. */
+const plainFrame = (it: Pick<Item, 'frame' | 'keys'>): boolean => isDefaultFrame(it.frame) && it.keys.x.length === 0 && it.keys.y.length === 0 && it.keys.scale.length === 0
+
+/** Кадр, который заполняет холст W×H без полос; окно кропа по горизонтали стоит по offsetX (0 — левый край, 1 — правый), как «Кроп» старых клипов. null — и так заполняет. */
+export function fillFrame(mw: number, mh: number, W: number, H: number, offsetX: number): ItemFrame | null {
+  const fit = fitSize(mw, mh, W, H)
+  const k = Math.max(W / fit.w, H / fit.h)
+  if (!(k > 1.0005)) return null
+  const excess = fit.w * k - W
+  return patchFrameValues(DEFAULT_FRAME, { scale: k * 100, x: ((0.5 - offsetX) * excess * 100) / W })
+}
+
+/**
+ * Что кладётся в мини-таймлайн клипа при первом открытии: всё, что лежит на общем таймлайне в границах рамки
+ * (или, если видео с таймлайна убрано, — кусок самого файла с субтитрами). Куски файла клипа без своего кадра заполняют холст
+ * клипа со сдвигом offsetX — так выглядел «Кроп» (блюр-фон и лицо переносятся отдельно).
+ */
+export function sceneFromMain(p: Project, c: Clip): ClipScene | null {
+  const at = placement(p, c)
+  const base = at ? cropProject(p, at.start, at.end) : clipSourceProject(p, c)
+  if (!base) return null
+  const cv = clipCanvas(c)
+  const media = mediaOf(p, c.mediaId)
+  const items = base.items.map((it) => {
+    if (it.mediaId !== c.mediaId || (it.kind !== 'media' && it.kind !== 'freeze') || !media?.hasVideo || !plainFrame(it) || c.framing !== 'crop') return it
+    const f = fillFrame(media.width ?? cv.w, media.height ?? cv.h, cv.w, cv.h, c.offsetX)
+    return f ? { ...it, frame: f } : it
+  })
+  return { tracks: base.tracks, items, markers: [] }
+}
+
+/** Проект, каким его видят таймлайн, плеер и инспектор, пока открыт клип: кадр и куски клипа, файлы, слова и стиль — общие. */
+export function clipView(p: Project, c: Clip, scene: ClipScene): Project {
+  const cv = clipCanvas(c)
+  return { ...p, name: c.title || 'Клип', canvas: { ...cv }, tracks: scene.tracks, items: scene.items, markers: scene.markers, clips: [], style: clipStyleFor(p.style, c.look, isPortrait(cv)) }
+}
+
+/**
+ * Правка проекта клипа (next — то, что вернули операции над clipView) обратно в проект: сцена и кадр — в клип, новые файлы,
+ * слова и покрытие — общие, стиль и название — в настройки и заголовок клипа. Убранные из «Медиа» файлы уходят и из проекта.
+ */
+export function writeClipView(main: Project, id: string, next: Project, shown: Project): Project {
+  const c0 = main.clips.find((c) => c.id === id)
+  if (!c0) return main
+  let m = main
+  for (const x of main.media) if (!next.media.some((y) => y.id === x.id)) m = removeMedia(m, x.id)
+  const c = m.clips.find((k) => k.id === id)
+  if (!c) return m
+  let look = c.look ?? null
+  if (next.style !== shown.style && next.style) {
+    const diff: Partial<SubtitleStyle> = {}
+    const a = next.style as unknown as Record<string, unknown>
+    const b = (shown.style ?? {}) as unknown as Record<string, unknown>
+    for (const k of Object.keys(a)) if (a[k] !== b[k]) (diff as Record<string, unknown>)[k] = a[k]
+    look = cleanLook({ ...(look ?? {}), style: { ...(look?.style ?? {}), ...diff } })
+  }
+  const title = next.name !== shown.name ? (next.name === 'Клип' ? '' : next.name.slice(0, 120)) : c.title
+  const upd: Clip = { ...c, title, look, canvas: next.canvas ? { ...next.canvas } : c.canvas, seq: { tracks: next.tracks, items: next.items, markers: next.markers } }
+  return { ...m, words: next.words, covered: next.covered, media: next.media, clips: m.clips.map((k) => (k.id === id ? upd : k)) }
 }
 
 // --- математика таймлайна ---
