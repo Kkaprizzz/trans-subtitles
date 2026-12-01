@@ -60,7 +60,8 @@ import PausesDialog from './PausesDialog'
 import { before, halfOf, joins, resolveTransitions, setTransition, TRANSITION_DUR, type TransitionType } from '../../../shared/transitions'
 import { duckLine, levelLine, speechCandidates, speechSpans } from '../../../shared/autoGain'
 import { applyCuts, type Cut } from '../../../shared/pauses'
-import Inspector from './Inspector'
+import Inspector, { RightTabCtx, type RightTab } from './Inspector'
+import ClipsPanel from './ClipsPanel'
 import MediaPanel, { type LeftTab } from './MediaPanel'
 import FaceDialog from './FaceDialog'
 import DownloadDialog from './DownloadDialog'
@@ -243,6 +244,8 @@ export default function Editor(p: Props): React.JSX.Element {
   const [peaks, setPeaks] = useState<Record<string, Peaks>>({})
   const [exportOpen, setExportOpen] = useState(false)
   /** экспорт одного клипа из меню рамки: id клипа, пока окно экспорта открыто именно для него */
+  /** правая колонка: свойства или список клипов */
+  const [rightTab, setRightTab] = useState<RightTab>('insp')
   const [exportClipId, setExportClipId] = useState<string | null>(null)
   // окно «Следить за лицом»: для какого куска открыто
   const [faceItemId, setFaceItemId] = useState<string | null>(null)
@@ -1391,6 +1394,14 @@ export default function Editor(p: Props): React.JSX.Element {
     setTime(at.start)
   }
   const exitFocus = (): void => setFocusClipId(null)
+  /** строка списка клипов: выбрать рамку и встать на её начало; в фокусе — перейти в фокус на этот клип */
+  const pickClip = (id: string): void => {
+    if (focusClipId && id !== focusClipId) return enterFocus(id)
+    onSelectClip(id)
+    const c = projectRef.current.clips.find((x) => x.id === id)
+    const at = c ? placement(projectRef.current, c) : null
+    if (at) seek(at.start)
+  }
   // рамку удалили или убрали видео — из фокуса выходим
   useEffect(() => {
     if (focusClipId && !focusRange) setFocusClipId(null)
@@ -1819,7 +1830,13 @@ export default function Editor(p: Props): React.JSX.Element {
           onStyleReset={() => commit({ ...projectRef.current, style: null }, 'style')}
         />
       ) : (
-        <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+        <RightTabCtx.Provider value={{ tab: rightTab, set: setRightTab, clips: project.clips.length }}>
+          {rightTab === 'clips' ? (
+            <ClipsPanel project={project} selectedClip={selectedClip} onPick={pickClip} onOpen={enterFocus} onProps={() => setRightTab('insp')} onCommit={commit} />
+          ) : (
+            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} onFocusClip={enterFocus} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+          )}
+        </RightTabCtx.Provider>
       )}
 
       <section className="ed-timeline">

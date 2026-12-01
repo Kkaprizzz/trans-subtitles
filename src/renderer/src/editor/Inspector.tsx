@@ -1,5 +1,5 @@
 /** Инспектор: свойства выделенного куска или, если ничего не выделено, — проекта. */
-import { memo, useEffect, useRef, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
 import { clipSpeech, clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
 import { errorText } from '../../../shared/errors'
 import { hasKeys, KEY_PROPS, type KeyProp } from '../../../shared/anim'
@@ -56,15 +56,31 @@ const CANVASES = [
 ]
 const FPS = [24, 25, 30, 50, 60]
 
+/** Правая колонка: свойства выделенного или список клипов. Переключатель стоит в шапке каждой из панелей. */
+export type RightTab = 'insp' | 'clips'
+export const RightTabCtx = createContext<{ tab: RightTab; set(t: RightTab): void; clips: number } | null>(null)
+export function RightSwitch(): React.JSX.Element | null {
+  const c = useContext(RightTabCtx)
+  if (!c) return null
+  return (
+    <div className="rt-switch" role="tablist" aria-label="Правая панель">
+      <button role="tab" aria-selected={c.tab === 'insp'} className={c.tab === 'insp' ? 'on' : ''} onClick={() => c.set('insp')}>
+        Инспектор
+      </button>
+      <button role="tab" aria-selected={c.tab === 'clips'} className={c.tab === 'clips' ? 'on' : ''} onClick={() => c.set('clips')}>
+        Клипы{c.clips > 0 ? <i>{c.clips}</i> : null}
+      </button>
+    </div>
+  )
+}
+
 const parseTags = (text: string): string[] =>
   [...new Set(text.split(/[\s,]+/).map((x) => x.replace(/^#+/, '').slice(0, 30)).filter(Boolean))].slice(0, 12).map((x) => `#${x}`)
 
-/** Свойства рамки: тексты для публикации, способ кадрирования в 9:16, участие в экспорте. */
-function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void; onSeek(t: number): void; onFocus(id: string): void; onGone(): void }): React.JSX.Element {
+/** Название, описание и хэштеги клипа, кнопка «ИИ предложит». Общие для инспектора и панели «Клипы». */
+export function ClipTextFields(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void }): React.JSX.Element {
   const c = p.clip
   const pr = p.project
-  const at = placement(pr, c)
-  const media = mediaOf(pr, c.mediaId)
   const [tags, setTags] = useState(c.hashtags.join(' '))
   // после отмены правки или подсказки ИИ поле берёт теги из проекта; пока набираешь, строка остаётся как есть
   useEffect(() => {
@@ -96,29 +112,8 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
       setSuggesting(false)
     }
   }
-  const [tab, setTab] = useTab('clip', ['clip', 'look', 'subs'])
   return (
-    <Shell
-      name={c.title || 'Клип'}
-      tabs={[
-        { id: 'clip', label: 'Клип' },
-        { id: 'look', label: 'Вид' },
-        { id: 'subs', label: 'Субтитры' }
-      ]}
-      tab={tab}
-      onTab={setTab}
-    >
-      {tab === 'look' && <ClipLookTab project={pr} clip={c} onCommit={p.onCommit} />}
-      {tab === 'subs' && (
-        <StylePanel
-          style={clipStyleFor(pr.style, c.look)}
-          onChange={(x) => p.onCommit(patchLook(pr, c.id, { style: { ...(c.look?.style ?? {}), ...x } }), `cs-${c.id}-${Object.keys(x).join(',')}`)}
-          onReset={() => p.onCommit(patchLook(pr, c.id, { style: null }))}
-          portrait
-        />
-      )}
-      {tab === 'clip' && (
-      <>
+    <>
         <label className="insp-col">
           <span>Заголовок</span>
           <input type="text" value={c.title} maxLength={120} placeholder="Название ролика" onChange={(e) => patch({ title: e.target.value }, `ct-${c.id}`)} />
@@ -145,6 +140,41 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
           </button>
         </div>
         {aiMsg && <p className="hint warn">{aiMsg}</p>}
+    </>
+  )
+}
+
+/** Свойства рамки: тексты для публикации, способ кадрирования в 9:16, участие в экспорте. */
+function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void; onSeek(t: number): void; onFocus(id: string): void; onGone(): void }): React.JSX.Element {
+  const c = p.clip
+  const pr = p.project
+  const at = placement(pr, c)
+  const media = mediaOf(pr, c.mediaId)
+  const patch = (x: Parameters<typeof patchClip>[2], key?: string): void => p.onCommit(patchClip(pr, c.id, x), key)
+  const [tab, setTab] = useTab('clip', ['clip', 'look', 'subs'])
+  return (
+    <Shell
+      name={c.title || 'Клип'}
+      tabs={[
+        { id: 'clip', label: 'Клип' },
+        { id: 'look', label: 'Вид' },
+        { id: 'subs', label: 'Субтитры' }
+      ]}
+      tab={tab}
+      onTab={setTab}
+    >
+      {tab === 'look' && <ClipLookTab project={pr} clip={c} onCommit={p.onCommit} />}
+      {tab === 'subs' && (
+        <StylePanel
+          style={clipStyleFor(pr.style, c.look)}
+          onChange={(x) => p.onCommit(patchLook(pr, c.id, { style: { ...(c.look?.style ?? {}), ...x } }), `cs-${c.id}-${Object.keys(x).join(',')}`)}
+          onReset={() => p.onCommit(patchLook(pr, c.id, { style: null }))}
+          portrait
+        />
+      )}
+      {tab === 'clip' && (
+      <>
+        <ClipTextFields project={pr} clip={c} onCommit={p.onCommit} />
         <div className="insp-col">
           <span>Кадр 9:16</span>
           <div className="seg" role="radiogroup" aria-label="Способ кадрирования">
@@ -557,6 +587,7 @@ function Shell(p: { name: string; hint?: string; tabs: Array<{ id: string; label
         <span className="insp-name" title={p.hint ?? p.name}>
           {p.name}
         </span>
+        <RightSwitch />
       </div>
       <div className="insp-tabs" role="tablist">
         {p.tabs.map((t) => (
@@ -912,6 +943,7 @@ function JoinPanel(p: { join: Join; onType(t: TransitionType): void; onDuration(
     <aside className="inspector">
       <div className="pane-head">
         <span>Стык · {fmtTime(j.t)}</span>
+        <RightSwitch />
       </div>
       <div className="insp-body">
         <div className="segmented" role="radiogroup" aria-label="Тип перехода">
@@ -955,6 +987,7 @@ function Inspector(p: Props): React.JSX.Element {
     <aside className="inspector">
       <div className="pane-head">
         <span>{p.selected.length > 1 ? `Выделено кусков: ${p.selected.length}` : 'Проект'}</span>
+        <RightSwitch />
       </div>
       <div className="insp-body">
         {p.selected.length > 1 && <SpeedRow project={pr} ids={p.selected} onCommit={p.onCommit} onMessage={p.onMessage} />}

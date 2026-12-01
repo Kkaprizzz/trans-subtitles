@@ -3374,3 +3374,119 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* --- правая колонка: переключатель «Инспектор | Клипы» --- */
+.rt-switch {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: 8px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--panel-sunk);
+}
+.rt-switch button {
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-3);
+  background: none;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+}
+.rt-switch button:hover {
+  color: var(--ink-2);
+}
+.rt-switch button.on {
+  color: var(--ink);
+  background: var(--panel-3);
+}
+.rt-switch button i {
+  margin-left: 4px;
+  font-style: normal;
+  color: var(--ink-3);
+}
+.inspector .insp-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- панель «Клипы» --- */
+.cl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px 12px;
+  overflow-y: auto;
+}
+.cl-item {
+  border-radius: 8px;
+}
+.cl-item.sel {
+  background: var(--panel-sunk);
+  box-shadow: inset 0 0 0 1px var(--accent-soft);
+}
+.cl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px 0 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.cl-row:hover {
+  background: var(--panel-2);
+}
+.cl-item.sel .cl-row:hover {
+  background: none;
+}
+.cl-item.off .cl-title,
+.cl-item.off .cl-n {
+  opacity: 0.45;
+}
+.cl-n {
+  flex: none;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+.cl-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink);
+}
+.cl-title.empty {
+  color: var(--ink-3);
+}
+.cl-len {
+  flex: none;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.cl-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+.cl-dot.has {
+  background: var(--accent);
+  box-shadow: none;
+}
+.cl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 10px 12px;
+}
