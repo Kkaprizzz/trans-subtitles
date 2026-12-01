@@ -33,8 +33,8 @@ interface Props {
   /** открыть окно «Следить за лицом» для куска */
   onFace(itemId: string): void
   clip: Clip | null
-  /** открыт мини-таймлайн клипа: «проект» здесь — сам клип (название, кадр), частота кадров общая и не меняется */
-  clipMode?: boolean
+  /** открыт мини-таймлайн клипа: «проект» здесь — сам клип (название, кадр, вид), частота кадров общая и не меняется. project — общий проект, onCommit правит его */
+  clipEdit?: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void } | null
   onFocusClip(id: string): void
   onClipGone(): void
   /** выбранный стык и действия над его переходом */
@@ -269,11 +269,12 @@ const LOOK_ROWS: Array<{ key: Exclude<keyof ClipLook, 'style'>; title: string; u
   { key: 'saturation', title: 'Насыщенность', unit: '' },
   { key: 'fadeIn', title: 'Из чёрного', unit: 'с', step: 0.1, max: 5 },
   { key: 'fadeOut', title: 'В чёрный', unit: 'с', step: 0.1, max: 5 },
-  { key: 'volume', title: 'Громкость', unit: '%' }
+  { key: 'volume', title: 'Громкость', unit: '%' },
+  { key: 'bgBlur', title: 'Размытый фон', unit: '%' }
 ]
 
 /** Вкладка «Вид» клипа: фильтры картинки, появление и исчезновение, громкость. */
-function ClipLookTab(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void }): React.JSX.Element {
+export function ClipLookTab(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void }): React.JSX.Element {
   const look = p.clip.look ?? {}
   const touched = LOOK_ROWS.some((r) => look[r.key] !== undefined)
   const row = (r: (typeof LOOK_ROWS)[number]): React.JSX.Element => {
@@ -308,7 +309,10 @@ function ClipLookTab(p: { project: Project; clip: Clip; onCommit(next: Project, 
       <h3 className="set-h">Начало и конец</h3>
       {LOOK_ROWS.slice(5, 7).map(row)}
       <h3 className="set-h">Звук</h3>
-      {LOOK_ROWS.slice(7).map(row)}
+      {LOOK_ROWS.slice(7, 8).map(row)}
+      <h3 className="set-h">Фон за кадром</h3>
+      <p className="hint">Там, где картинка не закрывает кадр: 0 — чёрный, больше — размытая копия видео.</p>
+      {LOOK_ROWS.slice(8).map(row)}
       <div className="insp-link">
         <button className="btn small" onClick={reset} disabled={!touched}>
           Сбросить
@@ -1009,7 +1013,7 @@ function Inspector(p: Props): React.JSX.Element {
   return (
     <aside className="inspector">
       <div className="pane-head">
-        <span>{p.selected.length > 1 ? `Выделено кусков: ${p.selected.length}` : p.clipMode ? 'Клип' : 'Проект'}</span>
+        <span>{p.selected.length > 1 ? `Выделено кусков: ${p.selected.length}` : p.clipEdit ? 'Клип' : 'Проект'}</span>
         <RightSwitch />
       </div>
       <div className="insp-body">
@@ -1036,7 +1040,7 @@ function Inspector(p: Props): React.JSX.Element {
             ))}
           </select>
         </label>
-        {!p.clipMode && (
+        {!p.clipEdit && (
           <label className="insp-row">
             <span>FPS</span>
             <select value={String(pr.fps)} onChange={(e) => p.onCommit({ ...pr, fps: Number(e.target.value) })}>
@@ -1076,6 +1080,11 @@ function Inspector(p: Props): React.JSX.Element {
             ))}
           </ul>
         </div>
+        {p.clipEdit && (
+          <>
+            <ClipLookTab project={p.clipEdit.project} clip={p.clipEdit.clip} onCommit={p.clipEdit.onCommit} />
+          </>
+        )}
       </div>
     </aside>
   )

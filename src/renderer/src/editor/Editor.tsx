@@ -14,7 +14,7 @@ import type { DlTask } from '../../../shared/download'
 import type { BannerEntry } from '../../../shared/types'
 import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
-import { fromCandidates, addClip, clipCanvas, clipView, deleteClip, newClipCanvas, placement, putClips, rememberPlaces, sceneFromMain, writeClipView } from '../../../shared/cut'
+import { fromCandidates, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, sceneFromMain, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
   addMarker,
@@ -497,9 +497,9 @@ export default function Editor(p: Props): React.JSX.Element {
   )
   /** Плеер: фильтры, затемнение и громкость клипа поверх его мини-таймлайна (кадрирование куски клипа несут сами) */
   const clipLook = openedClip?.look ?? null
-  const clipPlayer = useMemo(() => (openClip && openedClip ? { mediaId: '', mode: 'crop' as const, offsetX: 0.5, look: clipLook, start: 0, end: projectDuration(project) } : null), [!!openedClip, clipLook, project.items]) // eslint-disable-line react-hooks/exhaustive-deps
+  const clipPlayer = useMemo(() => (openClip && openedClip ? { look: clipLook, start: 0, end: projectDuration(project) } : null), [!!openedClip, clipLook, project.items]) // eslint-disable-line react-hooks/exhaustive-deps
   /** проект с развёрнутыми переходами: его показывает плеер */
-  const playProject = useMemo(() => resolveTransitions(project), [project])
+  const playProject = useMemo(() => resolveTransitions(openedClip ? withClipBackground(project, openedClip.look?.bgBlur) : project), [project, openedClip?.look?.bgBlur]) // eslint-disable-line react-hooks/exhaustive-deps
   /** вертикальный кадр: проект 9:16 или режим клипа */
   const portrait = !!project.canvas && project.canvas.h > project.canvas.w
   // у выделенного одного куска картинки (видео, оверлей, стоп-кадр) в превью рамка: тянуть — положение, угол — масштаб
@@ -833,6 +833,25 @@ export default function Editor(p: Props): React.JSX.Element {
     let next = projectRef.current
     for (const k of ['x', 'y', 'scale'] as const) if (patch[k] !== undefined) next = setPropAt(next, id, k, timeRef.current, patch[k] as number)
     commit(next, `frd-${id}`)
+  }
+  /** вид плеера в мини-таймлайне клипа: «Кадр» (всё видео и рамка) или «Итог»; выбор запоминается */
+  const [clipPlayerMode, setClipPlayerModeState] = useState<'frame' | 'result'>(() => (localStorage.getItem('ts-clip-player') === 'result' ? 'result' : 'frame'))
+  const setClipPlayerMode = (m: 'frame' | 'result'): void => {
+    setClipPlayerModeState(m)
+    try {
+      localStorage.setItem('ts-clip-player', m)
+    } catch {
+      /* не критично */
+    }
+  }
+  /** Быстрые кадры выбранного куска видео: «Вписать целиком» и «Заполнить кадр». */
+  const framePreset = (kind: 'fit' | 'fill'): void => {
+    const pr = projectRef.current
+    const it = frameItemId ? pr.items.find((i) => i.id === frameItemId) : undefined
+    const m = it ? mediaOf(pr, it.mediaId) : undefined
+    if (!it || !m?.hasVideo || !pr.canvas) return
+    const f = kind === 'fill' ? fillFrame(m.width ?? pr.canvas.w, m.height ?? pr.canvas.h, pr.canvas.w, pr.canvas.h, 0.5) : null
+    onFrameDrag(it.id, f ? { scale: f.scale, x: f.x, y: 0 } : { scale: 100, x: 0, y: 0 })
   }
   /** Потянули надпись: ось с ключами двигает ключ, ось без ключей — положение самой плашки. */
   const onPlateMove = (id: string, dx: number, dy: number, start: PlateStart): void => {
@@ -1832,6 +1851,11 @@ export default function Editor(p: Props): React.JSX.Element {
           onShapeEdit={onShapeEdit}
           onPlateMove={onPlateMove}
           onFrameDrag={onFrameDrag}
+          clipTools={
+            openedClip
+              ? { mode: clipPlayerMode, onMode: setClipPlayerMode, onFit: () => framePreset('fit'), onFill: () => framePreset('fill'), bg: (openedClip.look?.bgBlur ?? 0) > 0, onBg: () => commitMain(patchLook(mainRef.current, openedClip.id, { bgBlur: (openedClip.look?.bgBlur ?? 0) > 0 ? 0 : 60 })) }
+              : null
+          }
         />
         <Transport
           time={time}
@@ -1880,7 +1904,7 @@ export default function Editor(p: Props): React.JSX.Element {
           {rightTab === 'clips' ? (
             <ClipsPanel project={mainProject} selectedClip={openClip?.id ?? selectedClip} onPick={pickClip} onOpen={enterClip} onProps={() => setRightTab('insp')} onCommit={commitMain} />
           ) : (
-            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} clipMode={!!openClip} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} clipEdit={openedClip ? { project: mainProject, clip: openedClip, onCommit: commitMain } : null} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
           )}
         </RightTabCtx.Provider>
       )}
@@ -2004,7 +2028,6 @@ export default function Editor(p: Props): React.JSX.Element {
           onCut={cutSel}
           onPaste={pasteHere}
           onDuplicate={duplicateSel}
-          focus={null}
           fitTick={fitTick}
           zoomTick={zoomTick}
         />

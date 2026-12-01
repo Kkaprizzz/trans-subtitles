@@ -106,8 +106,6 @@ interface Props {
   onCut(): void
   onPaste(): void
   onDuplicate(): void
-  /** фокус на рамке: вне неё затемнено, вид приближен */
-  focus: { start: number; end: number } | null
   /** внешняя команда «показать всё» — меняется счётчик */
   fitTick: number
   zoomTick: { n: number; factor: number }
@@ -523,15 +521,6 @@ function Tracks(p: Props): React.JSX.Element {
   useEffect(() => {
     if (p.fitTick > 0) fit()
   }, [p.fitTick]) // eslint-disable-line react-hooks/exhaustive-deps
-  // фокус на рамке: приближаем так, чтобы рамка заняла почти всю ширину
-  const focusStart = p.focus?.start
-  const focusEnd = p.focus?.end
-  useEffect(() => {
-    if (focusStart === undefined || focusEnd === undefined || w === 0) return
-    const len = Math.max(1, focusEnd - focusStart)
-    const pps = Math.min(MAX_PPS, (w * 0.92) / len)
-    setView(clampView({ pps, start: focusStart - (w * 0.04) / pps }))
-  }, [focusStart, focusEnd, w]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (p.zoomTick.n > 0) setView((v) => clampView(zoomAt(v, p.zoomTick.factor, Math.max(0, timeToX(p.time, v)), minPps, MAX_PPS)))
   }, [p.zoomTick]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1597,12 +1586,6 @@ function Tracks(p: Props): React.JSX.Element {
             </button>
           )
         })}
-        {p.focus && (
-          <>
-            <div className="tr-dim" style={{ left: 0, width: Math.max(0, timeToX(p.focus.start, view)), top: RULER, height: Math.max(h, bottom) }} />
-            <div className="tr-dim" style={{ left: Math.max(0, timeToX(p.focus.end, view)), right: 0, top: RULER, height: Math.max(h, bottom) }} />
-          </>
-        )}
         {groupGhost?.list.map((g) => (
           <div key={g.id} className="tr-ghost" style={{ left: timeToX(g.start, view), width: Math.max(2, g.dur * view.pps), top: g.top, height: g.height }} />
         ))}

@@ -4,11 +4,11 @@
  * стык был почти без запинки). Элементы создаются и двигаются напрямую, мимо React: так дешевле.
  * Картинка вписывается в кадр по центру — так же, как в экспорте (scale decrease + overlay по центру).
  */
+import FrameWorld from './FrameWorld'
 import { SAFE_ZONE } from '../../../shared/stylePresets'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { clipEffects, clipFade, clipFrames, clipMaster } from '../../../shared/cut'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { clipEffects, clipFade, clipMaster } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
-import { faceAt, faceFrameAt, faceKeys, followOffset } from '../../../shared/face'
 import { gainAt } from '../../../shared/audio'
 import { BLUR_EDGE_FILTER_ID, blurActive, cssFilter } from '../../../shared/effects'
 import AssLayer, { type WordLocator } from './AssLayer'
@@ -16,7 +16,7 @@ import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/
 import { fillPlate, loadPlateFont } from '../plateDom'
 import { fillShape } from '../shapeDom'
 import type { Shape } from '../../../shared/shape'
-import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Framing, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
+import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
 import { DEFAULT_STYLE, normalizeStyle } from '../../../shared/timeline'
 import EditPop from '../EditPop'
 
@@ -40,10 +40,10 @@ interface Props {
   onBuffering?(waiting: boolean): void
   onEditCommit(text: string, move: -1 | 0 | 1): void
   onEditCancel(): void
-  /** режим фокуса на клипе: кадр 9:16 с кропом или видео на размытом фоне; null — обычное превью */
-  clipView?: { mediaId: string; mode: Framing; offsetX: number; look: ClipLook | null; start: number; end: number } | null
-  /** сдвиг кропа, потянутый мышью в кадре */
-  onOffset?(v: number): void
+  /** мини-таймлайн клипа: его фильтры, громкость и затемнение (start–end — длина клипа); null — обычное превью */
+  clipView?: { look: ClipLook | null; start: number; end: number } | null
+  /** мини-таймлайн клипа: переключатель «Кадр | Итог» и быстрые кнопки над плеером; null — обычный проект */
+  clipTools?: { mode: 'frame' | 'result'; onMode(m: 'frame' | 'result'): void; onFit(): void; onFill(): void; bg: boolean; onBg(): void } | null
   /** выделенный кусок, у которого можно двигать и масштабировать кадр мышью в превью (null — нет) */
   frameItemId?: string | null
   onFrameDrag?(id: string, patch: Partial<Frame>): void
@@ -312,27 +312,6 @@ export default function Player(p: Props): React.JSX.Element {
   const muted = useMemo(() => new Set(p.project.tracks.filter((t) => t.muted).map((t) => t.id)), [p.project.tracks])
   const hidden = useMemo(() => new Set(p.project.tracks.filter((t) => t.hidden).map((t) => t.id)), [p.project.tracks])
 
-  // размытый фон для режима «целиком на блюре»: мелкая копия текущего кадра, CSS растягивает и размывает
-  const bgRef = useRef<HTMLCanvasElement>(null)
-  const latest = useRef({ project: p.project, time: p.time, cv })
-  latest.current = { project: p.project, time: p.time, cv }
-  const paintBg = useCallback(() => {
-    const canvasEl = bgRef.current
-    const { project, time, cv: view } = latest.current
-    if (!canvasEl || !view || view.mode !== 'fit-blur') return
-    const ctx = canvasEl.getContext('2d')
-    if (!ctx) return
-    ctx.fillStyle = '#000'
-    ctx.fillRect(0, 0, canvasEl.width, canvasEl.height)
-    const it = activeAt(project, time).find((i) => i.kind === 'media' && clipFrames(project, i, view.mediaId))
-    const el = it ? pool.current.get(it.id)?.el : undefined
-    if (!(el instanceof HTMLVideoElement) || el.readyState < 2 || !el.videoWidth) return
-    const k = Math.max(canvasEl.width / el.videoWidth, canvasEl.height / el.videoHeight)
-    const w = el.videoWidth * k
-    const h = el.videoHeight * k
-    ctx.drawImage(el, (canvasEl.width - w) / 2, (canvasEl.height - h) / 2, w, h)
-  }, [])
-
   useEffect(() => {
     const frame = frameRef.current
     if (!frame) return
@@ -391,45 +370,8 @@ export default function Player(p: Props): React.JSX.Element {
       }
       const el = rec.el
       if (el instanceof HTMLVideoElement) {
-        // кадр клипа: куски его файла заполняют вертикаль (кроп со сдвигом) или лежат целиком поверх размытого фона
-        const framed = !!cv && clipFrames(p.project, it, cv.mediaId)
-        el.style.objectFit = framed && cv.mode === 'crop' ? 'cover' : 'contain'
-        // с треком лица окно кропа ставит лицо в центр (ручной сдвиг клипа добавляется поверх); без трека — статичный сдвиг
-        let posX = cv?.offsetX ?? 0.5
-        let zoomBox: { w: number; h: number; left: number; top: number } | null = null
-        if (framed && cv.mode === 'crop' && it.face && it.face.length > 0 && m.width && m.height) {
-          const srcT = activeIds.has(it.id) ? sourceTime(it, t) : it.in
-          const keys = faceKeys(it.face, { srcW: m.width, srcH: m.height, outW: frameW, outH: frameH })
-          if (keys.some((k) => k.z > 1.001)) {
-            // общий план: картинка приближена к лицу (так же считает экспорт): элемент больше кадра и сдвинут, края кадра режут лишнее
-            const f = faceFrameAt(keys, srcT)
-            const k = Math.max(frameW / m.width, frameH / m.height) * f.z
-            const cw = m.width * k
-            const ch = m.height * k
-            const clampPx = (v: number, max: number): number => Math.min(max, Math.max(0, v))
-            zoomBox = {
-              w: cw,
-              h: ch,
-              left: -clampPx(f.wx * cw - frameW / 2 + (cv.offsetX - 0.5) * (cw - frameW), cw - frameW),
-              top: -clampPx(f.wy * ch - frameH / 2, ch - frameH)
-            }
-          } else posX = followOffset(faceAt(it.face, srcT), frameH * (m.width / m.height), frameW, cv.offsetX)
-        }
-        if (zoomBox) {
-          el.style.inset = 'auto'
-          el.style.width = `${zoomBox.w}px`
-          el.style.height = `${zoomBox.h}px`
-          el.style.left = `${zoomBox.left}px`
-          el.style.top = `${zoomBox.top}px`
-          el.style.objectFit = 'fill'
-        } else if (el.style.inset === 'auto') {
-          el.style.inset = ''
-          el.style.width = ''
-          el.style.height = ''
-          el.style.left = ''
-          el.style.top = ''
-        }
-        el.style.objectPosition = framed && cv.mode === 'crop' ? `${posX * 100}% 50%` : '50% 50%'
+        el.style.objectFit = 'contain'
+        el.style.objectPosition = '50% 50%'
         // эффекты куска (блюр — в долях высоты кадра, как в экспорте)
         const allFx = clipFx.length > 0 ? [...it.effects, ...clipFx] : it.effects
         el.style.filter = cssFilter(allFx, frameH)
@@ -444,13 +386,13 @@ export default function Player(p: Props): React.JSX.Element {
           el.style.transform = ''
           el.style.opacity = ''
           if (blurred) {
-            const fit = framed ? { w: frameW, h: frameH } : fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
+            const fit = fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
             const mx = (frameW - fit.w) / 2
             const my = (frameH - fit.h) / 2
             el.style.clipPath = `inset(${my.toFixed(1)}px ${mx.toFixed(1)}px ${my.toFixed(1)}px ${mx.toFixed(1)}px)`
           } else el.style.clipPath = ''
         } else {
-          const fit = framed ? { w: frameW, h: frameH } : fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
+          const fit = fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
           // кроп считается по экрану: при зеркале его стороны меняются местами (clip-path режет до отражения)
           const l = (frameW - fit.w) / 2 + (fit.w * (fr.flipH ? fr.cr : fr.cl)) / 100
           const r = (frameW - fit.w) / 2 + (fit.w * (fr.flipH ? fr.cl : fr.cr)) / 100
@@ -507,10 +449,7 @@ export default function Player(p: Props): React.JSX.Element {
       setWaiting(hold)
       p.onBuffering?.(hold)
     }
-    paintBg()
-    const h = setTimeout(paintBg, 90)
-    return () => clearTimeout(h)
-  }, [waiting, waitTick, p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, cv?.mode, cv?.offsetX, cv?.mediaId, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waiting, waitTick, p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // пока ждём подгрузки, раз в 100 мс перепроверяем готовность (часы стоят, p.time не меняется)
   useEffect(() => {
@@ -581,15 +520,8 @@ export default function Player(p: Props): React.JSX.Element {
     setPop((prev) => (prev && prev.x === next.x && prev.y === next.y ? prev : next))
   }, [p.editWord, editLayerIdx, p.time, frameW, frameH, p.fontTick])
 
-  // сдвиг кропа мышью прямо в кадре: тянем вправо — видна левая часть исходника
-  const offDrag = useRef<{ x: number; start: number; excess: number } | null>(null)
-  const srcMedia = cv ? mediaOf(p.project, cv.mediaId) : undefined
-  const srcAspect = srcMedia?.width && srcMedia.height ? srcMedia.width / srcMedia.height : 16 / 9
-  const cropExcess = frameH * srcAspect - frameW
-  const canOffset = !!cv && cv.mode === 'crop' && !!p.onOffset && cropExcess > 1
-
   // рамка выделенного куска в предпросмотре: тянуть внутри — положение, за угол — масштаб (пропорционально)
-  const selItem = !cv && p.frameItemId ? p.project.items.find((i) => i.id === p.frameItemId && p.time >= i.start && p.time < itemEnd(i)) : undefined
+  const selItem = p.frameItemId ? p.project.items.find((i) => i.id === p.frameItemId && p.time >= i.start && p.time < itemEnd(i)) : undefined
   const selMedia = selItem ? mediaOf(p.project, selItem.mediaId) : undefined
   // рамка идёт за картинкой: положение и масштаб — с учётом ключей и анимаций в этот момент
   const selAnim = selItem ? animAt(selItem, itemDur(selItem), Math.min(itemDur(selItem), Math.max(0, p.time - selItem.start))) : null
@@ -622,32 +554,28 @@ export default function Player(p: Props): React.JSX.Element {
     else p.onFrameDrag(p.frameItemId, { scale: d.frame.scale * (Math.hypot(e.clientX - d.cx, e.clientY - d.cy) / d.r0) })
   }
 
+  // вид «Кадр»: видео целиком и рамка кадра клипа поверх (только в мини-таймлайне клипа и пока выбран кусок видео)
+  const tools = p.clipTools ?? null
+  const worldItem = tools && tools.mode === 'frame' && selItem && selMedia?.hasVideo && selMedia.width && selMedia.height ? selItem : null
+  const worldFrame = (() => {
+    if (!worldItem) return null
+    const rel = Math.min(itemDur(worldItem), Math.max(0, p.time - worldItem.start))
+    return { x: propAt(worldItem, 'x', rel), y: propAt(worldItem, 'y', rel), scale: propAt(worldItem, 'scale', rel) }
+  })()
   const empty = p.project.items.length === 0
   const nothingNow = !empty && !p.project.items.some((i) => p.time >= i.start && p.time < itemEnd(i))
 
   return (
     <div className="pl-stage" ref={stageRef}>
       <div
-        className={`pl-frame${canOffset ? ' offsettable' : ''}`}
+        className="pl-frame"
         ref={frameRef}
-        style={{ width: frameW, height: frameH }}
-        onPointerDown={(e) => {
-          if (!canOffset || !cv || e.button !== 0 || (e.target as HTMLElement).closest('[data-word]')) return
-          e.currentTarget.setPointerCapture(e.pointerId)
-          offDrag.current = { x: e.clientX, start: cv.offsetX, excess: cropExcess }
-        }}
-        onPointerMove={(e) => {
-          onFramePointerMove(e)
-          const d = offDrag.current
-          if (!d || !p.onOffset) return
-          p.onOffset(Math.min(1, Math.max(0, d.start - (e.clientX - d.x) / d.excess)))
-        }}
+        style={{ width: frameW, height: frameH, visibility: worldItem ? 'hidden' : undefined }}
+        onPointerMove={onFramePointerMove}
         onPointerUp={() => {
-          offDrag.current = null
           dragRef.current = null
         }}
         onPointerCancel={() => {
-          offDrag.current = null
           dragRef.current = null
         }}
       >
@@ -659,7 +587,6 @@ export default function Player(p: Props): React.JSX.Element {
             </feComponentTransfer>
           </filter>
         </svg>
-        {cv?.mode === 'fit-blur' && <canvas ref={bgRef} className="pl-bg" width={54} height={96} />}
         {activeAt(p.project, p.time)
           .filter((i) => i.kind === 'text' && !hidden.has(i.trackId))
           .map((i) => {
@@ -729,6 +656,42 @@ export default function Player(p: Props): React.JSX.Element {
           <div className="pl-safe" style={{ left: `${SAFE_ZONE.left}%`, right: `${SAFE_ZONE.right}%`, top: `${SAFE_ZONE.top}%`, bottom: `${SAFE_ZONE.bottom}%` }} aria-hidden="true" />
         )}
       </div>
+      {worldItem && worldFrame && selMedia && (
+        <FrameWorld
+          w={box.w}
+          h={box.h}
+          canvas={canvas}
+          media={{ w: selMedia.width ?? 16, h: selMedia.height ?? 9 }}
+          frame={worldFrame}
+          getEl={() => {
+            const el = pool.current.get(worldItem.id)?.el
+            return el instanceof HTMLVideoElement ? el : undefined
+          }}
+          onChange={(patch) => p.onFrameDrag?.(worldItem.id, patch)}
+        />
+      )}
+      {tools && (
+        <div className="pl-tools" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="seg" role="radiogroup" aria-label="Что показывать в плеере">
+            <button role="radio" aria-checked={tools.mode === 'frame'} className={tools.mode === 'frame' ? 'on' : ''} onClick={() => tools.onMode('frame')} title="Всё видео и рамка кадра поверх: рамку можно двигать и тянуть">
+              Кадр
+            </button>
+            <button role="radio" aria-checked={tools.mode === 'result'} className={tools.mode === 'result' ? 'on' : ''} onClick={() => tools.onMode('result')} title="Ровно то, что попадёт в ролик">
+              Итог
+            </button>
+          </div>
+          <button className="btn small" onClick={tools.onFit} disabled={!selItem || !selMedia?.hasVideo} title="Всё видео помещается в кадр целиком">
+            Вписать целиком
+          </button>
+          <button className="btn small" onClick={tools.onFill} disabled={!selItem || !selMedia?.hasVideo} title="Видео заполняет кадр без полос">
+            Заполнить кадр
+          </button>
+          <button className={`btn small${tools.bg ? ' on' : ''}`} onClick={tools.onBg} aria-pressed={tools.bg} title="Фон за видео: чёрный или размытая копия">
+            Фон: {tools.bg ? 'размытие' : 'чёрный'}
+          </button>
+          {tools.mode === 'frame' && !worldItem && <span className="dim">Выбери кусок видео на таймлайне, чтобы двигать рамку</span>}
+        </div>
+      )}
       {nothingNow && <p className="pl-empty dim">Здесь на таймлайне пусто</p>}
       {p.editWord && pop && (
         <EditPop key={`${p.editWord.itemId}-${p.editWord.idx}`} text={p.editWord.text} x={pop.x} y={pop.y} stageW={box.w} onCommit={p.onEditCommit} onCancel={p.onEditCancel} />

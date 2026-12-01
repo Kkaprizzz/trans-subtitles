@@ -1732,12 +1732,6 @@ textarea {
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
-.tr-dim {
-  position: absolute;
-  background: rgba(10, 10, 12, 0.62);
-  pointer-events: none;
-  z-index: 3;
-}
 
 /* крошка фокуса на клипе */
 .tl-crumb {
@@ -1760,17 +1754,6 @@ textarea {
 }
 
 /* превью клипа 9:16 */
-.pl-frame .pl-bg {
-  position: absolute;
-  inset: -6%;
-  width: 112%;
-  height: 112%;
-  filter: blur(14px);
-  z-index: 0;
-}
-.pl-frame.offsettable {
-  cursor: ew-resize;
-}
 
 /* поля свойств клипа */
 .insp-col {
@@ -3489,4 +3472,49 @@ textarea {
   flex-direction: column;
   gap: 10px;
   padding: 4px 10px 12px;
+}
+
+/* --- мини-таймлайн клипа: вид «Кадр» (видео целиком + рамка клипа) и кнопки над плеером --- */
+.pl-world {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  z-index: 5;
+}
+.pl-world-pic {
+  position: absolute;
+}
+.pl-world-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #000;
+}
+.pl-win {
+  position: absolute;
+  border: 1.5px solid var(--accent);
+  cursor: move;
+  touch-action: none;
+  /* всё за рамкой затемнено: тень рамки бесконечно большая, обрезает её корень .pl-world */
+  box-shadow: 0 0 0 4000px rgba(10, 10, 12, 0.62);
+}
+.pl-tools {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 9px;
+  background: rgba(21, 21, 23, 0.86);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pl-tools .btn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
 }

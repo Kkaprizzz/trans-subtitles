@@ -1,6 +1,6 @@
 // Мини-таймлайн клипа: кадр клипа, копия сцены, подмена проекта и запись обратно, сохранение, удаление файла.
 import assert from 'node:assert/strict'
-import { addClip, clipCanvas, clipLength, clipView, duplicateClip, fillFrame, isPortrait, makeClip, newClipCanvas, patchClip, sceneFromMain, writeClipView } from './cut.ts'
+import { BG_TRACK, addClip, clipCanvas, withClipBackground, clipLength, clipView, duplicateClip, fillFrame, isPortrait, makeClip, newClipCanvas, patchClip, sceneFromMain, writeClipView } from './cut.ts'
 import { addMedia, insertMedia, itemEnd, newProject, removeMedia, sanitizeProject, splitAt } from './project.ts'
 import { DEFAULT_STYLE } from './timeline.ts'
 
@@ -99,5 +99,22 @@ const d = dup.p.clips.find((c) => c.id === dup.id)
 assert.equal(d.seq.items.length, 2)
 assert.notEqual(d.seq, w.clips[0].seq)
 assert.deepEqual(d.canvas, w.clips[0].canvas)
+
+// --- размытый фон: копии кусков под всеми дорожками, сцена клипа не меняется
+const bgView = clipView(p, clip, scene)
+assert.equal(withClipBackground(bgView, 0), bgView, 'без фона ничего не меняется')
+assert.equal(withClipBackground(bgView, undefined), bgView)
+const withBg = withClipBackground(bgView, 60)
+assert.equal(bgView.items.length, scene.items.length, 'исходный проект клипа не тронут')
+const copy = withBg.items.find((i) => i.id === `bg-${scene.items[0].id}`)
+assert.ok(copy, 'у куска есть копия для фона')
+assert.equal(copy.trackId, BG_TRACK)
+assert.equal(copy.audio, false)
+assert.equal(copy.effects[0].type, 'blur')
+assert.equal(copy.effects[0].values.strength, 60)
+assert.ok(copy.frame.scale > 300, 'копия растянута на весь кадр 9:16')
+const bgIdx = withBg.tracks.findIndex((t) => t.id === BG_TRACK)
+assert.equal(withBg.tracks[bgIdx - 1].kind, 'video', 'дорожка фона идёт сразу после видеодорожек')
+assert.equal(withBg.tracks.slice(bgIdx + 1).every((t) => t.kind === 'audio'), true)
 
 console.log('clipScene: ok')

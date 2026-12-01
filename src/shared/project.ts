@@ -138,6 +138,8 @@ export interface ClipLook {
   fadeOut?: number
   /** громкость клипа, 0–100 % (нет — 100) */
   volume?: number
+  /** размытая копия видео на заднем плане (там, где картинка не закрывает кадр), сила 0–100; нет — фон чёрный */
+  bgBlur?: number
 }
 
 export const LOOK_RANGES: Record<Exclude<keyof ClipLook, 'style'>, [number, number]> = {
@@ -148,7 +150,8 @@ export const LOOK_RANGES: Record<Exclude<keyof ClipLook, 'style'>, [number, numb
   saturation: [-100, 100],
   fadeIn: [0, 10],
   fadeOut: [0, 10],
-  volume: [0, 100]
+  volume: [0, 100],
+  bgBlur: [0, 100]
 }
 
 /** Настройки из файла проекта: неизвестное выбрасывается, числа зажимаются, нейтральные значения не хранятся; пусто — null. */

@@ -6,8 +6,8 @@
 import { shiftAll, cleanLook, removeMedia, projectDuration, type ClipLook, type ClipScene } from './project.ts'
 import { DEFAULT_FRAME, fitSize, isDefaultFrame, patchFrameValues, type Frame as ItemFrame } from './frame.ts'
 import { newEffect, type Effect } from './effects.ts'
-import { sliceEffects } from './anim.ts'
-import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project } from './project.ts'
+import { noKeys, sliceEffects } from './anim.ts'
+import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project, type Track } from './project.ts'
 import type { ClipCandidate } from './clips.ts'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
@@ -495,6 +495,26 @@ export function sceneFromMain(p: Project, c: Clip): ClipScene | null {
     return f ? { ...it, frame: f } : it
   })
   return { tracks: base.tracks, items, markers: [] }
+}
+
+/** Размытый фон клипа: у каждого куска-картинки на видеодорожке — копия без звука, растянутая на весь кадр и размытая, на отдельной дорожке под всеми. Только для показа и экспорта, в сцене клипа её нет. */
+export const BG_TRACK = '__clip-bg__'
+export function withClipBackground(p: Project, bgBlur: number | undefined): Project {
+  if (!bgBlur || bgBlur <= 0 || !p.canvas) return p
+  const cv = p.canvas
+  const copies: Item[] = []
+  for (const it of p.items) {
+    if ((it.kind !== 'media' && it.kind !== 'freeze') || itemTrackKind(p, it) !== 'video') continue
+    const m = mediaOf(p, it.mediaId)
+    if (!m?.hasVideo) continue
+    const fill = fillFrame(m.width ?? cv.w, m.height ?? cv.h, cv.w, cv.h, 0.5)
+    copies.push({ ...it, id: `bg-${it.id}`, trackId: BG_TRACK, audio: false, gain: [], volume: 1, link: null, tin: null, face: null, frame: fill ?? { ...DEFAULT_FRAME }, keys: noKeys(), effects: [{ ...newEffect('blur'), values: { strength: bgBlur } }] })
+  }
+  if (copies.length === 0) return p
+  const bg: Track = { id: BG_TRACK, kind: 'video', muted: true, hidden: false, locked: false }
+  const lastVideo = p.tracks.map((t) => t.kind).lastIndexOf('video')
+  const tracks = [...p.tracks.slice(0, lastVideo + 1), bg, ...p.tracks.slice(lastVideo + 1)]
+  return { ...p, tracks, items: [...p.items, ...copies] }
 }
 
 /** Проект, каким его видят таймлайн, плеер и инспектор, пока открыт клип: кадр и куски клипа, файлы, слова и стиль — общие. */
