@@ -120,7 +120,7 @@ export interface ClipsExportRequest {
   quality: H264Quality
   /** вшить субтитры (кусков субтитров на таймлайне в рамке) */
   burnSubtitles: boolean
-  /** класть рядом .txt с заголовком, описанием и хэштегами */
+  /** класть рядом .txt с заголовком, описанием и хэштегами (только тем клипам, где что-то из этого есть) */
   writeText: boolean
 }
 
@@ -138,6 +138,8 @@ export interface ClipsExportResult {
   items?: Array<{ clipId: string; path: string }>
   /** клипы, которые не вышли: имя файла, причина, лог сбоя */
   failed?: Array<{ name: string; error: string; log: string | null }>
+  /** клипы без .txt: нет ни заголовка, ни описания, ни хэштегов */
+  noText?: number
   /** сколько клипов делалось одновременно */
   parallel?: number
 }

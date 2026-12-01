@@ -242,6 +242,8 @@ export default function Editor(p: Props): React.JSX.Element {
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [peaks, setPeaks] = useState<Record<string, Peaks>>({})
   const [exportOpen, setExportOpen] = useState(false)
+  /** экспорт одного клипа из меню рамки: id клипа, пока окно экспорта открыто именно для него */
+  const [exportClipId, setExportClipId] = useState<string | null>(null)
   // окно «Следить за лицом»: для какого куска открыто
   const [faceItemId, setFaceItemId] = useState<string | null>(null)
   // скачивание по ссылке: окно, задачи (приходят из главного процесса) и картинки превью для их строк
@@ -1362,7 +1364,7 @@ export default function Editor(p: Props): React.JSX.Element {
     const at = time >= it.start && time <= itemEnd(it) ? sourceTime(it, time) : it.in
     const r = addClip(pr, it.mediaId, at)
     if (!r) {
-      p.onError('Здесь уже стоит другая рамка или файл закончился: подвинь курсор')
+      p.onError('Здесь файл заканчивается: подвинь курсор раньше')
       return
     }
     p.onError(null)
@@ -1620,7 +1622,12 @@ export default function Editor(p: Props): React.JSX.Element {
     },
     addMedia: () => void importFiles(),
     download: () => setDlOpen(true),
-    exportVideo: () => (duration > 0 || projectRef.current.clips.some((c) => c.lastAt)) && setExportOpen(true),
+    exportVideo: () => {
+      if (duration > 0 || projectRef.current.clips.some((c) => c.lastAt)) {
+        setExportClipId(null)
+        setExportOpen(true)
+      }
+    },
     close: back,
     undo,
     redo,
@@ -1919,6 +1926,10 @@ export default function Editor(p: Props): React.JSX.Element {
           selectedClip={selectedClip}
           onSelectClip={onSelectClip}
           onClipOpen={enterFocus}
+          onClipExport={(id) => {
+            setExportClipId(id)
+            setExportOpen(true)
+          }}
           onMessage={(m) => p.onError(m)}
           magnet={magnet}
           selectedJoin={selectedJoin}
@@ -1983,7 +1994,7 @@ export default function Editor(p: Props): React.JSX.Element {
           }}
         />
       )}
-      {exportOpen && <ExportDialog project={project} progress={progress} onClose={() => setExportOpen(false)} onBusy={setExporting} onPublish={() => (setExportOpen(false), p.onOpenPublish())} />}
+      {exportOpen && <ExportDialog project={project} progress={progress} onlyClip={exportClipId ?? undefined} onClose={() => setExportOpen(false)} onBusy={setExporting} onPublish={() => (setExportOpen(false), p.onOpenPublish())} />}
     </main>
   )
 }

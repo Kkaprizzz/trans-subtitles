@@ -13,6 +13,9 @@ import {
   clipSubtitleStyle,
   clipSourceProject,
   clipText,
+  clipHasText,
+  clipSpeech,
+  duplicateClip,
   clipFrames,
   ownFraming,
   cropProject,
@@ -57,34 +60,54 @@ p = a.p
 assert.deepEqual([p.clips[0].start, p.clips[0].end], [10, 40])
 assert.equal(p.clips[0].framing, 'crop')
 assert.equal(p.clips[0].offsetX, 0.5)
-// точка внутри чужой рамки — встаёт сразу за ней
+// точка внутри чужой рамки: рамки могут перекрываться, встаёт ровно на курсор
 const b = addClip(p, pod, 20, 30)
-assert.equal(b.p.clips[1].start, 40, 'ставится за существующей рамкой')
-p = b.p
-// упирается в следующую рамку: длина урезана
-const c = addClip(p, pod, 70, 40)
-p = c.p
-assert.equal(p.clips.find((x) => x.id === c.id).end, 100, 'урезана по концу файла')
-// упирается в соседа: между началом файла и первой рамкой 10 секунд
-const head = addClip(deleteClip(p, c.id), pod, 0, 30)
-assert.deepEqual([head.p.clips.at(-1).start, head.p.clips.at(-1).end], [0, 10], 'длина урезана по соседу')
-assert.equal(addClip(p, pod, 99.5, 30), null, 'в конце файла места нет')
+assert.equal(b.p.clips[1].start, 20, 'на курсоре, поверх существующей')
+assert.equal(b.p.clips[1].end, 50)
+// перекрытие не обрезает длину, ограничивает только файл
+const c = addClip(b.p, pod, 70, 40)
+assert.equal(c.p.clips.find((x) => x.id === c.id).end, 100, 'урезана по концу файла')
+p = deleteClip(deleteClip(c.p, c.id), b.id)
+const head = addClip(p, pod, 0, 30)
+assert.deepEqual([head.p.clips.at(-1).start, head.p.clips.at(-1).end], [0, 30], 'у начала файла тоже без урезания по соседу')
+const tail = addClip(p, pod, 99.5, 30)
+assert.deepEqual([tail.p.clips.at(-1).start, tail.p.clips.at(-1).end], [99, 100], 'в самом конце файла — минимальная секунда')
+assert.equal(addClip(p, 'нет', 0, 30), null, 'нет файла — нет рамки')
 assert.equal(addClip(p, 'нет', 0), null)
+// второй клип для проверок краёв и сдвига: 40..70
+p = addClip(p, pod, 40, 30).p
 
-// --- края и сдвиг не пересекают соседей
+// --- края и сдвиг ограничены только файлом
 const [c1, c2] = p.clips
 let q = setClipEdge(p, c1.id, 'end', 200)
-assert.equal(q.clips.find((x) => x.id === c1.id).end, c2.start, 'конец упирается в соседа')
+assert.equal(q.clips.find((x) => x.id === c1.id).end, 100, 'конец доходит до конца файла, соседей не касается')
+q = setClipEdge(p, c1.id, 'end', 55)
+assert.equal(q.clips.find((x) => x.id === c1.id).end, 55, 'конец может зайти на соседа')
 q = setClipEdge(p, c1.id, 'start', -5)
 assert.equal(q.clips.find((x) => x.id === c1.id).start, 0, 'начало не уходит за файл')
 q = setClipEdge(p, c1.id, 'start', 39.9)
 assert.equal(q.clips.find((x) => x.id === c1.id).start, c1.end - 1, 'не короче одной секунды')
 q = moveClipBy(p, c2.id, -100)
-assert.equal(q.clips.find((x) => x.id === c2.id).start, c1.end, 'сдвиг упирается в соседа слева')
+assert.equal(q.clips.find((x) => x.id === c2.id).start, 0, 'сдвиг доходит до начала файла')
 assert.equal(q.clips.find((x) => x.id === c2.id).end - q.clips.find((x) => x.id === c2.id).start, c2.end - c2.start, 'длина та же')
+q = moveClipBy(p, c2.id, 500)
+assert.equal(q.clips.find((x) => x.id === c2.id).end, 100, 'сдвиг упирается в конец файла')
 q = patchClip(p, c1.id, { offsetX: 7, framing: 'fit-blur', title: 'Т' })
 assert.equal(q.clips.find((x) => x.id === c1.id).offsetX, 1, 'сдвиг зажат в 0..1')
 assert.equal(deleteClip(p, c1.id).clips.length, p.clips.length - 1)
+
+// --- дубль рамки
+const dupSrc = patchLook(patchClip(p, c1.id, { title: 'Лес', description: 'Д', hashtags: ['#а'] }), c1.id, { blur: 30 })
+const dup = duplicateClip(dupSrc, c1.id)
+assert.ok(dup)
+assert.equal(dup.p.clips.length, dupSrc.clips.length + 1)
+assert.equal(dup.p.clips.findIndex((x) => x.id === dup.id), dup.p.clips.findIndex((x) => x.id === c1.id) + 1, 'копия идёт сразу за оригиналом')
+const copy = dup.p.clips.find((x) => x.id === dup.id)
+assert.equal(copy.title, 'Лес (копия)')
+assert.deepEqual([copy.start, copy.end, copy.description, copy.hashtags, copy.look], [c1.start, c1.end, 'Д', ['#а'], { blur: 30 }], 'границы, тексты и вид те же')
+assert.notEqual(copy.hashtags, dup.p.clips.find((x) => x.id === c1.id).hashtags, 'массивы не общие')
+assert.equal(duplicateClip(p, 'нет'), null)
+assert.equal(duplicateClip(p, c1.id).p.clips.find((x) => x.title === '' && x.id !== c1.id)?.title, '', 'без названия копия тоже без названия')
 
 // --- замена и добавление пачкой
 const fresh = [makeClip(pod, 0, 5), makeClip(pod, 41, 50)]
@@ -217,7 +240,7 @@ const dirty = sanitizeProject({
     'мусор'
   ]
 })
-assert.deepEqual(dirty.clips.map((x) => [x.id, x.start, x.end]), [['a', 0, 20], ['b', 20, 30], ['e', 90, 100]], 'нахлёст обрезан, мусор и чужие файлы выброшены, конец в пределах файла')
+assert.deepEqual(dirty.clips.map((x) => [x.id, x.start, x.end]), [['a', 0, 20], ['b', 10, 30], ['e', 90, 100]], 'перекрытие сохраняется, слишком короткие, мусор и чужие файлы выброшены, конец в пределах файла')
 assert.equal(dirty.clips[1].hashtags.length, 1)
 assert.equal(dirty.clips[2].framing, 'crop')
 assert.equal(dirty.clips[2].offsetX, 1)
@@ -244,7 +267,13 @@ const t = makeClip(pod, 0, 5, { title: 'Страшный лес', description: '
 assert.equal(clipFileBase(0, t), '01 — Страшный лес')
 assert.equal(clipFileBase(11, makeClip(pod, 0, 5)), '12 — клип')
 assert.equal(clipText(t), 'Страшный лес\n\nО том, как...\n\n#лес #подкаст\n')
-assert.equal(clipText(makeClip(pod, 0, 5)), '\n', 'пустой текст не ломается')
+assert.equal(clipText(makeClip(pod, 0, 5)), '', 'у клипа без текста файла нет')
+assert.equal(clipHasText(makeClip(pod, 0, 5)), false)
+assert.equal(clipHasText(makeClip(pod, 0, 5, { title: '  ' })), false, 'пробелы — не текст')
+assert.equal(clipHasText(makeClip(pod, 0, 5, { hashtags: ['#а'] })), true, 'одни теги — уже текст')
+assert.equal(clipText(makeClip(pod, 0, 5, { description: 'Только описание' })), 'Только описание\n')
+assert.equal(clipSpeech({ words: { [pod]: [{ text: 'до', start: 1, end: 2 }, { text: 'раз', start: 10, end: 11 }, { text: 'два', start: 11, end: 12 }, { text: 'после', start: 14, end: 16 }] } }, makeClip(pod, 9, 13)), 'раз два', 'только слова внутри границ')
+assert.equal(clipSpeech({ words: {} }, makeClip(pod, 9, 13)), '')
 
 // --- математика таймлайна
 const v = { start: 10, pps: 20 }

@@ -17,7 +17,7 @@ import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
 import { shapeLabel } from '../../../shared/shape'
 import { itemGainAt, addGainPoint, addKeysAtTime, attachAudio, canHaveEffects, canJoin, deleteGainPoint, deleteKeysAtTime, detachAudio, hasSound, insertFreeze, joinWithNeighbor, keyTimes, moveGainPoint, moveKeysAtTime, setBaseVolume, setEaseAtTime, setFreezeLength, toggleFlip } from '../../../shared/mix'
-import { moveClipBy, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
+import { deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
 import {
   MARKER_COLORS,
   NEW_TRACK,
@@ -88,6 +88,8 @@ interface Props {
   selectedClip: string | null
   onSelectClip(id: string | null): void
   onClipOpen(id: string): void
+  /** экспортировать только этот клип (окно экспорта на «Папке клипов») */
+  onClipExport(id: string): void
   /** сообщение пользователю (почему операция не удалась) */
   onMessage(msg: string): void
   /** карточку эффекта бросили на кусок */
@@ -126,6 +128,10 @@ const H_VIDEO = PIC_H + STRIP_GAP + STRIP_H + 2
 const GAIN_PAD = 4
 const H_AUDIO = 46
 const H_CLIPS = 30
+/** зазор между подстроками перекрывающихся рамок */
+const CLIP_LANE_GAP = 2
+/** высота строки «Клипы» при n подстроках */
+const clipsHeight = (lanes: number): number => lanes * H_CLIPS + (lanes - 1) * CLIP_LANE_GAP
 const GAP = 4
 const SNAP_PX = 12
 const MAX_PPS = 300
@@ -136,10 +142,24 @@ interface Row {
   h: number
 }
 
-function layout(tracks: Track[], clipsRow: boolean): { rows: Row[]; bottom: number; clipsTop: number | null } {
+/** Подстроки для перекрывающихся рамок: каждая рамка — в первую подстроку, где к её началу уже свободно. Возвращает номер подстроки по id и их число. */
+function clipLanes(list: Array<{ clip: Clip; at: Placement | null }>): { lane: Map<string, number>; count: number } {
+  const lane = new Map<string, number>()
+  const ends: number[] = []
+  const placed = list.filter((c): c is { clip: Clip; at: Placement } => !!c.at).sort((a, b) => a.at.start - b.at.start || a.at.end - b.at.end)
+  for (const { clip, at } of placed) {
+    let i = ends.findIndex((e) => e <= at.start + 1e-6)
+    if (i < 0) i = ends.length
+    ends[i] = at.end
+    lane.set(clip.id, i)
+  }
+  return { lane, count: Math.max(1, ends.length) }
+}
+
+function layout(tracks: Track[], clipsRow: boolean, clipsH: number): { rows: Row[]; bottom: number; clipsTop: number | null } {
   let y = RULER + 8
   const clipsTop = clipsRow ? y : null
-  if (clipsRow) y += H_CLIPS + GAP + 2
+  if (clipsRow) y += clipsH + GAP + 2
   const rows: Row[] = []
   for (const t of tracks) {
     const h = t.kind === 'video' ? H_VIDEO : H_AUDIO
@@ -401,7 +421,11 @@ function Tracks(p: Props): React.JSX.Element {
     | { kind: 'line'; x: number; y: number; itemId: string; t: number }
     | { kind: 'point'; x: number; y: number; itemId: string; idx: number }
     | { kind: 'key'; x: number; y: number; itemId: string; rel: number }
+    | { kind: 'clip'; x: number; y: number; clipId: string }
   const [menu, setMenu] = useState<Menu | null>(null)
+  /** переименование клипа прямо на рамке */
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const renameCancel = useRef(false)
   // выбранный ромбик ключей: Delete удаляет его, пока ничего другого не выбрали
   const [selKey, setSelKey] = useState<{ id: string; rel: number } | null>(null)
   const projectRef = useRef(p.project)
@@ -452,10 +476,12 @@ function Tracks(p: Props): React.JSX.Element {
   const duration = projectDuration(p.project)
   const hasClips = p.project.clips.length > 0
   // раскладка без превью нужна курсору (куда он целится); рисуем раскладку с превью: новая дорожка появляется настоящей строкой
-  const baseLayout = useMemo(() => layout(p.project.tracks, hasClips), [p.project.tracks, hasClips])
+  const clipLane = useMemo(() => clipLanes(p.clips), [p.clips])
+  const clipsH = clipsHeight(clipLane.count)
+  const baseLayout = useMemo(() => layout(p.project.tracks, hasClips, clipsH), [p.project.tracks, hasClips, clipsH])
   const { rows, bottom, clipsTop } = useMemo(
-    () => (dropPrev ? layout(dropPrev.pp.tracks, hasClips) : baseLayout),
-    [dropPrev?.key, baseLayout, hasClips] // eslint-disable-line react-hooks/exhaustive-deps
+    () => (dropPrev ? layout(dropPrev.pp.tracks, hasClips, clipsH) : baseLayout),
+    [dropPrev?.key, baseLayout, hasClips, clipsH] // eslint-disable-line react-hooks/exhaustive-deps
   )
   // дорожки прокручиваются по вертикали: линейка стоит на месте, всё остальное сдвигается на sy
   const maxY = Math.max(0, bottom + 8 - h)
@@ -575,7 +601,7 @@ function Tracks(p: Props): React.JSX.Element {
   const rowAt = (y: number): Row | 'above' | 'below' | 'clips' | null => {
     if (y < RULER) return null
     const { rows: bRows, clipsTop: bClips } = baseLayout
-    if (bClips !== null && y >= bClips - GAP / 2 && y < bClips + H_CLIPS + GAP / 2) return 'clips'
+    if (bClips !== null && y >= bClips - GAP / 2 && y < bClips + clipsH + GAP / 2) return 'clips'
     if (bRows.length && y < bRows[0].top - GAP / 2) return 'above'
     for (const r of bRows) if (y >= r.top - GAP / 2 && y < r.top + r.h + GAP / 2) return r
     return 'below'
@@ -816,6 +842,36 @@ function Tracks(p: Props): React.JSX.Element {
     const pr = p.project
     const say = (error?: string): void => {
       if (error) p.onMessage(error)
+    }
+    if (m.kind === 'clip') {
+      const c = pr.clips.find((k) => k.id === m.clipId)
+      if (!c) return []
+      const away = !p.clips.find((k) => k.clip.id === c.id)?.at
+      const out: Array<{ label: string; key?: string; run(): void }> = []
+      if (!away) out.push({ label: 'Открыть в фокусе', run: () => p.onClipOpen(c.id) })
+      out.push(
+        { label: 'Переименовать', run: () => setRenaming(c.id) },
+        { label: c.enabled ? 'Не экспортировать' : 'Вернуть в экспорт', run: () => p.onCommit(patchClip(pr, c.id, { enabled: !c.enabled })) },
+        {
+          label: 'Дублировать',
+          run: () => {
+            const r = duplicateClip(pr, c.id)
+            if (!r) return
+            p.onCommit(r.p)
+            p.onSelectClip(r.id)
+          }
+        },
+        { label: 'Экспортировать этот клип…', run: () => p.onClipExport(c.id) },
+        {
+          label: 'Удалить рамку',
+          key: 'Delete',
+          run: () => {
+            p.onCommit(deleteClip(pr, c.id))
+            p.onSelectClip(null)
+          }
+        }
+      )
+      return out
     }
     if (m.kind === 'lane') {
       const lane: Array<{ label: string; key?: string; run(): void }> = []
@@ -1218,7 +1274,7 @@ function Tracks(p: Props): React.JSX.Element {
         <div className="tr-heads-view" style={{ top: RULER }}>
         <div className="tr-heads-content" style={{ top: -RULER, height: bottom, transform: `translateY(${-sy}px)` }}>
         {clipsTop !== null && (
-          <div className="tr-head clips" style={{ top: clipsTop, height: H_CLIPS }}>
+          <div className="tr-head clips" style={{ top: clipsTop, height: clipsH }}>
             <span className="tr-name">Клипы</span>
             <span className="tr-count mono">{p.project.clips.length}</span>
           </div>
@@ -1291,7 +1347,7 @@ function Tracks(p: Props): React.JSX.Element {
         {rows.map((r) => (
           <div key={r.track.id} className={`tr-lane${r.track.hidden ? ' hidden' : ''}${p.selectedTracks.includes(r.track.id) ? ' sel' : ''}`} style={{ top: r.top, height: r.h }} />
         ))}
-        {clipsTop !== null && <div className="tr-lane clips" style={{ top: clipsTop, height: H_CLIPS }} />}
+        {clipsTop !== null && <div className="tr-lane clips" style={{ top: clipsTop, height: clipsH }} />}
         {clipsTop !== null &&
           p.clips.map(({ clip, at, away }) => {
             if (!at || at.end < view.start || at.start > tEnd) return null
@@ -1300,12 +1356,21 @@ function Tracks(p: Props): React.JSX.Element {
             const left = timeToX(visFrom, view)
             const width = Math.max(4, (visTo - visFrom) * view.pps)
             const sel = p.selectedClip === clip.id
+            const top = clipsTop + (clipLane.lane.get(clip.id) ?? 0) * (H_CLIPS + CLIP_LANE_GAP)
             const cls = `tr-clip${sel ? ' sel' : ''}${clip.enabled ? '' : ' off'}${clip.note ? ' note' : ''}${clip.approx ? ' approx' : ''}${away ? ' away' : ''}`
             return (
               <div
                 key={clip.id}
                 className={cls}
-                style={{ left, width, top: clipsTop, height: H_CLIPS }}
+                style={{ left, width, top, height: H_CLIPS }}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  const { x, y } = local(e)
+                  p.onMarkerPop(null)
+                  p.onSelectClip(clip.id)
+                  setMenu({ kind: 'clip', x, y, clipId: clip.id })
+                }}
                 onPointerDown={(e) => {
                   // серую рамку (видео убрано) можно выбрать, но не двигать: место ей даёт видео
                   if (!away) return startClip(e, clip, 'move')
@@ -1315,18 +1380,53 @@ function Tracks(p: Props): React.JSX.Element {
                   p.onSelectClip(clip.id)
                 }}
                 onDoubleClick={() => !away && p.onClipOpen(clip.id)}
-                title={`${clip.title || 'Клип'} · ${(clip.end - clip.start).toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, экспорт — из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}\nДвойной щелчок — фокус на клипе`}`}
+                title={`${clip.title || 'Клип'} · ${(clip.end - clip.start).toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, экспорт — из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}\nДвойной щелчок — фокус на клипе · правая кнопка — меню`}`}
               >
                 {!away && visFrom === at.start && <span className="tr-edge l" onPointerDown={(e) => startClip(e, clip, 'start')} />}
                 {width > 40 && (
                   <span className="tr-clip-label">
-                    {clip.title || 'Клип'} <span className="mono">{(clip.end - clip.start).toFixed(0)} с{away ? ' · видео не на таймлайне' : ''}</span>
+                    {clip.title || 'Клип'} <span className="mono">{(clip.end - clip.start).toFixed(1).replace(/\.0$/, '')} с{away ? ' · видео не на таймлайне' : ''}</span>
                   </span>
                 )}
                 {!away && visTo === at.end && <span className="tr-edge r" onPointerDown={(e) => startClip(e, clip, 'end')} />}
               </div>
             )
           })}
+        {clipsTop !== null &&
+          renaming &&
+          (() => {
+            const rc = p.clips.find((k) => k.clip.id === renaming)
+            if (!rc || !rc.at) return null
+            return (
+              <input
+                className="tr-clip-rename"
+                autoFocus
+                type="text"
+                defaultValue={rc.clip.title}
+                maxLength={120}
+                placeholder="Название клипа"
+                aria-label="Название клипа"
+                style={{ left: Math.max(0, timeToX(rc.at.start, view)), top: clipsTop + (clipLane.lane.get(rc.clip.id) ?? 0) * (H_CLIPS + CLIP_LANE_GAP), height: H_CLIPS }}
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.key === 'Enter') e.currentTarget.blur()
+                  if (e.key === 'Escape') {
+                    renameCancel.current = true
+                    e.currentTarget.blur()
+                  }
+                }}
+                onBlur={(e) => {
+                  const v = e.currentTarget.value.trim()
+                  if (!renameCancel.current && v !== rc.clip.title) p.onCommit(patchClip(projectRef.current, rc.clip.id, { title: v }), `ct-${rc.clip.id}`)
+                  renameCancel.current = false
+                  setRenaming(null)
+                }}
+              />
+            )
+          })()}
         {p.project.items.map((it) => {
           const row = rows.find((rr) => rr.track.id === it.trackId)
           if (!row) return null

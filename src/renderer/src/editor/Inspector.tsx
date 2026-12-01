@@ -1,6 +1,7 @@
 /** Инспектор: свойства выделенного куска или, если ничего не выделено, — проекта. */
-import { memo, useRef, useState } from 'react'
-import { clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
+import { memo, useEffect, useRef, useState } from 'react'
+import { clipSpeech, clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
+import { errorText } from '../../../shared/errors'
 import { hasKeys, KEY_PROPS, type KeyProp } from '../../../shared/anim'
 import { EFFECTS, type Effect } from '../../../shared/effects'
 import { FONTS, fontById } from '../../../shared/fonts'
@@ -65,7 +66,36 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
   const at = placement(pr, c)
   const media = mediaOf(pr, c.mediaId)
   const [tags, setTags] = useState(c.hashtags.join(' '))
+  // после отмены правки или подсказки ИИ поле берёт теги из проекта; пока набираешь, строка остаётся как есть
+  useEffect(() => {
+    if (parseTags(tags).join(' ') !== c.hashtags.join(' ')) setTags(c.hashtags.join(' '))
+  }, [c.hashtags]) // eslint-disable-line react-hooks/exhaustive-deps
   const patch = (x: Parameters<typeof patchClip>[2], key?: string): void => p.onCommit(patchClip(pr, c.id, x), key)
+  const latest = useRef(p)
+  latest.current = p
+  const [suggesting, setSuggesting] = useState(false)
+  const [aiMsg, setAiMsg] = useState<string | null>(null)
+  const speech = clipSpeech(pr, c)
+  /** ИИ по тексту речи клипа заполняет только пустые поля: написанное руками не трогаем. */
+  const suggest = async (): Promise<void> => {
+    setAiMsg(null)
+    setSuggesting(true)
+    try {
+      const r = await window.api.suggestMeta(speech)
+      const now = latest.current.project.clips.find((x) => x.id === c.id)
+      if (!now) return
+      const next: Parameters<typeof patchClip>[2] = {}
+      if (!now.title.trim()) next.title = r.title.slice(0, 120)
+      if (!now.description.trim()) next.description = r.description.slice(0, 1000)
+      if (now.hashtags.length === 0) next.hashtags = parseTags(r.hashtags.map((t) => `#${t}`).join(' '))
+      if (Object.keys(next).length === 0) setAiMsg('Все поля уже заполнены: ИИ не перезаписывает твой текст. Очисти то, что надо заменить')
+      else latest.current.onCommit(patchClip(latest.current.project, c.id, next))
+    } catch (e) {
+      setAiMsg(errorText(e))
+    } finally {
+      setSuggesting(false)
+    }
+  }
   const [tab, setTab] = useTab('clip', ['clip', 'look', 'subs'])
   return (
     <Shell
@@ -109,6 +139,12 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
             }}
           />
         </label>
+        <div className="insp-link">
+          <button className="btn small" onClick={() => void suggest()} disabled={suggesting || !speech.trim()} title={speech.trim() ? 'ИИ заполнит пустые название, описание и теги по тексту этого клипа' : 'У клипа нет распознанного текста: сначала нажми «Субтитры» на видео'}>
+            {suggesting ? 'Думаю…' : 'ИИ предложит'}
+          </button>
+        </div>
+        {aiMsg && <p className="hint warn">{aiMsg}</p>}
         <div className="insp-col">
           <span>Кадр 9:16</span>
           <div className="seg" role="radiogroup" aria-label="Способ кадрирования">

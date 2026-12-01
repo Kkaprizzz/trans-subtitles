@@ -1089,17 +1089,9 @@ function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
       look: cleanLook(c.look)
     })
   }
-  // рамки одного файла не пересекаются: нахлёст обрезаем по началу следующей
+  // рамки одного файла могут перекрываться (короткая и длинная версия одного момента); порядок — по файлу и началу
   out.sort((a, b) => (a.mediaId === b.mediaId ? a.start - b.start : a.mediaId < b.mediaId ? -1 : 1))
-  const res: Clip[] = []
-  for (const c of out) {
-    const prev = res[res.length - 1]
-    if (prev && prev.mediaId === c.mediaId && c.start < prev.end) {
-      if (c.end - prev.end < MIN_CLIP / 2) continue
-      res.push({ ...c, start: prev.end })
-    } else res.push(c)
-  }
-  return res
+  return out
 }
 
 /** Проверка проекта из файла: битое выбрасываем, инварианты восстанавливаем. Формат v3 (с «Основной» дорожкой) переносится. */

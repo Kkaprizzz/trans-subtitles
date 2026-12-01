@@ -1,7 +1,7 @@
 /** Диалог экспорта таймлайна одним файлом. */
 import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useState } from 'react'
-import { orderedClips } from '../../../shared/cut'
+import { clipSpeech, orderedClips } from '../../../shared/cut'
 import { mediaOf, projectDuration, timelineWords, type Project } from '../../../shared/project'
 import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, type ExportResult, type H264Quality, type ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
@@ -15,6 +15,8 @@ interface Props {
   progress: ProgressEvent | null
   onClose(): void
   onBusy(v: boolean): void
+  /** экспорт одного клипа (из меню рамки): сразу «Папка клипов» с отмеченным только этим клипом */
+  onlyClip?: string
   /** открыть окно публикации на YouTube (диалог экспорта закроется) */
   onPublish(): void
 }
@@ -47,8 +49,9 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const [clipsResult, setClipsResult] = useState<ClipsExportResult | null>(null)
   // режим «Папка клипов»: список рамок с галочками (по умолчанию — включённые и стоящие на таймлайне)
   const list = useMemo(() => orderedClips(p.project), [p.project])
-  const [mode, setMode] = useState<'timeline' | 'clips'>(p.project.items.length === 0 ? 'clips' : 'timeline')
-  const [picked, setPicked] = useState<Set<string>>(() => new Set(orderedClips(p.project).filter((c) => c.clip.enabled && (c.at || mediaOf(p.project, c.clip.mediaId))).map((c) => c.clip.id)))
+  const only = p.onlyClip && p.project.clips.some((c) => c.id === p.onlyClip) ? p.onlyClip : undefined
+  const [mode, setMode] = useState<'timeline' | 'clips'>(only || p.project.items.length === 0 ? 'clips' : 'timeline')
+  const [picked, setPicked] = useState<Set<string>>(() => (only ? new Set([only]) : new Set(orderedClips(p.project).filter((c) => c.clip.enabled && (c.at || mediaOf(p.project, c.clip.mediaId))).map((c) => c.clip.id))))
   const [writeText, setWriteText] = useState(true)
   // после экспорта есть ролики, которые можно выложить на YouTube
   const [canPublish, setCanPublish] = useState(false)
@@ -125,10 +128,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               title: c.clip.title,
               description: c.clip.description,
               hashtags: c.clip.hashtags,
-              text: (p.project.words[c.clip.mediaId] ?? [])
-                .filter((w) => w.start >= c.clip.start - 0.01 && w.end <= c.clip.end + 0.01)
-                .map((w) => w.text)
-                .join(' ')
+              text: clipSpeech(p.project, c.clip)
             })
           )
         void afterExport(seeds)
@@ -233,7 +233,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               </label>
               <label className="check">
                 <input type="checkbox" checked={writeText} disabled={busy} onChange={(e) => setWriteText(e.target.checked)} />
-                <span>Файл .txt с описанием</span>
+                <span>Файл .txt с описанием (только клипам, где есть текст)</span>
               </label>
               {busy && p.progress?.stage === 'render' && (
                 <div className="exp-progress">
@@ -293,6 +293,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                   <span>
                     Готово: {clipsResult.clips} клипов за {clipsResult.seconds.toFixed(0)} с, {fmtMB(clipsResult.bytes)}
                     {clipsResult.parallel && clipsResult.parallel > 1 ? ` · по ${clipsResult.parallel} сразу` : ''}
+                    {clipsResult.noText ? ` · без .txt (пустое название, описание и теги): ${clipsResult.noText}` : ''}
                   </span>
                   <span className="render-links">
                     {canPublish && (

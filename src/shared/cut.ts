@@ -164,50 +164,44 @@ const clampTo = (t: number, i: Item): number => clamp(t, i.start, itemEnd(i))
 
 const fileDuration = (p: Project, mediaId: string): number => p.media.find((m) => m.id === mediaId)?.duration ?? 0
 
-/** Границы свободного места вокруг точки t среди рамок того же файла (кроме except). */
-function freeSpan(p: Project, mediaId: string, t: number, except?: string): [number, number] {
-  let lo = 0
-  let hi = fileDuration(p, mediaId)
-  for (const c of p.clips) {
-    if (c.mediaId !== mediaId || c.id === except) continue
-    if (c.end <= t + 1e-6) lo = Math.max(lo, c.end)
-    else if (c.start >= t - 1e-6) hi = Math.min(hi, c.start)
-  }
-  return [lo, hi]
-}
-
-/** Новая рамка вручную: len секунд от start, урезанная по соседям и по файлу. null — места нет. */
+/** Новая рамка вручную: len секунд от start, урезанная только по файлу. Рамки могут перекрываться. null — места нет. */
 export function addClip(p: Project, mediaId: string, start: number, len = DEFAULT_CLIP_LEN, extra: Partial<Clip> = {}): { p: Project; id: string } | null {
   const dur = fileDuration(p, mediaId)
   if (dur <= 0) return null
-  let s = clamp(start, 0, Math.max(0, dur - MIN_CLIP))
-  // точка внутри чужой рамки — ставим сразу за ней
-  const inside = p.clips.find((c) => c.mediaId === mediaId && s > c.start - 1e-6 && s < c.end - 1e-6)
-  if (inside) s = inside.end
-  const [, hi] = freeSpan(p, mediaId, s)
-  const e = Math.min(s + len, hi, dur)
+  const s = clamp(start, 0, Math.max(0, dur - MIN_CLIP))
+  const e = Math.min(s + len, dur)
   if (e - s < MIN_CLIP) return null
   const c = makeClip(mediaId, s, e, extra)
   return { p: { ...p, clips: [...p.clips, c] }, id: c.id }
 }
 
-/** Края: не заходят за соседей и файл, длина не меньше MIN_CLIP. */
+/** Края: не заходят за файл, длина не меньше MIN_CLIP. С другими рамками можно пересекаться. */
 export function setClipEdge(p: Project, id: string, edge: 'start' | 'end', t: number): Project {
   const c = p.clips.find((x) => x.id === id)
   if (!c) return p
-  const [lo, hi] = freeSpan(p, c.mediaId, (c.start + c.end) / 2, id)
-  const next = edge === 'start' ? { ...c, start: r3(clamp(t, lo, c.end - MIN_CLIP)) } : { ...c, end: r3(clamp(t, c.start + MIN_CLIP, hi)) }
+  const dur = fileDuration(p, c.mediaId)
+  const next = edge === 'start' ? { ...c, start: r3(clamp(t, 0, c.end - MIN_CLIP)) } : { ...c, end: r3(clamp(t, c.start + MIN_CLIP, dur)) }
   return { ...p, clips: p.clips.map((x) => (x.id === id ? next : x)) }
 }
 
-/** Сдвиг всей рамки: длина та же, упирается в соседей и файл. */
+/** Сдвиг всей рамки: длина та же, упирается в начало и конец файла. */
 export function moveClipBy(p: Project, id: string, delta: number): Project {
   const c = p.clips.find((x) => x.id === id)
   if (!c) return p
   const len = c.end - c.start
-  const [lo, hi] = freeSpan(p, c.mediaId, (c.start + c.end) / 2, id)
-  const start = clamp(c.start + delta, lo, Math.max(lo, hi - len))
+  const start = clamp(c.start + delta, 0, Math.max(0, fileDuration(p, c.mediaId) - len))
   return { ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, start: r3(start), end: r3(start + len) } : x)) }
+}
+
+/** Копия рамки на том же месте (сразу после оригинала в списке): те же границы, тексты и настройки; к названию добавляется «(копия)». */
+export function duplicateClip(p: Project, id: string): { p: Project; id: string } | null {
+  const i = p.clips.findIndex((x) => x.id === id)
+  if (i < 0) return null
+  const src = p.clips[i]
+  const copy: Clip = { ...src, id: uid('c'), title: src.title ? `${src.title} (копия)`.slice(0, 120) : '', hashtags: [...src.hashtags], lastAt: src.lastAt ? { ...src.lastAt } : null, look: src.look ? (JSON.parse(JSON.stringify(src.look)) as ClipLook) : null }
+  const clips = [...p.clips]
+  clips.splice(i + 1, 0, copy)
+  return { p: { ...p, clips }, id: copy.id }
 }
 
 export function patchClip(p: Project, id: string, patch: Partial<Pick<Clip, 'title' | 'description' | 'hashtags' | 'framing' | 'offsetX' | 'enabled' | 'note'>>): Project {
@@ -429,9 +423,23 @@ export function clipFileBase(index: number, clip: Clip): string {
   return s ? `${n} — ${s}` : `${n} — клип`
 }
 
-/** Текстовый файл рядом с роликом: заголовок, описание, хэштеги — для копипасты при заливке. */
+/** Есть ли у клипа хоть что-то из заголовка, описания и хэштегов. */
+export function clipHasText(clip: Pick<Clip, 'title' | 'description' | 'hashtags'>): boolean {
+  return clip.title.trim() !== '' || clip.description.trim() !== '' || clip.hashtags.length > 0
+}
+
+/** Текстовый файл рядом с роликом: заголовок, описание, хэштеги — для копипасты при заливке. Пустой клип — пустая строка (файл не пишем). */
 export function clipText(clip: Clip): string {
+  if (!clipHasText(clip)) return ''
   return [clip.title, '', clip.description, '', clip.hashtags.join(' ')].join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
+}
+
+/** Речь клипа: слова файла, целиком попавшие в границы рамки (для подсказок ИИ и публикации). */
+export function clipSpeech(p: Pick<Project, 'words'>, clip: Pick<Clip, 'mediaId' | 'start' | 'end'>): string {
+  return (p.words[clip.mediaId] ?? [])
+    .filter((w) => w.start >= clip.start - 0.01 && w.end <= clip.end + 0.01)
+    .map((w) => w.text)
+    .join(' ')
 }
 
 // --- математика таймлайна ---

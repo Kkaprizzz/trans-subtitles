@@ -1716,6 +1716,22 @@ textarea {
 .tr-clip-label .mono {
   color: rgba(237, 237, 240, 0.6);
 }
+/* переименование клипа прямо на рамке */
+.tr-clip-rename {
+  position: absolute;
+  z-index: 5;
+  width: 240px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  outline: none;
+}
 .tr-dim {
   position: absolute;
   background: rgba(10, 10, 12, 0.62);

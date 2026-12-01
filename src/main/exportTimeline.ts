@@ -9,7 +9,7 @@ import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { freemem } from 'node:os'
 import { canStartClip, clipsLabel } from '../shared/clipPool'
-import { CLIP_H, CLIP_W, clipFileBase, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
+import { CLIP_H, CLIP_W, clipFileBase, clipHasText, clipMaster, clipSourceProject, clipStyleFor, clipText, cropProject, orderedClips, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
 import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
 import { itemEnd, mediaOf, subtitleLayers, type Project } from '../shared/project'
@@ -312,6 +312,8 @@ export async function exportClips(
   const failed: NonNullable<ClipsExportResult['failed']> = []
   let encoder = CPU_LABEL
   let gpuFailed = false
+  /** сколько клипов осталось без .txt: у них нет ни заголовка, ни описания, ни хэштегов */
+  let noText = 0
   let next = 0
   let done = 0
   const report = (): void => {
@@ -344,10 +346,11 @@ export async function exportClips(
       encoder = r.encoder
       gpuFailed ||= r.gpuFailed
       let text: string | undefined
-      if (req.writeText) {
+      // .txt только у клипа, где есть что записать: пустой файл рядом с роликом бесполезен
+      if (req.writeText && clipHasText(clip)) {
         text = join(dir, `${base}.txt`)
         await writeFile(text, clipText(clip))
-      }
+      } else if (req.writeText) noText++
       items.push({ k, clipId: clip.id, path: out, text, bytes: (await stat(out)).size })
       done++
     } catch (e) {
@@ -389,6 +392,7 @@ export async function exportClips(
     gpuFailed,
     items: items.map((x) => ({ clipId: x.clipId, path: x.path })),
     failed: failed.length ? failed : undefined,
+    noText: noText > 0 ? noText : undefined,
     parallel: limit
   }
 }
