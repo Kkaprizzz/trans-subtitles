@@ -127,6 +127,17 @@ assert.deepEqual([at.start, at.end, at.itemId], [10, 40, podItem], 'видео �
 let moved = moveItem(p, podItem, p.tracks[1].id, 5)
 at = placement(moved, moved.clips[0])
 assert.deepEqual([at.start, at.end], [15, 45])
+// резка: выделенный кусок режется, только если он под курсором; иначе режется всё под курсором (выделенная левая половина не мешает резать правую)
+{
+  const base = { ...p, clips: [] }
+  const one = splitAt(base, 20, [base.items[0].id])
+  assert.equal(one.items.filter((i) => i.kind === 'media').length, 2, 'выделенный кусок разрезан')
+  const left = one.items.find((i) => i.id === base.items[0].id)
+  const again = splitAt(one, 60, [left.id])
+  assert.equal(again.items.filter((i) => i.kind === 'media').length, 3, 'выделена левая половина, курсор в правой: режется правая')
+  assert.equal(splitAt(one, 60).items.filter((i) => i.kind === 'media').length, 3, 'без выделения режется всё под курсором')
+  assert.equal(splitAt(one, 20, [left.id]), one, 'на самом стыке резать нечего')
+}
 // вырезали кусок из середины видео (по границе рамки): рамка охватывает оба куска
 let cut = splitAt(p, 20)
 cut = splitAt(cut, 25)

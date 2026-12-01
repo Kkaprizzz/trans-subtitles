@@ -686,15 +686,21 @@ export function splitItem(p: Project, id: string, t: number): { p: Project; id: 
   return { p: finish({ ...p, items }), id: right.id }
 }
 
-/** Разрезает все куски под курсором (как S в CapCut без выделения) или только выбранные. */
+/**
+ * Разрезает куски под курсором. Выделенные куски, которые лежат под курсором, режутся одни; если из выделенных под курсором
+ * нечего резать (выделена другая половина, закреплённая дорожка) или ничего не выделено — режется всё, что под курсором.
+ */
 export function splitAt(p: Project, t: number, onlyIds?: string[]): Project {
   let next = p
+  const cuttable = (it: Item): boolean => !lockedItem(p, it) && t > it.start + MIN_ITEM && t < itemEnd(it) - MIN_ITEM
   // связанные субтитры режутся вместе с видео: прямая резка разорвала бы связь и субтитры уехали бы при сдвиге
-  const wanted = onlyIds && new Set(onlyIds.map((id) => { const s = p.items.find((i) => i.id === id); return s?.kind === 'subs' && s.link && p.items.some((v) => v.id === s.link) ? s.link : id }))
+  const ids = onlyIds && onlyIds.map((id) => { const s = p.items.find((i) => i.id === id); return s?.kind === 'subs' && s.link && p.items.some((v) => v.id === s.link) ? s.link : id })
+  const hit = ids && p.items.some((it) => ids.includes(it.id) && cuttable(it))
+  const wanted = hit && ids ? new Set(ids) : null
   for (const it of p.items) {
     if (it.kind === 'subs' && it.link && p.items.some((v) => v.id === it.link)) continue
     if (wanted && !wanted.has(it.id)) continue
-    if (t > it.start + MIN_ITEM && t < itemEnd(it) - MIN_ITEM) next = splitItem(next, it.id, t).p
+    if (cuttable(it)) next = splitItem(next, it.id, t).p
   }
   return next
 }
