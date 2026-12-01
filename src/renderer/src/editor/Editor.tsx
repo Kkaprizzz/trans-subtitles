@@ -1550,7 +1550,12 @@ export default function Editor(p: Props): React.JSX.Element {
     }
   }, [])
 
-  const usedIds = useMemo(() => new Set(project.items.map((i) => i.mediaId)), [project.items])
+  // файл «занят» (× в «Медиа» не показывается), если он нужен общему таймлайну, рамке клипа или мини-таймлайну любого клипа,
+  // а не только тому, что открыт сейчас: иначе его можно убрать из проекта вместе с чужими кусками и клипами
+  const usedIds = useMemo(
+    () => new Set([...mainProject.items.map((i) => i.mediaId), ...mainProject.clips.flatMap((c) => [c.mediaId, ...(c.seq?.items.map((i) => i.mediaId) ?? [])]), ...project.items.map((i) => i.mediaId)]),
+    [mainProject.items, mainProject.clips, project.items]
+  )
 
   // --- библиотека баннеров (общая для проектов) ---
   useEffect(() => {
@@ -1661,7 +1666,7 @@ export default function Editor(p: Props): React.JSX.Element {
   const back = async (): Promise<void> => {
     setPlaying(false)
     try {
-      await window.api.writeProject(projectRef.current)
+      await window.api.writeProject(mainRef.current)
     } catch (e) {
       if (!window.confirm(`Не удалось сохранить: ${clean(e)}. Всё равно выйти?`)) return
     }
@@ -1670,7 +1675,7 @@ export default function Editor(p: Props): React.JSX.Element {
 
   const saveNow = async (): Promise<boolean> => {
     try {
-      await window.api.writeProject(projectRef.current)
+      await window.api.writeProject(mainRef.current)
       setSaveError(null)
       return true
     } catch (e) {
