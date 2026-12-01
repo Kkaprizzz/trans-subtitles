@@ -6,7 +6,8 @@
 import { shiftAll, cleanLook, removeMedia, projectDuration, type ClipLook, type ClipScene } from './project.ts'
 import { DEFAULT_FRAME, fitSize, isDefaultFrame, patchFrameValues, type Frame as ItemFrame } from './frame.ts'
 import { newEffect, type Effect } from './effects.ts'
-import { noKeys, sliceEffects } from './anim.ts'
+import { evalKeys, noKeys, sliceEffects } from './anim.ts'
+import { applyFaceTrack } from './mix.ts'
 import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project, type Track } from './project.ts'
 import type { ClipCandidate } from './clips.ts'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from './timeline.ts'
@@ -478,10 +479,26 @@ export function fillFrame(mw: number, mh: number, W: number, H: number, offsetX:
   return patchFrameValues(DEFAULT_FRAME, { scale: k * 100, x: ((0.5 - offsetX) * excess * 100) / W })
 }
 
+/** Сила размытого фона у старого клипа «Целиком на блюре» после переноса в мини-таймлайн. */
+export const LEGACY_BG_BLUR = 60
+
+/** Ручной сдвиг клипа (offsetX) поверх ключей X, построенных по лицу: окно кропа смещается на ту же долю, что и раньше. */
+function shiftByOffset(it: Item, mw: number, mh: number, cv: { w: number; h: number }, offsetX: number): Item {
+  if (Math.abs(offsetX - 0.5) < 1e-3 || it.keys.x.length === 0) return it
+  const fit = fitSize(mw, mh, cv.w, cv.h)
+  const x = it.keys.x.map((k) => {
+    const pw = (fit.w * (it.keys.scale.length > 0 ? evalKeys(it.keys.scale, it.frame.scale, k.t) : it.frame.scale)) / 100
+    const lim = (Math.max(0, pw - cv.w) / 2 / cv.w) * 100
+    return { ...k, v: Math.min(lim, Math.max(-lim, k.v + (((0.5 - offsetX) * (pw - cv.w)) / cv.w) * 100)) }
+  })
+  return { ...it, keys: { ...it.keys, x } }
+}
+
 /**
  * Что кладётся в мини-таймлайн клипа при первом открытии: всё, что лежит на общем таймлайне в границах рамки
- * (или, если видео с таймлайна убрано, — кусок самого файла с субтитрами). Куски файла клипа без своего кадра заполняют холст
- * клипа со сдвигом offsetX — так выглядел «Кроп» (блюр-фон и лицо переносятся отдельно).
+ * (или, если видео с таймлайна убрано, — кусок самого файла с субтитрами). Старое кадрирование клипа становится обычным «Кадром»
+ * его кусков: «Кроп» с ручным сдвигом заполняет кадр клипа, слежение за лицом — ключи положения и масштаба. («Целиком на блюре»
+ * кадр не трогает: куски лежат целиком, а размытый фон включается в настройках клипа, см. openClipScene.)
  */
 export function sceneFromMain(p: Project, c: Clip): ClipScene | null {
   const at = placement(p, c)
@@ -489,12 +506,38 @@ export function sceneFromMain(p: Project, c: Clip): ClipScene | null {
   if (!base) return null
   const cv = clipCanvas(c)
   const media = mediaOf(p, c.mediaId)
-  const items = base.items.map((it) => {
-    if (it.mediaId !== c.mediaId || (it.kind !== 'media' && it.kind !== 'freeze') || !media?.hasVideo || !plainFrame(it) || c.framing !== 'crop') return it
-    const f = fillFrame(media.width ?? cv.w, media.height ?? cv.h, cv.w, cv.h, c.offsetX)
-    return f ? { ...it, frame: f } : it
-  })
-  return { tracks: base.tracks, items, markers: [] }
+  let work = base
+  if (media?.hasVideo && c.framing === 'crop') {
+    const mw = media.width ?? cv.w
+    const mh = media.height ?? cv.h
+    for (const it of base.items) {
+      if (it.mediaId !== c.mediaId || (it.kind !== 'media' && it.kind !== 'freeze') || !plainFrame(it)) continue
+      if (it.kind === 'media' && it.face && it.face.length > 0) {
+        const r = applyFaceTrack(work, it.id, it.face, cv)
+        if (r.keyed) {
+          work = { ...r.p, items: r.p.items.map((x) => (x.id === it.id ? shiftByOffset(x, mw, mh, cv, c.offsetX) : x)) }
+          continue
+        }
+      }
+      const f = fillFrame(mw, mh, cv.w, cv.h, c.offsetX)
+      if (f) work = { ...work, items: work.items.map((x) => (x.id === it.id ? { ...x, frame: f } : x)) }
+    }
+  }
+  return { tracks: work.tracks, items: work.items, markers: [] }
+}
+
+/**
+ * Первое открытие клипа: его мини-таймлайн (копия общего) записывается в клип вместе с кадром (старые клипы — 9:16) и
+ * размытым фоном (у «Целиком на блюре»). Уже открывавшийся клип остаётся как есть. null — клип не открыть (файла нет в проекте).
+ */
+export function openClipScene(p: Project, id: string): { p: Project; scene: ClipScene } | null {
+  const c = p.clips.find((x) => x.id === id)
+  if (!c) return null
+  if (c.seq) return { p, scene: c.seq }
+  const scene = sceneFromMain(p, c)
+  if (!scene) return null
+  const look = c.framing === 'fit-blur' && c.look?.bgBlur === undefined ? cleanLook({ ...(c.look ?? {}), bgBlur: LEGACY_BG_BLUR }) : (c.look ?? null)
+  return { p: { ...p, clips: p.clips.map((k) => (k.id === id ? { ...k, seq: scene, canvas: { ...clipCanvas(k) }, look } : k)) }, scene }
 }
 
 /** Размытый фон клипа: у каждого куска-картинки на видеодорожке — копия без звука, растянутая на весь кадр и размытая, на отдельной дорожке под всеми. Только для показа и экспорта, в сцене клипа её нет. */

@@ -14,7 +14,7 @@ import type { DlTask } from '../../../shared/download'
 import type { BannerEntry } from '../../../shared/types'
 import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
-import { fromCandidates, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, sceneFromMain, withClipBackground, writeClipView } from '../../../shared/cut'
+import { fromCandidates, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
   addMarker,
@@ -1416,14 +1416,14 @@ export default function Editor(p: Props): React.JSX.Element {
   }
   /** Открыть клип: на таймлайне его мини-таймлайн (при первом открытии — копия общего в границах рамки). */
   const enterClip = (id: string): void => {
-    const m = mainRef.current
-    const c = m.clips.find((x) => x.id === id)
-    if (!c) return
-    const draft = c.seq ?? sceneFromMain(m, c)
-    if (!draft) {
+    const opened = openClipScene(mainRef.current, id)
+    if (!opened) {
       p.onError('Клип не открыть: его файла уже нет в проекте')
       return
     }
+    // первое открытие записывает копию общего таймлайна в клип (после этого он живёт сам)
+    if (opened.p !== mainRef.current) commitMain(opened.p, `open-${id}`)
+    const draft = opened.scene
     p.onError(null)
     setPlaying(false)
     setSelected([])

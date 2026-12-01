@@ -1,6 +1,6 @@
 // Мини-таймлайн клипа: кадр клипа, копия сцены, подмена проекта и запись обратно, сохранение, удаление файла.
 import assert from 'node:assert/strict'
-import { BG_TRACK, addClip, clipCanvas, withClipBackground, clipLength, clipView, duplicateClip, fillFrame, isPortrait, makeClip, newClipCanvas, patchClip, sceneFromMain, writeClipView } from './cut.ts'
+import { BG_TRACK, openClipScene, addClip, clipCanvas, withClipBackground, clipLength, clipView, duplicateClip, fillFrame, isPortrait, makeClip, newClipCanvas, patchClip, sceneFromMain, writeClipView } from './cut.ts'
 import { addMedia, insertMedia, itemEnd, newProject, removeMedia, sanitizeProject, splitAt } from './project.ts'
 import { DEFAULT_STYLE } from './timeline.ts'
 
@@ -116,5 +116,43 @@ assert.ok(copy.frame.scale > 300, 'копия растянута на весь �
 const bgIdx = withBg.tracks.findIndex((t) => t.id === BG_TRACK)
 assert.equal(withBg.tracks[bgIdx - 1].kind, 'video', 'дорожка фона идёт сразу после видеодорожек')
 assert.equal(withBg.tracks.slice(bgIdx + 1).every((t) => t.kind === 'audio'), true)
+
+// --- перенос старых клипов при первом открытии
+{
+  // «Целиком на блюре»: кадр куска не трогаем, фон — размытая копия
+  const old = patchClip(p, clip.id, { framing: 'fit-blur' })
+  const o = openClipScene(old, clip.id)
+  const oc = o.p.clips[0]
+  assert.equal(oc.seq.items[0].frame.scale, 100)
+  assert.equal(oc.look.bgBlur, 60, 'у «на блюре» включился размытый фон')
+  assert.deepEqual(oc.canvas, { w: 1080, h: 1920 })
+  // повторное открытие ничего не меняет
+  assert.equal(openClipScene(o.p, clip.id).p, o.p)
+  // уже настроенный фон не затирается
+  const kept = openClipScene(patchClip({ ...p, clips: p.clips.map((c) => ({ ...c, look: { bgBlur: 20 } })) }, clip.id, { framing: 'fit-blur' }), clip.id)
+  assert.equal(kept.p.clips[0].look.bgBlur, 20)
+  // кроп: без фона, кадр заполняет холст
+  const c0 = openClipScene(p, clip.id).p.clips[0]
+  assert.equal(c0.look ?? null, null)
+  assert.ok(c0.seq.items[0].frame.scale > 300)
+  // клип без кадра (как в старых проектах) открывается в 9:16 и запоминает его
+  const legacy = { ...p, clips: p.clips.map((c) => ({ ...c, canvas: null })) }
+  assert.deepEqual(openClipScene(legacy, clip.id).p.clips[0].canvas, { w: 1080, h: 1920 })
+  // нет файла — не открыть
+  assert.equal(openClipScene({ ...p, media: [], items: [] }, clip.id), null)
+
+  // слежение за лицом: ключи положения и масштаба (как в вертикальном проекте), ручной сдвиг клипа поверх
+  const track = [
+    { t: 10, x: 0.3, y: 0.4, w: 0.08 },
+    { t: 25, x: 0.7, y: 0.4, w: 0.08 }
+  ]
+  const withFace = { ...p, items: p.items.map((i) => ({ ...i, face: track })) }
+  const f = openClipScene(withFace, clip.id).p.clips[0].seq.items[0]
+  assert.ok(f.keys.x.length >= 2, 'по лицу построены ключи положения')
+  assert.ok(f.keys.x[0].v > f.keys.x[f.keys.x.length - 1].v, 'лицо слева → картинка сдвинута вправо, лицо справа → влево')
+  assert.ok(f.keys.scale.length >= 2, 'лицо мелкое — есть приближение')
+  const shifted = openClipScene({ ...withFace, clips: withFace.clips.map((c) => ({ ...c, offsetX: 0.9 })) }, clip.id).p.clips[0].seq.items[0]
+  assert.ok(shifted.keys.x[0].v < f.keys.x[0].v, 'ручной сдвиг вправо двигает окно кропа вправо (картинка влево)')
+}
 
 console.log('clipScene: ok')
