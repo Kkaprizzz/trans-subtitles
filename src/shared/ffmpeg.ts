@@ -47,6 +47,10 @@ export interface ExportLogInfo {
   /** параметры экспорта (кадр, кадры в секунду, формат) */
   settings: string
   when: Date
+  /** экспорт отменили (лог пишется и при отмене: по нему видно, где стояло, если экспорт завис) */
+  cancelled?: boolean
+  /** ход экспорта на момент сбоя или отмены: работали ли процессы, когда был последний отчёт о прогрессе */
+  progress?: string
 }
 
 /** Сколько знаков вывода ffmpeg попадает в лог: хвост важнее начала, но огромный лог никому не нужен. */
@@ -60,7 +64,7 @@ export function formatExportLog(i: ExportLogInfo): string {
   const err = String(i.stderr)
   const stderr = err.length > EXPORT_LOG_STDERR_MAX ? `… (начало обрезано, показаны последние ${EXPORT_LOG_STDERR_MAX} знаков)\n${err.slice(-EXPORT_LOG_STDERR_MAX)}` : err
   return [
-    `Бобина ${i.appVersion} · сбой экспорта`,
+    `Бобина ${i.appVersion} · ${i.cancelled ? 'экспорт отменён' : 'сбой экспорта'}`,
     `Время: ${i.when.toISOString()}`,
     `Что экспортировалось: ${i.title}`,
     `Ошибка: ${i.error}`,
@@ -70,6 +74,7 @@ export function formatExportLog(i: ExportLogInfo): string {
     `Процессор: ${i.cpus} потоков`,
     `Память: всего ${i.totalMemMB} МБ, свободно ${i.freeMemMB} МБ`,
     '',
+    ...(i.progress ? ['== Ход экспорта ==', i.progress, ''] : []),
     '== Параметры экспорта ==',
     i.settings,
     '',
@@ -83,4 +88,17 @@ export function formatExportLog(i: ExportLogInfo): string {
     stderr.trim() || '(пусто)',
     ''
   ].join('\n')
+}
+
+/**
+ * Последний полный отчёт ffmpeg -progress из хвоста его вывода (строки key=value, блок кончается строкой progress=…).
+ * Полного блока нет — последние строки как есть.
+ */
+export function lastProgressBlock(tail: string): string {
+  const lines = tail.split(/\r?\n/).filter((l) => l.trim() !== '')
+  const end = lines.map((l) => l.startsWith('progress=')).lastIndexOf(true)
+  if (end < 0) return lines.slice(-12).join('\n')
+  let start = end - 1
+  while (start >= 0 && !lines[start].startsWith('progress=')) start--
+  return lines.slice(start + 1, end + 1).join('\n')
 }

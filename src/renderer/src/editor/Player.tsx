@@ -6,7 +6,7 @@
  */
 import { SAFE_ZONE } from '../../../shared/stylePresets'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CLIP_H, CLIP_W, clipEffects, clipFade, clipMaster, clipStyleFor } from '../../../shared/cut'
+import { CLIP_H, CLIP_W, clipEffects, clipFade, clipFrames, clipMaster, clipStyleFor } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
 import { faceAt, faceFrameAt, faceKeys, followOffset } from '../../../shared/face'
 import { gainAt } from '../../../shared/audio'
@@ -324,7 +324,7 @@ export default function Player(p: Props): React.JSX.Element {
     if (!ctx) return
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, canvasEl.width, canvasEl.height)
-    const it = activeAt(project, time).find((i) => i.kind === 'media' && i.mediaId === view.mediaId)
+    const it = activeAt(project, time).find((i) => i.kind === 'media' && clipFrames(project, i, view.mediaId))
     const el = it ? pool.current.get(it.id)?.el : undefined
     if (!(el instanceof HTMLVideoElement) || el.readyState < 2 || !el.videoWidth) return
     const k = Math.max(canvasEl.width / el.videoWidth, canvasEl.height / el.videoHeight)
@@ -392,7 +392,7 @@ export default function Player(p: Props): React.JSX.Element {
       const el = rec.el
       if (el instanceof HTMLVideoElement) {
         // кадр клипа: куски его файла заполняют вертикаль (кроп со сдвигом) или лежат целиком поверх размытого фона
-        const framed = !!cv && it.mediaId === cv.mediaId
+        const framed = !!cv && clipFrames(p.project, it, cv.mediaId)
         el.style.objectFit = framed && cv.mode === 'crop' ? 'cover' : 'contain'
         // с треком лица окно кропа ставит лицо в центр (ручной сдвиг клипа добавляется поверх); без трека — статичный сдвиг
         let posX = cv?.offsetX ?? 0.5

@@ -15,7 +15,7 @@ import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, typ
 import { itemEnd, mediaOf, subtitleLayers, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
 import { isAudioFormat, type ClipsExportRequest, type ClipsExportResult, type ExportRequest, type ExportResult, type ProgressEvent } from '../shared/types'
-import { ffmpegErrorText } from '../shared/ffmpeg'
+import { ffmpegErrorText, lastProgressBlock } from '../shared/ffmpeg'
 import { av1InputArgs, withCodecs } from './decoder'
 import { exportEncoder, markGpuFailed } from './gpu'
 import { externalEncodeArgs, GPU_API_TITLE, gpuVideoArgs } from '../shared/gpu'
@@ -65,9 +65,19 @@ async function runFfmpeg(
   let err = ''
   let encErr = ''
   ff.stderr.on('data', (d) => (err += d))
+  // для лога: когда начали, хвост отчётов о прогрессе и когда пришёл последний, чем кончились процессы (undefined — ещё работают)
+  const startedAt = Date.now()
+  let progressTail = ''
+  let progressAt = 0
+  let ffCode: number | null | undefined
+  let encCode: number | null | undefined
+  ff.on('close', (c) => (ffCode = c))
+  enc?.on('close', (c) => (encCode = c))
   // прогресс пишет тот, кто кодирует
   const progressOut = enc ? enc.stdout : ff.stdout
   progressOut.on('data', (d: Buffer) => {
+    progressTail = (progressTail + d.toString()).slice(-4000)
+    progressAt = Date.now()
     const m = /out_time_us=(\d+)/.exec(d.toString())
     if (m) {
       const v = Math.min(1, Number(m[1]) / 1e6 / cmd.total)
@@ -98,8 +108,26 @@ async function runFfmpeg(
     ff.kill('SIGKILL')
     enc?.kill('SIGKILL')
   }
+  /** ход экспорта для лога; при отмене снимается до остановки процессов — видно, где стояло */
+  const progressNote = (): string => {
+    const ago = (t: number): string => `${((Date.now() - t) / 1000).toFixed(1)} с`
+    const state = (c: number | null | undefined): string => (c === undefined ? 'работал' : `уже завершился, код ${c}`)
+    return [
+      `с начала прошло: ${ago(startedAt)}`,
+      progressAt ? `последний отчёт о прогрессе: ${ago(progressAt)} назад` : 'отчётов о прогрессе не было',
+      `ffmpeg: ${state(ffCode)}`,
+      ...(enc ? [`кодировщик (${encoder?.ffmpeg}): ${state(encCode)}`] : []),
+      `длина ролика: ${cmd.total.toFixed(3)} с`,
+      'последний отчёт ffmpeg:',
+      lastProgressBlock(progressTail) || '(нет)'
+    ].join('\n')
+  }
+  let atCancel: string | null = null
   const watch = setInterval(() => {
-    if (cancel.cancelled) kill()
+    if (cancel.cancelled) {
+      atCancel ??= progressNote()
+      kill()
+    }
   }, 200)
   try {
     const [code, encCode] = await Promise.race([Promise.all([exited, encExited]), spawnFailed])
@@ -107,19 +135,21 @@ async function runFfmpeg(
     if (encCode !== 0) throw new Error(`ffmpeg (видеокарта): ${ffmpegErrorText(encErr || err)}`)
     if (code !== 0) throw new Error(`ffmpeg: ${ffmpegErrorText(err)}`)
   } catch (e) {
-    // сбой (не отмена): полный лог в файл — по нему можно разобраться, не имея доступа к компьютеру пользователя
-    if (!cancel.cancelled) {
-      const logPath = await writeExportLog({
-        title: diag?.title ?? (prefix.trim() || 'Экспорт'),
-        error: e instanceof Error ? e.message : String(e),
-        args: encoder ? [...cmd.args, '|', encoder.ffmpeg, ...encoder.args] : cmd.args,
-        stderr: encoder ? `${err}\n--- кодировщик (${encoder.ffmpeg}) ---\n${encErr}` : err,
-        inputs: diag?.inputs ?? [],
-        settings: diag?.settings ?? ''
-      })
-      // клипы идут пачкой: у каждого свой лог, ошибка несёт путь к нему
-      if (e instanceof Error && logPath) Object.assign(e, { logPath })
-    }
+    // полный лог в файл — по нему можно разобраться, не имея доступа к компьютеру пользователя. При отмене тоже:
+    // отменяют обычно зависший экспорт, и лог показывает, где он стоял
+    const cancelled = cancel.cancelled
+    const logPath = await writeExportLog({
+      title: diag?.title ?? (prefix.trim() || 'Экспорт'),
+      error: cancelled ? 'Отменено пользователем' : e instanceof Error ? e.message : String(e),
+      args: encoder ? [...cmd.args, '|', encoder.ffmpeg, ...encoder.args] : cmd.args,
+      stderr: encoder ? `${err}\n--- кодировщик (${encoder.ffmpeg}) ---\n${encErr}` : err,
+      inputs: diag?.inputs ?? [],
+      settings: diag?.settings ?? '',
+      cancelled,
+      progress: cancelled ? (atCancel ?? progressNote()) : progressNote()
+    })
+    // клипы идут пачкой: у каждого свой лог, ошибка несёт путь к нему
+    if (!cancelled && e instanceof Error && logPath) Object.assign(e, { logPath })
     kill()
     await Promise.all([exited, encExited])
     await rm(outPath, { force: true })

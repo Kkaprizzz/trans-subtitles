@@ -16,7 +16,7 @@ import { chat } from './llm'
 import { getPeaks } from './peaks'
 import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, writeProject } from './projectStore'
 import { exportClips, exportTimeline } from './exportTimeline'
-import { lastExportLog, resetExportLog } from './exportLog'
+import { cancelLogWritten, lastExportLog, resetExportLog, writeExportLog } from './exportLog'
 import { gpuStatus, recheckGpu } from './gpu'
 import { subtitleFontList } from './assSubs'
 import { readFontInfo } from './fontInfo'
@@ -116,7 +116,26 @@ const toWin = (channel: string, payload: unknown): void => {
   live()?.webContents.send(channel, payload)
 }
 
-const send = (e: ProgressEvent): void => toWin('progress', e)
+/** последний шаг экспорта и он же в момент отмены: если отменят, пока ffmpeg не работает (завис другой шаг), он попадёт в лог */
+let lastRenderStep: { label: string; at: number } | null = null
+let cancelStep: string | null = null
+const send = (e: ProgressEvent): void => {
+  if (e.stage === 'render') lastRenderStep = { label: e.label, at: Date.now() }
+  toWin('progress', e)
+}
+
+/** Отменить идущий экспорт (кнопка «Отменить» или закрытие окна). */
+const cancelRender = (): void => {
+  if (!renderCancel || renderCancel.cancelled) return
+  renderCancel.cancelled = true
+  cancelStep = lastRenderStep ? `«${lastRenderStep.label}», ${((Date.now() - lastRenderStep.at) / 1000).toFixed(1)} с назад` : 'шагов ещё не было'
+}
+
+/** Отмена, когда ffmpeg не работал (его лог не записан): короткий лог хотя бы с последним шагом экспорта. */
+async function logCancelOutsideFfmpeg(title: string): Promise<void> {
+  if (!renderCancel?.cancelled || cancelLogWritten()) return
+  await writeExportLog({ title, error: 'Отменено пользователем', cancelled: true, args: [], stderr: '', inputs: [], settings: '', progress: `ffmpeg в момент отмены не работал\nпоследний шаг: ${cancelStep ?? 'неизвестно'}` })
+}
 
 function createWindow(): void {
   win = new BrowserWindow({
@@ -169,7 +188,7 @@ function createWindow(): void {
     if (choice === 0) return
     closing = true
     if (uploading) cancelPublish()
-    if (renderCancel) renderCancel.cancelled = true
+    cancelRender()
     // ждём, пока ffmpeg остановится и недописанные файлы удалятся (не дольше 8 с), и закрываем окно по-настоящему
     void (async () => {
       for (let i = 0; i < 80 && (renderCancel !== null || publishing()); i++) await new Promise((r) => setTimeout(r, 100))
@@ -255,9 +274,7 @@ function registerIpc(): void {
     return openMedia(file)
   })
 
-  ipcMain.handle('render:cancel', () => {
-    if (renderCancel) renderCancel.cancelled = true
-  })
+  ipcMain.handle('render:cancel', () => cancelRender())
   ipcMain.handle('update:install', () => installUpdate())
   ipcMain.handle('app:reveal', (_e, path: string) => shell.showItemInFolder(path))
 
@@ -567,11 +584,15 @@ function registerIpc(): void {
       out = extname(r.filePath).toLowerCase() === `.${ext}` ? r.filePath : `${r.filePath}.${ext}`
     }
     renderCancel = { cancelled: false }
+    lastRenderStep = null
     try {
       const r = await exportTimeline(clean, req, out, send, renderCancel)
       // на YouTube уходит только обычное видео: не звук, не оверлей субтитров и не мастер-копия ProRes
       if (req.format === 'h264') await registerPublishFiles([r.path])
       return r
+    } catch (e) {
+      await logCancelOutsideFfmpeg('Экспорт таймлайна')
+      throw e
     } finally {
       renderCancel = null
     }
@@ -664,10 +685,14 @@ function registerIpc(): void {
     }
     const dir = freeDir(join(parent, `${slug(clean.name) || 'Проект'} — клипы`))
     renderCancel = { cancelled: false }
+    lastRenderStep = null
     try {
       const r = await exportClips(clean, { clipIds: ids, quality: req.quality, burnSubtitles: req.burnSubtitles !== false, writeText: req.writeText !== false }, dir, send, renderCancel)
       await registerPublishFiles(r.files)
       return r
+    } catch (e) {
+      await logCancelOutsideFfmpeg('Экспорт клипов')
+      throw e
     } finally {
       renderCancel = null
     }

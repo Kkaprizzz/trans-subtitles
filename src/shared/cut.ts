@@ -356,6 +356,21 @@ export interface FaceFollow {
   srcH?: number
 }
 
+/**
+ * Кусок уже скадрирован вручную под вертикаль: проект вертикальный, а у куска свой «Кадр» — масштаб, сдвиг, кроп или ключи
+ * масштаба/положения (зеркало, прозрачность и эффекты не в счёт). Такой кусок идёт в клип ровно как на таймлайне:
+ * кроп или блюр клипа и трекинг лица его не трогают (иначе кроп растягивал картинку на весь кадр, а сверху ложились
+ * ещё и его 316 % — клип выходил втрое ближе, чем в редакторе).
+ */
+export function ownFraming(p: Pick<Project, 'canvas'>, it: Pick<Item, 'frame' | 'keys'>): boolean {
+  if (!p.canvas || p.canvas.h <= p.canvas.w) return false
+  const f = it.frame
+  return f.scale !== 100 || f.x !== 0 || f.y !== 0 || f.cl !== 0 || f.cr !== 0 || f.ct !== 0 || f.cb !== 0 || it.keys.x.length > 0 || it.keys.y.length > 0 || it.keys.scale.length > 0
+}
+
+/** Кадрируется ли кусок кадром клипа (кроп/блюр): он из файла клипа и не скадрирован вручную (см. ownFraming). */
+export const clipFrames = (p: Pick<Project, 'canvas'>, it: Pick<Item, 'mediaId' | 'frame' | 'keys'>, mediaId: string): boolean => it.mediaId === mediaId && !ownFraming(p, it)
+
 export function framingChain(input: string, output: string, framing: Framing, offsetX: number, W: number, H: number, tag: string, follow?: FaceFollow): string[] {
   const w = even(W)
   const h = even(H)

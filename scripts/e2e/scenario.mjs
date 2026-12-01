@@ -48,7 +48,10 @@ try {
   check((await items()) === 2, 'видео и звук лежат на таймлайне (звук первым файлом тоже)')
 
   // 2. разрезание и удаление со сдвигом: звук и видео режутся вместе под курсором
-  cdp('click', '300', '793') // линейка: курсор в начале видео
+  // линейка: курсор в начале видео. Место берём у самой линейки: над ней панель инструментов, и клик по зашитым
+  // координатам после смены раскладки попадал в кнопку «Стоп-кадр»
+  const ruler = evalJs("(()=>{const r=document.querySelector('.tr-ruler').getBoundingClientRect(); return [Math.round(r.left+144), Math.round(r.top+r.height/2)]})()")
+  cdp('click', String(ruler[0]), String(ruler[1]))
   cdp('key', 'Home')
   cdp('key', 'ArrowRight', 'shift') // +1 с
   cdp('key', 'KeyS')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { AV1_FALLBACK, EXPORT_LOG_STDERR_MAX, ffmpegErrorText, formatExportLog, needsAv1Fallback } from './ffmpeg.ts'
+import { AV1_FALLBACK, EXPORT_LOG_STDERR_MAX, ffmpegErrorText, formatExportLog, lastProgressBlock, needsAv1Fallback } from './ffmpeg.ts'
 import { buildExport } from './exportGraph.ts'
 import { addMedia, insertMedia, newProject, setTrack } from './project.ts'
 
@@ -71,4 +71,17 @@ console.log('ffmpeg.ts: все проверки прошли')
   const big = formatExportLog({ ...base, stderr: 'x'.repeat(EXPORT_LOG_STDERR_MAX + 5000) + 'КОНЕЦ' })
   assert.ok(big.includes('КОНЕЦ') && big.includes('начало обрезано') && big.length < EXPORT_LOG_STDERR_MAX + 3000, 'длинный вывод обрезается, хвост остаётся')
   assert.ok(formatExportLog({ ...base, stderr: '', inputs: [] }).includes('(пусто)'))
+  // отмена: свой заголовок и ход экспорта (где стояло)
+  const c = formatExportLog({ ...base, cancelled: true, error: 'Отменено пользователем', progress: 'ffmpeg: работал\nprogress=end' })
+  assert.ok(c.includes('экспорт отменён') && !c.includes('сбой экспорта') && c.includes('== Ход экспорта ==') && c.includes('progress=end'))
+  assert.ok(!log.includes('== Ход экспорта =='), 'без сведений о ходе — без раздела')
+}
+
+// --- последний полный отчёт -progress из хвоста вывода
+{
+  const tail = 'frame=10\nout_time_us=100\nprogress=continue\nframe=20\nout_time_us=200\nprogress=continue\nframe=30\nout_time_us=300\nprogress=end\n'
+  assert.equal(lastProgressBlock(tail), 'frame=30\nout_time_us=300\nprogress=end')
+  assert.equal(lastProgressBlock('frame=20\nout_time_us=200\nprogress=continue\nframe=21\nout_ti'), 'frame=20\nout_time_us=200\nprogress=continue', 'недописанный блок не берём')
+  assert.equal(lastProgressBlock('a=1\nb=2'), 'a=1\nb=2', 'без progress= — строки как есть')
+  assert.equal(lastProgressBlock(''), '')
 }

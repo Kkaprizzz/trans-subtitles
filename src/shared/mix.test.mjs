@@ -347,13 +347,13 @@ void subsOf
   }
   const e2 = gx(at2.p)
   near(e2.total, 20, 'длина экспорта: первый 10 с, второй 10 с')
-  assert.match(e2.g, /setpts=\(PTS-STARTPTS\)\/2\.0000\+0\.000\/TB\[v0\];\[v0\]fps=25\[w0\]/, 'картинка: время сжато, частота проекта — в конце цепочки куска')
+  assert.match(e2.g, /setpts=\(PTS-STARTPTS\)\/2\.0000\+0\.000\/TB\[v0\];\[v0\]fps=25,tpad=stop_mode=clone:stop=2\[w0\]/, 'картинка: время сжато, частота проекта — в конце цепочки куска')
   assert.match(e2.g, /atempo=2\.0000/, 'звук: atempo')
   const ia2 = e2.args.indexOf('/a.mp4')
   assert.deepEqual(e2.args.slice(ia2 - 5, ia2), ['-ss', '0.000', '-t', '20.000', '-i'], 'вход режется по файлу')
   assert.match(gx(slow.p).g, /atempo=0\.5000/)
   assert.doesNotMatch(gx(q).g, /atempo/, 'на скорости 1 всё как раньше')
-  assert.match(gx(q).g, /setsar=1,setpts=PTS-STARTPTS\+[\d.]+\/TB\[v0\];\[v0\]fps=25\[w0\];\[base\]\[w0\]overlay/, 'на скорости 1 — сдвиг времени, частота в конце')
+  assert.match(gx(q).g, /setsar=1,setpts=PTS-STARTPTS\+[\d.]+\/TB\[v0\];\[v0\]fps=25,tpad=stop_mode=clone:stop=2\[w0\];\[base\]\[w0\]overlay/, 'на скорости 1 — сдвиг времени, частота в конце')
   assert.equal(tempoFilter(0.25), 'atempo=0.5000,atempo=0.5000')
   assert.equal(tempoFilter(4), 'atempo=2.0000,atempo=2.0000')
   assert.equal(tempoFilter(0.75), 'atempo=0.7500')
@@ -501,6 +501,9 @@ void subsOf
   const x = gf(e1.p)
   assert.match(x.g, /trim=end_frame=1,setpts=PTS-STARTPTS,fps=25,loop=loop=74:size=1:start=0,setpts=PTS-STARTPTS\+10\.000\/TB/, 'стоп-кадр 3 с = 75 кадров')
   assert.match(x.g, /gblur=sigma=14\.40:steps=2/, 'блюр 50% от высоты 720')
+  // каждый кусок (и стоп-кадр без lateFps) продлён на 2 кадра перед наложением: иначе на стыке проглядывал чёрный фон
+  const pads = [...x.g.matchAll(/\[v(\d+)\](?:fps=25,)?tpad=stop_mode=clone:stop=2\[w\1\]/g)].length
+  assert.equal(pads, (x.g.match(/\]overlay=/g) ?? []).length, 'каждое наложение куска идёт с хвостом в 2 кадра')
   assert.equal((x.g.match(/\[\d+:a\]/g) ?? []).length, 4, 'звук: левая, правая, хвост и музыка; у стоп-кадра звука нет')
   const ifz = x.args.findIndex((a, i) => a === '-t' && x.args[i + 1] === '0.5')
   assert.ok(ifz > 0 && x.args[ifz - 2] === '-ss' && x.args[ifz - 1] === '10.000', 'вход стоп-кадра: -ss 10.000 -t 0.5')

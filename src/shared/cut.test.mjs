@@ -13,6 +13,8 @@ import {
   clipSubtitleStyle,
   clipSourceProject,
   clipText,
+  clipFrames,
+  ownFraming,
   cropProject,
   deleteClip,
   framingChain,
@@ -156,8 +158,30 @@ let cmd = buildExport(cp, { ...opts, framing: { mediaId: pod, mode: 'crop', offs
 let g = allGraphs(cmd.args)
 assert.equal(cmd.total, 30, 'длина ролика = длине рамки')
 assert.match(g, /scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920:\(iw-ow\)\*0\.2500/, 'подкаст обрезан в вертикаль со сдвигом')
-assert.match(g, /scale=1080:1920:force_original_aspect_ratio=decrease,setsar=1,setpts=PTS-STARTPTS\+10\.000\/TB\[v1\];\[v1\]fps=30\[w1\]/, 'оверлей вписан как обычно, частота проекта — в конце цепочки')
+assert.match(g, /scale=1080:1920:force_original_aspect_ratio=decrease,setsar=1,setpts=PTS-STARTPTS\+10\.000\/TB\[v1\];\[v1\]fps=30,tpad=stop_mode=clone:stop=2\[w1\]/, 'оверлей вписан как обычно, частота проекта — в конце цепочки')
 assert.match(g, /\[0:v\]setpts=PTS-STARTPTS\+0\.000\/TB\[r0\];\[r0\]scale=1080:1920:force_original_aspect_ratio=increase/, 'кадрирование клипа идёт по кадрам файла, без размножения до частоты проекта')
+// вертикальный проект, кусок с ручным «Кадром» (316 % — заполнить вертикаль горизонтальным видео): в клипе — как на таймлайне,
+// кроп клипа поверх не ложится (иначе клип выходил втрое ближе, чем в редакторе)
+{
+  const vpod = cp.items.find((i) => i.kind === 'media' && i.mediaId === pod)
+  const zoomed = { ...cp, canvas: { w: 1080, h: 1920 }, items: cp.items.map((i) => (i.id === vpod.id ? { ...i, frame: { ...i.frame, scale: 316 } } : i)) }
+  assert.equal(ownFraming(zoomed, zoomed.items.find((i) => i.id === vpod.id)), true)
+  assert.equal(clipFrames(zoomed, zoomed.items.find((i) => i.id === vpod.id), pod), false)
+  const gz = allGraphs(buildExport(zoomed, { ...opts, framing: { mediaId: pod, mode: 'crop', offsetX: 0.5 } }, '/o.mp4').args)
+  assert.doesNotMatch(gz, /force_original_aspect_ratio=increase/, 'ручной кадр в вертикальном проекте: без кропа клипа')
+  assert.match(gz, /\[0:v\]scale=1080:1920:force_original_aspect_ratio=decrease/, 'вписан, как на таймлайне')
+  // тот же кусок без ручного кадра — кадрируется клипом, как раньше
+  const plain = { ...zoomed, items: cp.items }
+  assert.equal(clipFrames(plain, vpod, pod), true)
+  assert.match(allGraphs(buildExport(plain, { ...opts, framing: { mediaId: pod, mode: 'crop', offsetX: 0.5 } }, '/o.mp4').args), /force_original_aspect_ratio=increase/)
+  // ключи положения — тоже ручной кадр; зеркало и прозрачность — нет
+  assert.equal(ownFraming(zoomed, { ...vpod, keys: { ...vpod.keys, x: [{ t: 0, v: 10 }] } }), true)
+  assert.equal(ownFraming(zoomed, { ...vpod, frame: { ...vpod.frame, flipH: 1, opacity: 50 } }), false)
+  // горизонтальный проект: ручной кадр составлен под 16:9, кроп клипа нужен
+  const wide = { ...zoomed, canvas: { w: 1920, h: 1080 } }
+  assert.equal(clipFrames(wide, wide.items.find((i) => i.id === vpod.id), pod), true)
+  assert.match(allGraphs(buildExport(wide, { ...opts, framing: { mediaId: pod, mode: 'crop', offsetX: 0.5 } }, '/o.mp4').args), /force_original_aspect_ratio=increase/)
+}
 cmd = buildExport(cp, { ...opts, framing: { mediaId: pod, mode: 'fit-blur', offsetX: 0.5 } }, '/o.mp4')
 g = allGraphs(cmd.args)
 assert.match(g, /boxblur/, 'блюр-фон')

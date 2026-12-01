@@ -11,7 +11,7 @@ import { animExpr, isAnimated, keysExpr, type Expr } from './anim.ts'
 import { gainExpr, gainPeak } from './audio.ts'
 import { effectFilters } from './effects.ts'
 import { fitSize, flipFilters, frameFilters, isStillFrame } from './frame.ts'
-import { framingChain, type FaceFollow } from './cut.ts'
+import { clipFrames, framingChain, type FaceFollow } from './cut.ts'
 import { faceKeys, type CropGeom } from './face.ts'
 import { itemDur, itemEnd, itemTrackKind, mediaOf, projectDuration, type Framing, type Project } from './project.ts'
 import { even } from './num.ts'
@@ -124,6 +124,9 @@ const retime = (speed: number, start: string, fps: number): string =>
  */
 const shiftOnly = (speed: number, start: string): string =>
   Math.abs(speed - 1) < 1e-6 ? `setpts=PTS-STARTPTS+${start}/TB` : `setpts=(PTS-STARTPTS)/${speed.toFixed(4)}+${start}/TB`
+
+/** Продление куска за его край на два кадра (повтор последнего), см. buildExport. */
+const TAIL_PAD = 'tpad=stop_mode=clone:stop=2'
 
 /** Стоп-кадр: один кадр размножается на всю длину куска (len секунд) и встаёт на своё время. */
 const freezeTiming = (len: number, start: string, fps: number): string => {
@@ -260,7 +263,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
         z: trackIdx.get(it.trackId) ?? 0,
         sort: it.start,
         apply: () => {
-          const framed = o.framing && o.framing.mediaId === it.mediaId
+          const framed = !!o.framing && clipFrames(p, it, o.framing.mediaId)
           // эффекты кладутся на готовый кадр куска (после вписывания/кадрирования): сила блюра считается от высоты кадра
           const fx = effectFilters(it.effects, H)
           // размер вписанной картинки в кадре (для кропа и положения); у кадрированного клипа картинка занимает весь кадр
@@ -305,11 +308,11 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
             cur = nx
           }
           if (tail.length) graph.push(`[${cur}]${tail.join(',')}[v${k}]`)
-          let layerOut = `v${k}`
-          if (lateFps) {
-            graph.push(`[v${k}]fps=${o.fps}[w${k}]`)
-            layerOut = `w${k}`
-          }
+          // Последний кадр куска повторяется ещё TAIL_PAD раз: поток иначе кончается на долю кадра раньше своего окна
+          // (стоп-кадр — ровно на кадр, кусок с частотой ниже проекта — на долю кадра), и в эту щель на стыке
+          // проглядывал чёрный фон. Лишнее за краем отсекает enable — картинка в пределах куска та же.
+          graph.push(`[v${k}]${lateFps ? `fps=${o.fps},` : ''}${TAIL_PAD}[w${k}]`)
+          const layerOut = `w${k}`
           const pos = ff ? `x='${ff.x}':y='${ff.y}'` : 'x=(W-w)/2:y=(H-h)/2'
           graph.push(`[${last}][${layerOut}]overlay=${pos}:eof_action=pass:enable='between(t,${s},${e})'[o${k}]`)
           last = `o${k}`

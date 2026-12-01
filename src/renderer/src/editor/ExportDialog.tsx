@@ -41,6 +41,8 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
   // файл с подробностями сбоя ffmpeg (если он был записан)
   const [log, setLog] = useState<string | null>(null)
+  /** экспорт отменили: в окне «Экспорт отменён» и лог (по нему видно, где стоял зависший экспорт) */
+  const [cancelled, setCancelled] = useState(false)
   const [result, setResult] = useState<ExportResult | null>(null)
   const [clipsResult, setClipsResult] = useState<ClipsExportResult | null>(null)
   // режим «Папка клипов»: список рамок с галочками (по умолчанию — включённые и стоящие на таймлайне)
@@ -86,13 +88,18 @@ export default function ExportDialog(p: Props): React.JSX.Element {
   /** Ошибка экспорта; для сбоя ffmpeg рядом появляется «Показать лог». */
   const fail = (e: unknown): void => {
     const msg = clean(e)
-    if (msg === 'Отменено') return
+    if (msg === 'Отменено') {
+      setCancelled(true)
+      void window.api.exportLog().then(setLog, () => {})
+      return
+    }
     setError(msg)
     void window.api.exportLog().then(setLog, () => {})
   }
 
   const runClips = async (): Promise<void> => {
     setError(null)
+    setCancelled(false)
     setLog(null)
     setCanPublish(false)
     setResult(null)
@@ -136,6 +143,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
 
   const run = async (): Promise<void> => {
     setError(null)
+    setCancelled(false)
     setLog(null)
     setCanPublish(false)
     setResult(null)
@@ -234,6 +242,19 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                   </span>
                   <span className="mono dim">{p.progress.label}</span>
                 </div>
+              )}
+              {cancelled && (
+                <p className="hint">
+                  Экспорт отменён.
+                  {log && (
+                    <>
+                      {' '}
+                      <button className="link" onClick={() => void window.api.revealFile(log)}>
+                        Показать лог
+                      </button>
+                    </>
+                  )}
+                </p>
               )}
               {error && (
                 <p className="hint warn">
@@ -345,6 +366,19 @@ export default function ExportDialog(p: Props): React.JSX.Element {
               </span>
               <span className="mono dim">{p.progress.label}</span>
             </div>
+          )}
+          {cancelled && (
+            <p className="hint">
+              Экспорт отменён.
+              {log && (
+                <>
+                  {' '}
+                  <button className="link" onClick={() => void window.api.revealFile(log)}>
+                    Показать лог
+                  </button>
+                </>
+              )}
+            </p>
           )}
           {error && (
                 <p className="hint warn">
