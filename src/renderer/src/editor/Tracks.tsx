@@ -16,7 +16,7 @@ import { gainAt } from '../../../shared/audio'
 import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
 import { shapeLabel } from '../../../shared/shape'
-import { itemGainAt, addGainPoint, addKeysAtTime, attachAudio, canHaveEffects, canJoin, deleteGainPoint, deleteKeysAtTime, detachAudio, hasSound, insertFreeze, joinWithNeighbor, keyTimes, moveGainPoint, moveKeysAtTime, setBaseVolume, setEaseAtTime, setFreezeLength, toggleFlip } from '../../../shared/mix'
+import { itemGainAt, addGainPoint, addKeysAtTime, attachAudio, canHaveEffects, canJoin, deleteGainPoint, deleteKeysAtTime, detachAudio, hasSound, joinWithNeighbor, keyTimes, moveGainPoint, moveKeysAtTime, setBaseVolume, setEaseAtTime, setFreezeLength, toggleFlip } from '../../../shared/mix'
 import { clipLength, deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
 import {
   MARKER_COLORS,
@@ -106,6 +106,11 @@ interface Props {
   onCut(): void
   onPaste(): void
   onDuplicate(): void
+  /** стоп-кадр на этом куске (в точке курсора): Editor сам спросит, если рядом разрез */
+  onFreeze(itemId: string): void
+  /** соединить выделенные куски (Ctrl+J) и можно ли это сейчас */
+  onJoin(): void
+  joinOk: boolean
   /** внешняя команда «показать всё» — меняется счётчик */
   fitTick: number
   zoomTick: { n: number; factor: number }
@@ -909,11 +914,7 @@ function Tracks(p: Props): React.JSX.Element {
       out.push({
         label: 'Стоп-кадр',
         key: 'Shift+S',
-        run: () => {
-          const r = insertFreeze(pr, it.id, p.time)
-          if (r.error) say(r.error)
-          else p.onCommit(r.p)
-        }
+        run: () => p.onFreeze(it.id)
       })
     }
     // режет всегда по курсору воспроизведения (как клавиша S), поэтому пункт есть, только когда курсор внутри куска
@@ -928,8 +929,11 @@ function Tracks(p: Props): React.JSX.Element {
         }
       })
     }
+    // два и больше выделенных куска: одна строка «Соединить выделенные» вместо выбора стороны
+    const several = p.selected.length >= 2 && p.selected.includes(it.id)
+    if (several && p.joinOk) out.push({ label: 'Соединить выделенные', key: 'Ctrl+J', run: p.onJoin })
     for (const side of ['left', 'right'] as const) {
-      if (!canJoin(pr, it.id, side)) continue
+      if (several || !canJoin(pr, it.id, side)) continue
       out.push({
         label: side === 'left' ? 'Соединить с левым' : 'Соединить с правым',
         key: 'Ctrl+J',

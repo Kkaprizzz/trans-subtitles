@@ -5,7 +5,7 @@
 import { errorText as clean } from '../../../shared/errors'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { fmtTime, plural } from '../format'
-import { addEffect, applyFaceTrack, canHaveEffects, copyItems, dropOnTimeline, duplicateItems, hasFrameCrop, insertFreeze, insertText, joinSelected, pasteItems, patchPlate, patchShape, setGainLine, setPropAt, toggleFlip, type ClipEntry, type DropSpec } from '../../../shared/mix'
+import { addEffect, applyFaceTrack, canHaveEffects, copyItems, dropOnTimeline, duplicateItems, freezeNearCut, hasFrameCrop, insertFreeze, insertText, joinSelected, pasteItems, patchPlate, patchShape, setGainLine, setPropAt, toggleFlip, type ClipEntry, type DropSpec } from '../../../shared/mix'
 import { hasKeys } from '../../../shared/anim'
 import { SAFE_ZONE_UI } from '../../../shared/stylePresets'
 import type { ShapeKind } from '../../../shared/shape'
@@ -41,6 +41,7 @@ import {
   setTlWordTiming,
   sourceTime,
   splitAt,
+  splitProblem,
   subsTargets,
   subtitleLayers,
   timelineWordRefs,
@@ -209,7 +210,8 @@ const I = {
   freeze: 'M4 5h16v14H4zM10 9v6M14 9v6',
   text: 'M5 6h14M12 6v13M9 19h6',
   flipH: 'M12 3v18M10 7l-6 5 6 5zM14 7l6 5-6 5z',
-  flipV: 'M3 12h18M7 10l5-6 5 6zM7 14l5 6 5-6z'
+  flipV: 'M3 12h18M7 10l5-6 5 6zM7 14l5 6 5-6z',
+  join: 'M3 12h6M15 12h6M9 7v10M15 7v10'
 }
 
 export default function Editor(p: Props): React.JSX.Element {
@@ -755,12 +757,16 @@ export default function Editor(p: Props): React.JSX.Element {
   // --- правки ---
   const split = useCallback(() => {
     const next = splitAt(projectRef.current, time, selected.length ? selected : undefined)
+    if (next === projectRef.current) {
+      // молча ничего не делать нельзя: говорим, почему резать нечего
+      p.onError(splitProblem(projectRef.current, time))
+      return
+    }
+    p.onError(null)
     commit(next)
     // после резки выделение снимается: следующая резка снова берёт то, что под курсором
-    if (next !== projectRef.current) {
-      setSelected([])
-      setSubsSel(false)
-    }
+    setSelected([])
+    setSubsSel(false)
   }, [commit, time, selected])
   /** Delete при выбранных дорожках и невыбранных кусках: дорожки уходят вместе с кусками (спрашиваем, если куски есть). */
   const delTracks = useCallback((): void => {
@@ -796,18 +802,10 @@ export default function Editor(p: Props): React.JSX.Element {
   }, [commit, selectedTrack, selected, time])
   // Shift+S: разрезать по курсору и вставить стоп-кадр. Берёт выделенный кусок видео под курсором, иначе кусок на выбранной
   // дорожке, иначе на самой нижней видеодорожке.
-  const freezeHere = (): void => {
-    const pr = projectRef.current
-    const cand = pr.items.filter(
-      (i) => i.kind === 'media' && itemTrackKind(pr, i) === 'video' && !!mediaOf(pr, i.mediaId)?.hasVideo && time >= i.start - 1e-6 && time <= itemEnd(i) + 1e-6
-    )
-    const order = (i: (typeof cand)[number]): number => pr.tracks.findIndex((t) => t.id === i.trackId)
-    const it = cand.find((i) => selected.includes(i.id)) ?? cand.find((i) => i.trackId === selectedTrack) ?? [...cand].sort((a, b) => order(b) - order(a))[0]
-    if (!it) {
-      p.onError('Поставь курсор на кусок видео, чтобы вставить стоп-кадр')
-      return
-    }
-    const r = insertFreeze(pr, it.id, time)
+  /** Окно «Стоп-кадр рядом с разрезом»: курсор у самого края куска, за которым стык или дырка (новый разрез или существующий). */
+  const [freezeAsk, setFreezeAsk] = useState<{ itemId: string; t: number; near: NonNullable<ReturnType<typeof freezeNearCut>> } | null>(null)
+  const doFreeze = (itemId: string, t: number, cut: 'edge' | 'new'): void => {
+    const r = insertFreeze(projectRef.current, itemId, t, undefined, cut)
     if (r.error) {
       p.onError(r.error)
       return
@@ -816,6 +814,26 @@ export default function Editor(p: Props): React.JSX.Element {
     commit(r.p)
     setSelected([r.id])
     setSelectedClip(null)
+    if (r.cutAtEdge) flash('Курсор вплотную к краю: нового разреза не сделать, стоп-кадр встал на существующий')
+  }
+  const freezeHere = (itemId?: string): void => {
+    const pr = projectRef.current
+    const cand = pr.items.filter(
+      (i) => i.kind === 'media' && itemTrackKind(pr, i) === 'video' && !!mediaOf(pr, i.mediaId)?.hasVideo && time >= i.start - 1e-6 && time <= itemEnd(i) + 1e-6
+    )
+    const order = (i: (typeof cand)[number]): number => pr.tracks.findIndex((t) => t.id === i.trackId)
+    const it = (itemId ? cand.find((i) => i.id === itemId) : undefined) ?? cand.find((i) => selected.includes(i.id)) ?? cand.find((i) => i.trackId === selectedTrack) ?? [...cand].sort((a, b) => order(b) - order(a))[0]
+    if (!it) {
+      p.onError('Поставь курсор на кусок видео, чтобы вставить стоп-кадр')
+      return
+    }
+    const near = freezeNearCut(pr, it.id, time)
+    if (near) {
+      setPlaying(false)
+      setFreezeAsk({ itemId: it.id, t: time, near })
+      return
+    }
+    doFreeze(it.id, time, 'edge')
   }
   /** Ставит надпись на курсор (3 с) на самую верхнюю свободную видеодорожку; styleId — готовый стиль. */
   const addTextHere = (styleId = 'text'): void => {
@@ -942,7 +960,8 @@ export default function Editor(p: Props): React.JSX.Element {
     p.onError(null)
     commit(r.p)
     if (r.id) setSelected([r.id])
-    flash(r.joined > 1 ? `Соединено стыков: ${r.joined}` : 'Куски соединены')
+    const gap = r.closedGap ? `, дырка ${r.closedGap.toFixed(2).replace('.', ',')} с закрыта` : ''
+    flash(r.joined > 1 ? `Соединено стыков: ${r.joined}${gap}` : `Куски соединены${gap}`)
   }
   const undo = (): void => dispatch({ type: 'undo' })
   const redo = (): void => dispatch({ type: 'redo' })
@@ -960,7 +979,7 @@ export default function Editor(p: Props): React.JSX.Element {
     const onKey = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement | null
       if (el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !['range', 'checkbox', 'button'].includes((el as HTMLInputElement).type)))) return
-      if (exportOpen || clipsOpen || pauseIds || faceItemId || dlOpen || p.blocked) return
+      if (exportOpen || clipsOpen || pauseIds || faceItemId || dlOpen || freezeAsk || p.blocked) return
       if (e.code === 'Escape' && markerPopId) {
         setMarkerPopId(null)
         return
@@ -1163,6 +1182,8 @@ export default function Editor(p: Props): React.JSX.Element {
   useEffect(() => {
     if (selected.length > 0 || selectedClip) setSelectedJoin(null)
   }, [selected, selectedClip])
+  /** кнопка «Соединить» активна, когда выделенное можно склеить (две соседние части одного файла; дырку между ними закроем) */
+  const joinOk = useMemo(() => selected.length > 0 && !joinSelected(project, selected).error, [project, selected])
   const joinInfo = useMemo(() => (selectedJoin ? joins(project).find((j) => j.id === selectedJoin) ?? null : null), [project, selectedJoin])
   const selectJoin = (id: string | null): void => {
     setSelectedJoin(id)
@@ -1718,7 +1739,7 @@ export default function Editor(p: Props): React.JSX.Element {
     delRipple: () => del(true),
     join: joinSel,
     cancelWork,
-    freeze: freezeHere,
+    freeze: () => freezeHere(),
     addText: () => addTextHere(),
     copy: copySel,
     cut: cutSel,
@@ -1939,7 +1960,10 @@ export default function Editor(p: Props): React.JSX.Element {
           <button className="btn ghost" onClick={split} disabled={project.items.length === 0} title="Разрезать по курсору (S)">
             <Icon d={I.split} /> Разрезать
           </button>
-          <button className="btn ghost" onClick={freezeHere} disabled={project.items.length === 0} title="Разрезать по курсору и вставить стоп-кадр на 3 с (Shift+S)">
+          <button className="btn ghost" onClick={joinSel} disabled={!joinOk} title={joinOk ? 'Соединить выделенные куски в один (Ctrl+J)' : 'Выдели два соседних куска одного файла (Ctrl или Shift + щелчок)'}>
+            <Icon d={I.join} /> Соединить
+          </button>
+          <button className="btn ghost" onClick={() => freezeHere()} disabled={project.items.length === 0} title="Разрезать по курсору и вставить стоп-кадр на 3 с (Shift+S)">
             <Icon d={I.freeze} /> Стоп-кадр
           </button>
           <button className="btn ghost" onClick={() => addTextHere()} title="Поставить надпись на курсор на 3 с">
@@ -2033,6 +2057,9 @@ export default function Editor(p: Props): React.JSX.Element {
           onCut={cutSel}
           onPaste={pasteHere}
           onDuplicate={duplicateSel}
+          onFreeze={(id) => freezeHere(id)}
+          onJoin={joinSel}
+          joinOk={joinOk}
           fitTick={fitTick}
           zoomTick={zoomTick}
         />
@@ -2084,6 +2111,61 @@ export default function Editor(p: Props): React.JSX.Element {
             setLeftTab('media')
           }}
         />
+      )}
+      {freezeAsk && (
+        <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && setFreezeAsk(null)}>
+          <div
+            className="modal"
+            role="dialog"
+            aria-label="Стоп-кадр рядом с разрезом"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation()
+                setFreezeAsk(null)
+              }
+            }}
+          >
+            <div className="pane-head">
+              <span>Стоп-кадр рядом с разрезом</span>
+              <button className="btn icon small" onClick={() => setFreezeAsk(null)} aria-label="Закрыть">
+                ×
+              </button>
+            </div>
+            <div className="modal-body">
+              <p>
+                Курсор в {freezeAsk.near.dist.toFixed(2).replace('.', ',')} с от {freezeAsk.near.side === 'end' ? 'конца' : 'начала'} куска, за этим краем{' '}
+                {freezeAsk.near.hole > 0.005 ? `дырка ${freezeAsk.near.hole.toFixed(2).replace('.', ',')} с` : 'стык с другим куском'}. Куда вставить стоп-кадр?
+              </p>
+              <p className="hint">Новый разрез: режем ровно по курсору, у края останется обрезок в {freezeAsk.near.dist.toFixed(2).replace('.', ',')} с. Существующий: стоп-кадр встанет на край куска без нового разреза.</p>
+            </div>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setFreezeAsk(null)}>
+                Отмена
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  const a = freezeAsk
+                  setFreezeAsk(null)
+                  doFreeze(a.itemId, a.t, 'edge')
+                }}
+              >
+                В существующий разрез
+              </button>
+              <button
+                className="btn primary"
+                autoFocus
+                onClick={() => {
+                  const a = freezeAsk
+                  setFreezeAsk(null)
+                  doFreeze(a.itemId, a.t, 'new')
+                }}
+              >
+                Новый разрез по курсору
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {exportOpen && <ExportDialog project={mainProject} progress={progress} onlyClip={exportClipId ?? undefined} onClose={() => setExportOpen(false)} onBusy={setExporting} onPublish={() => (setExportOpen(false), p.onOpenPublish())} />}
     </main>

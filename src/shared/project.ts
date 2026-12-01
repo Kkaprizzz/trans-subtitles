@@ -258,6 +258,8 @@ export interface Project {
 
 /** Короче этого кусок не сделать: его не схватить мышью. */
 export const MIN_ITEM = 0.1
+/** Самый короткий кусок, который переживёт сохранение (новый разрез стоп-кадра у самого края даёт обрезок в 1–2 кадра). */
+export const MIN_PIECE = 0.01
 /** Короче этого рамку клипа не сделать: иначе её не схватить мышью и не посмотреть. */
 export const MIN_CLIP = 1
 /** «Новая дорожка»: при вставке/переносе туда заводится свежая дорожка нужного вида. */
@@ -665,9 +667,9 @@ function splitEffects(effects: Effect[], len: number, c: number): { left: Effect
 }
 
 /** Разрезает кусок в точке t таймлайна; правая часть получает новый id. Связанные субтитры режутся вместе с видео. */
-export function splitItem(p: Project, id: string, t: number): { p: Project; id: string } {
+export function splitItem(p: Project, id: string, t: number, minPiece = MIN_ITEM): { p: Project; id: string } {
   const it0 = p.items.find((i) => i.id === id)
-  if (!it0 || lockedItem(p, it0) || t <= it0.start + MIN_ITEM || t >= itemEnd(it0) - MIN_ITEM) return { p, id: '' }
+  if (!it0 || lockedItem(p, it0) || t <= it0.start + minPiece || t >= itemEnd(it0) - minPiece) return { p, id: '' }
   const it = unlinked(it0)
   const cut = r3(tlToSrc(it, t))
   // надпись и фигура делятся по длине: параметры те же у обеих половин
@@ -717,6 +719,17 @@ export function splitAt(p: Project, t: number, onlyIds?: string[]): Project {
     if (cuttable(it)) next = splitItem(next, it.id, t).p
   }
   return next
+}
+
+/**
+ * Почему «Разрезать» в точке t ничего не сделало (null — резать было что). Учитывает те же куски, что и splitAt: под курсором,
+ * не ближе MIN_ITEM к краю, не на закреплённой дорожке.
+ */
+export function splitProblem(p: Project, t: number): string | null {
+  const under = p.items.filter((i) => !(i.kind === 'subs' && i.link) && t > i.start + 1e-6 && t < itemEnd(i) - 1e-6)
+  if (under.length === 0) return 'Под курсором нет куска: резать нечего'
+  if (under.every((i) => lockedItem(p, i))) return 'Дорожка закреплена: открепи её'
+  return 'Курсор у самого края куска: отодвинь его, чтобы осталось не меньше 0,1 с'
 }
 
 /**
@@ -1204,7 +1217,7 @@ export function sanitizeProject(raw: unknown): Project | null {
             tin: kind === 'media' ? cleanTransition(i.tin) : null
           }
         })
-        .filter((i) => i.out - i.in >= MIN_ITEM / 2)
+        .filter((i) => i.out - i.in >= MIN_PIECE)
     : []
   // кусок субтитров может лежать только на видеодорожке
   const videoIds = new Set(tracks.filter((t) => t.kind === 'video').map((t) => t.id))

@@ -216,7 +216,11 @@ const all = joinSelected(three, three.items.filter((i) => i.mediaId === ma).map(
 assert.equal(all.joined, 2)
 assert.equal(all.p.items.filter((i) => i.mediaId === ma).length, 1, 'несколько выделенных склеиваются цепочкой')
 assert.match(joinSelected(cut, []).error, /Выдели/)
-assert.match(joinSelected(moved2, [pa.id, pb.id]).error, /пустое/)
+// joinSelected (две выбранные): дырка между кусками закрывается (правый придвигается вплотную); joinItems остаётся строгим
+const closed = joinSelected(moved2, [pa.id, pb.id])
+assert.equal(closed.joined, 1)
+assert.ok(closed.closedGap > 0, 'сказано, сколько секунд дырки закрыто')
+assert.equal(closed.p.items.filter((i) => i.mediaId === ma).length, 1)
 
 // --- связанные субтитры склеиваются
 let sb = applyRecognized(p, ma, 0, 20, [{ id: 0, text: 'раз', start: 1, end: 1.4 }, { id: 1, text: 'два', start: 12, end: 12.4 }])

@@ -9,7 +9,7 @@ import { DEFAULT_FRAME, fitSize, patchFrameValues, sameFrame, type Frame, type F
 import { faceFrameAt, faceKeys, sameFace, type FaceTrack } from './face.ts'
 import { DEFAULT_PLATE_LEN, newPlate, patchPlateValues, type Plate } from './plate.ts'
 import { DEFAULT_SHAPE_LEN, newShape, patchShapeValues, type Shape, type ShapeKind } from './shape.ts'
-import { addMedia, addTrackOf, finish, fits, insertMedia, isLayer, itemDur, itemEnd, itemTrackKind, MAX_SPEED, MIN_ITEM, MIN_SPEED, mediaOf, NEW_TRACK, splitItem, subsOf, tlToSrc, trackOf, uid, placeFree, type Item, type MediaRef, type Project, type TrackKind } from './project.ts'
+import { addMedia, addTrackOf, finish, fits, insertMedia, isLayer, itemDur, itemEnd, itemTrackKind, MAX_SPEED, MIN_ITEM, MIN_PIECE, MIN_SPEED, mediaOf, NEW_TRACK, splitItem, subsOf, tlToSrc, trackOf, uid, placeFree, type Item, type MediaRef, type Project, type TrackKind } from './project.ts'
 import { r3 } from './num.ts'
 
 const EPS = 0.02
@@ -120,6 +120,27 @@ export function joinItems(p: Project, leftId: string, rightId: string): Result {
   return { p: finish({ ...p, items }) }
 }
 
+/**
+ * Склейка двух выбранных кусков. Если мешает только дырка между ними (отрезки файла соседние, остальное совпадает),
+ * правый кусок и всё правее него на дорожке придвигаются вплотную, и куски склеиваются; closedGap — сколько секунд закрыто.
+ * Иначе — та же проверка и причина отказа, что у joinItems.
+ */
+export function joinClosingGap(p: Project, leftId: string, rightId: string): Result & { closedGap?: number } {
+  const a = find(p, leftId)
+  const b = find(p, rightId)
+  if (!a || !b) return { p, error: 'Кусок не найден' }
+  const gap = b.start - itemEnd(a)
+  if (gap > EPS && a.trackId === b.trackId && !locked(p, a)) {
+    const q = rippleTrack(p, b.trackId, b.start, -gap, [])
+    const qb = find(q, b.id)
+    if (qb && joinProblem(q, a, qb) === null) {
+      const r = joinItems(q, a.id, b.id)
+      return r.error ? r : { ...r, closedGap: Math.round(gap * 1000) / 1000 }
+    }
+  }
+  return joinItems(p, leftId, rightId)
+}
+
 /** Соседи куска по его дорожке: ближайший слева и справа. */
 export function neighbors(p: Project, id: string): { left: Item | null; right: Item | null } {
   const it = find(p, id)
@@ -152,7 +173,7 @@ export function canJoin(p: Project, id: string, side: 'left' | 'right'): boolean
  * Ctrl+J. Один кусок — с левым соседом, если нельзя — с правым. Несколько выделенных — все смежные пары.
  * error — причина, если не склеилось ничего.
  */
-export function joinSelected(p: Project, ids: string[]): { p: Project; joined: number; id?: string; error?: string } {
+export function joinSelected(p: Project, ids: string[]): { p: Project; joined: number; id?: string; error?: string; closedGap?: number } {
   if (ids.length === 0) return { p, joined: 0, error: 'Выдели кусок или несколько соседних кусков' }
   if (ids.length === 1) {
     const l = joinWithNeighbor(p, ids[0], 'left')
@@ -163,6 +184,7 @@ export function joinSelected(p: Project, ids: string[]): { p: Project; joined: n
   }
   let cur = p
   let joined = 0
+  let closed = 0
   let reason = ''
   // идём слева направо по дорожкам; после склейки id левого куска остаётся
   const byTrack = new Map<string, Item[]>()
@@ -174,17 +196,18 @@ export function joinSelected(p: Project, ids: string[]): { p: Project; joined: n
     list.sort((a, b) => a.start - b.start)
     let head = list[0].id
     for (let i = 1; i < list.length; i++) {
-      const r = joinItems(cur, head, list[i].id)
+      const r = joinClosingGap(cur, head, list[i].id)
       if (r.error) {
         reason = reason || r.error
         head = list[i].id
       } else {
         cur = r.p
         joined++
+        closed += r.closedGap ?? 0
       }
     }
   }
-  return joined > 0 ? { p: cur, joined } : { p, joined: 0, error: reason || 'Выдели соседние куски одного файла' }
+  return joined > 0 ? { p: cur, joined, closedGap: closed > 0 ? Math.round(closed * 1000) / 1000 : undefined } : { p, joined: 0, error: reason || 'Выдели соседние куски одного файла' }
 }
 
 // --- линия громкости ---
@@ -290,7 +313,7 @@ const freezable = (p: Project, it: Item | undefined): it is Item =>
  * длиной len (кадр в этой точке, без звука), всё правее на дорожке сдвигается на len. У самого края куска стопкадр
  * встаёт перед или после без резки.
  */
-export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FREEZE): { p: Project; id: string; error?: string } {
+export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FREEZE, cut: 'edge' | 'new' = 'edge'): { p: Project; id: string; error?: string; cutAtEdge?: boolean } {
   const it = find(p, id)
   if (!freezable(p, it)) return { p, id: '', error: it && locked(p, it) ? 'Дорожка закреплена: открепи её' : 'Стоп-кадр делается на куске видео' }
   const length = Math.min(MAX_FREEZE, Math.max(MIN_ITEM, len))
@@ -299,17 +322,19 @@ export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FR
   let cur = p
   let at = t
   let frame: number
-  if (t <= it.start + MIN_ITEM) {
+  // «новый разрез»: режем строго по курсору, даже если он ближе MIN_ITEM к краю (обрезок не короче MIN_PIECE: короче при загрузке проекта отбрасывается)
+  const newCut = cut === 'new' && t > it.start + MIN_PIECE && t < end - MIN_PIECE
+  if (!newCut && t <= it.start + MIN_ITEM) {
     at = it.start
     frame = it.in
     cur = rippleTrack(cur, it.trackId, at, length, [])
-  } else if (t >= end - MIN_ITEM) {
+  } else if (!newCut && t >= end - MIN_ITEM) {
     at = end
     frame = Math.max(it.in, it.out - FRAME)
     cur = rippleTrack(cur, it.trackId, at, length, [])
   } else {
     frame = tlToSrc(it, t)
-    const s = splitItem(cur, it.id, t)
+    const s = splitItem(cur, it.id, t, newCut ? MIN_PIECE : MIN_ITEM)
     if (!s.id) return { p, id: '', error: 'Здесь не разрезать' }
     cur = rippleTrack(s.p, it.trackId, at, length, [])
   }
@@ -333,7 +358,26 @@ export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FR
     face: null,
     link: null
   }
-  return { p: finish({ ...cur, items: [...cur.items, fz] }), id: fz.id }
+  return { p: finish({ ...cur, items: [...cur.items, fz] }), id: fz.id, cutAtEdge: cut === 'new' && !newCut ? true : undefined }
+}
+
+/**
+ * Рядом с курсором уже есть разрез? Курсор внутри куска, не дальше tol от его края, и за этим краем на той же дорожке есть
+ * другой кусок (стык или дырка). Тогда стоп-кадр может встать и в этот разрез, и в новый по курсору — это решает пользователь.
+ * Спрашиваем только там, где выбор что-то меняет: ближе MIN_ITEM к краю (дальше режется по курсору и так). null — спрашивать не о чем
+ * (края дорожки без соседа, курсор дальше от краёв или ровно на разрезе).
+ */
+export function freezeNearCut(p: Project, id: string, t: number, tol = MIN_ITEM): { side: 'start' | 'end'; dist: number; hole: number } | null {
+  const it = find(p, id)
+  if (!freezable(p, it)) return null
+  const row = p.items.filter((x) => x.trackId === it.trackId && x.id !== it.id && x.kind !== 'subs' && !isLayer(x))
+  const toStart = t - it.start
+  const toEnd = itemEnd(it) - t
+  const left = row.filter((x) => itemEnd(x) <= it.start + EPS).sort((a, b) => itemEnd(b) - itemEnd(a))[0]
+  const right = row.filter((x) => x.start >= itemEnd(it) - EPS).sort((a, b) => a.start - b.start)[0]
+  if (left && toStart >= MIN_PIECE && toStart < tol && toStart <= toEnd) return { side: 'start', dist: toStart, hole: Math.max(0, it.start - itemEnd(left)) }
+  if (right && toEnd >= MIN_PIECE && toEnd < tol) return { side: 'end', dist: toEnd, hole: Math.max(0, right.start - itemEnd(it)) }
+  return null
 }
 
 /** Длина стопкадра: правая часть дорожки сдвигается вместе с его краем. */
