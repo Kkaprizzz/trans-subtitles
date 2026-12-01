@@ -743,7 +743,13 @@ export default function Editor(p: Props): React.JSX.Element {
 
   // --- правки ---
   const split = useCallback(() => {
-    commit(splitAt(projectRef.current, time, selected.length ? selected : undefined))
+    const next = splitAt(projectRef.current, time, selected.length ? selected : undefined)
+    commit(next)
+    // после резки выделение снимается: следующая резка снова берёт то, что под курсором
+    if (next !== projectRef.current) {
+      setSelected([])
+      setSubsSel(false)
+    }
   }, [commit, time, selected])
   /** Delete при выбранных дорожках и невыбранных кусках: дорожки уходят вместе с кусками (спрашиваем, если куски есть). */
   const delTracks = useCallback((): void => {
