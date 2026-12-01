@@ -66,6 +66,7 @@ function dlStatusText(t: DlTask): string {
   if (t.status === 'error') return t.error ?? 'Не скачалось'
   if (t.status === 'queued') return t.error ? `Повторю через пару секунд · ${t.error}` : 'Ждёт очереди'
   if (t.stage === 'post') return 'Собираю файл…'
+  if (t.stage === 'wait') return 'Файл занят другой программой (антивирус?), жду…'
   const parts = [`${Math.round(t.value * 100)}%`]
   if (t.speed) parts.push(`${fmtBytes(t.speed)}/с`)
   if (t.eta) parts.push(`ещё ${fmtTime(t.eta).replace(/\.\d+$/, '')}`)

@@ -27,7 +27,7 @@ export interface DlInfo {
   formats: DlFormat[]
 }
 
-export type DlStage = 'single' | 'video' | 'audio' | 'post'
+export type DlStage = 'single' | 'video' | 'audio' | 'post' | 'wait'
 export type DlStatus = 'queued' | 'active' | 'error'
 
 /** Задача для окна и панели «Медиа»: что качается и как идёт. */
@@ -169,6 +169,12 @@ export function downloadArgs(t: DlRun): string[] {
     PROGRESS_TEMPLATE,
     '--print',
     'after_move:SFLF %(filepath)s',
+    // файл только что записан: на Windows его на секунды берёт антивирус или индексатор, и переименование .temp.mp4 → .mp4 падает.
+    // По умолчанию yt-dlp повторяет такую ошибку 3 раза без паузы (за доли секунды), поэтому даём больше попыток с паузой.
+    '--file-access-retries',
+    '10',
+    '--retry-sleep',
+    'file_access:2',
     '-o',
     t.out
   ]
@@ -250,6 +256,32 @@ export function cleanError(stderr: string): string {
   const known = KNOWN_ERRORS.find(([re]) => re.test(body))
   if (known) return known[1]
   return body.replace(/^\[[^\]]+\]\s*[^:]+:\s*/, '').replace(/\s*Use --list-formats.*$/i, '')
+}
+
+/**
+ * yt-dlp не смог переименовать готовый «Название.temp.mp4» в «Название.mp4»: файл занят (антивирус, индексатор). Это не сбой
+ * загрузки: скачано и склеено всё, надо лишь дождаться, пока файл отпустят, а не качать заново.
+ */
+export const isRenameFailure = (stderr: string): boolean => /\.temp\.[a-z0-9]+["']\s*->/i.test(String(stderr))
+
+export const FILE_WAIT_MAX = 60_000
+export const FILE_WAIT_STEP = 2_000
+
+/**
+ * Повторяет attempt, пока файл занят: 'done' — готово, 'busy' — подождать и повторить, 'fail' — другая ошибка, сдаёмся.
+ * Ждёт не дольше maxMs; cancelled() прерывает ожидание. Время и сон подаются снаружи (в тестах — подставные).
+ */
+export async function waitUntilFree(
+  attempt: () => 'done' | 'busy' | 'fail',
+  o: { maxMs: number; stepMs: number; sleep(ms: number): Promise<void>; now(): number; cancelled(): boolean }
+): Promise<boolean> {
+  const deadline = o.now() + o.maxMs
+  for (;;) {
+    const r = attempt()
+    if (r === 'done') return true
+    if (r === 'fail' || o.cancelled() || o.now() >= deadline) return false
+    await o.sleep(o.stepMs)
+  }
 }
 
 /** Ошибки, которые повтор не исправит: показываем сразу, без автоповтора (и по-русски, и исходный английский текст). */

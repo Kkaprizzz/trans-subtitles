@@ -5,10 +5,10 @@
  */
 import { EventEmitter } from 'node:events'
 import type { ChildProcess } from 'node:child_process'
-import { existsSync, readdirSync, unlinkSync } from 'node:fs'
+import { existsSync, readdirSync, renameSync, unlinkSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { applyProgress, cleanError, isPermanent, meterValue, newMeter, parseLine, uniqueName, type DlMeter, type DlRequest, type DlTask } from '../shared/download'
+import { applyProgress, cleanError, FILE_WAIT_MAX, FILE_WAIT_STEP, isPermanent, isRenameFailure, meterValue, newMeter, parseLine, uniqueName, waitUntilFree, type DlMeter, type DlRequest, type DlTask } from '../shared/download'
 import type { DlDone, MediaInfo } from '../shared/types'
 import { killTree, spawnDownload } from './ytdlp'
 
@@ -162,11 +162,16 @@ export class Downloads extends EventEmitter {
     proc.on('close', (code) => {
       job.proc = undefined
       void (async () => {
+        // скачано, но .temp.mp4 не переименовался (файл занят): ждём, пока отпустят, и переименовываем сами, без новой загрузки
+        const renameBusy = !job.cancelled && code !== 0 && isRenameFailure(stderr)
+        const recovered = renameBusy ? await this.recoverRename(job) : false
         if (job.cancelled) {
           this.removePartials(job)
           this.jobs = this.jobs.filter((j) => j !== job)
-        } else if (code === 0 && job.filePath) {
+        } else if ((code === 0 || recovered) && job.filePath) {
           await this.finish(job)
+        } else if (renameBusy) {
+          this.fail(job, 'Видео скачано, но файл занят другой программой (антивирус?). Повтори чуть позже')
         } else {
           this.fail(job, spawnError || cleanError(stderr) || `Загрузчик завершился с кодом ${code}`)
         }
@@ -174,6 +179,33 @@ export class Downloads extends EventEmitter {
         this.schedule()
       })()
     })
+  }
+
+  /**
+   * Переименовывает готовый «имя.temp.ext» в «имя.ext» сам, с повторами, пока файл занят. Пути берём из задачи, а не из текста ошибки
+   * (в нём может оказаться что угодно из названия видео). Путь итогового файла записывается в задачу.
+   */
+  private async recoverRename(job: Job): Promise<boolean> {
+    const ext = job.kind === 'audio' ? 'mp3' : 'mp4'
+    const temp = join(job.folder, `${job.baseName}.temp.${ext}`)
+    const done = join(job.folder, `${job.baseName}.${ext}`)
+    if (!existsSync(temp) || existsSync(done)) return false
+    job.meter = { ...job.meter, stage: 'wait', speed: null, eta: null }
+    this.changed()
+    const ok = await waitUntilFree(
+      () => {
+        try {
+          renameSync(temp, done)
+          return 'done'
+        } catch (e) {
+          const code = (e as NodeJS.ErrnoException).code
+          return code === 'EPERM' || code === 'EBUSY' || code === 'EACCES' ? 'busy' : 'fail'
+        }
+      },
+      { maxMs: FILE_WAIT_MAX, stepMs: FILE_WAIT_STEP, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: Date.now, cancelled: () => job.cancelled }
+    )
+    if (ok) job.filePath = done
+    return ok
   }
 
   /** Путь из --print мог прийти искажённым: тогда берём тот, под которым назвали файл мы (расширение задаёт формат). */

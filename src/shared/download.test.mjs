@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { applyProgress, cleanError, cleanUrl, downloadArgs, infoArgs, isNewer, isPermanent, meterValue, newMeter, parseInfo, parseLine, sanitizeName, uniqueName, videoFormatId, ytDlpAsset } from './download.ts'
+import { applyProgress, cleanError, cleanUrl, downloadArgs, isRenameFailure, waitUntilFree, infoArgs, isNewer, isPermanent, meterValue, newMeter, parseInfo, parseLine, sanitizeName, uniqueName, videoFormatId, ytDlpAsset } from './download.ts'
 
 // --- ссылка
 assert.equal(cleanUrl('  https://youtu.be/abc  '), 'https://youtu.be/abc')
@@ -73,6 +73,8 @@ assert.equal(v[v.indexOf('-o') + 1], '/v/Ролик_720p.%(ext)s')
 assert.ok(v.includes('--no-playlist'))
 assert.equal(v[v.indexOf('--js-runtimes') + 1], 'node:/bin/bobina')
 assert.equal(v[v.indexOf('--ffmpeg-location') + 1], '/bin/ffmpeg')
+assert.equal(v[v.indexOf('--file-access-retries') + 1], '10', 'файловая ошибка: больше повторов')
+assert.equal(v[v.indexOf('--retry-sleep') + 1], 'file_access:2', 'и пауза между ними')
 const a = downloadArgs({ ...run, kind: 'audio', formatId: 'bestaudio/best' })
 assert.ok(a.includes('-x') && a[a.indexOf('--audio-format') + 1] === 'mp3' && a[a.indexOf('--audio-quality') + 1] === '0')
 assert.ok(!a.includes('--merge-output-format'))
@@ -147,3 +149,31 @@ assert.equal(ytDlpAsset('win32', 'arm64'), 'yt-dlp_arm64.exe')
 assert.equal(ytDlpAsset('darwin', 'arm64'), 'yt-dlp_macos')
 
 console.log('download.ts: все проверки прошли')
+
+// --- файл занят после скачивания (Windows: антивирус держит .temp.mp4)
+const shot = "ERROR: [Errno 13] Permission denied: 'C:\\\\Users\\\\tim28\\\\Videos\\\\Minecraft Parkour (Vertical) 1 HOUR_1920p.temp.mp4' -> 'C:\\\\Users\\\\tim28\\\\Videos\\\\Minecraft Parkour (Vertical) 1 HOUR_1920p.mp4'"
+assert.equal(isRenameFailure(shot), true, 'ошибка со скриншота друга узнаётся')
+assert.equal(isRenameFailure("Unable to rename file: [WinError 32] файл занят: 'a.temp.mp3' -> 'a.mp3'"), true)
+assert.equal(isRenameFailure('ERROR: Unable to download webpage: connection reset'), false)
+assert.equal(isRenameFailure('HTTP Error 403: Forbidden'), false)
+{
+  const clock = { t: 0, slept: [] }
+  const o = { maxMs: 60000, stepMs: 2000, sleep: async (ms) => { clock.slept.push(ms); clock.t += ms }, now: () => clock.t, cancelled: () => false }
+  // занят 3 раза, потом отпустили
+  let n = 0
+  assert.equal(await waitUntilFree(() => (++n <= 3 ? 'busy' : 'done'), o), true)
+  assert.deepEqual(clock.slept, [2000, 2000, 2000])
+  // всегда занят: сдаёмся не позже maxMs
+  clock.t = 0
+  clock.slept = []
+  assert.equal(await waitUntilFree(() => 'busy', o), false)
+  assert.ok(clock.t >= 60000 && clock.t <= 62000, 'ждали около минуты, не бесконечно')
+  // другая ошибка (нет файла, нет места): не ждём
+  clock.t = 0
+  assert.equal(await waitUntilFree(() => 'fail', o), false)
+  assert.equal(clock.t, 0)
+  // отмена прерывает ожидание
+  let cancelled = false
+  const c = await waitUntilFree(() => 'busy', { ...o, sleep: async () => { cancelled = true }, cancelled: () => cancelled })
+  assert.equal(c, false)
+}
