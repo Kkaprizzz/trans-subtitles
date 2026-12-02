@@ -94,14 +94,16 @@ export interface ExportCommand {
 const hasMixAudio = (it: Project['items'][number], m: { hasAudio?: boolean }, muted: Set<string>): boolean =>
   it.kind === 'media' && !!m.hasAudio && it.audio && !muted.has(it.trackId) && gainPeak(it.gain, it.volume, it.in, it.out) > 0
 
-/** Цепочка звука одного куска: громкость, темп, сдвиг на своё место таймлайна. */
-const audioChain = (it: Project['items'][number], k: number): string =>
-  `[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${Math.round(it.start * 1000)}:all=1[a${k}]`
+/** Цепочка звука одного куска из входа k: громкость, темп, сдвиг на своё место таймлайна; метка результата — label. */
+const audioChain = (it: Project['items'][number], k: number, label = `a${k}`): string =>
+  `[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${Math.round(it.start * 1000)}:all=1[${label}]`
 
 /** Сведение кусков в один звук ровно нужной длины; без кусков — тишина. */
 const mixLine = (labels: string[], total: number, tail: string): string =>
   labels.length > 0
-    ? `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest,apad,atrim=0:${f3(total)}${tail}`
+    ? // asetpts: amix берёт метки времени у первого входа в списке; если первым идёт кусок, начинающийся позже (так бывает после
+      // резки и перестановок), atrim выбрасывал весь звук до него. Метки пересчитываются по номеру отсчёта — с нуля
+      `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest,asetpts=N/SR/TB,apad,atrim=0:${f3(total)}${tail}`
     : `anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${tail}`
 
 /** Громкость куска: число без точек, иначе выражение по времени куска (звук к этому месту уже обрезан и начинается с нуля). */
@@ -131,7 +133,9 @@ const TAIL_PAD = 'tpad=stop_mode=clone:stop=2'
 /** Стоп-кадр: один кадр размножается на всю длину куска (len секунд) и встаёт на своё время. */
 const freezeTiming = (len: number, start: string, fps: number): string => {
   const n = Math.max(1, Math.round(len * fps))
-  return `trim=end_frame=1,setpts=PTS-STARTPTS,fps=${fps},loop=loop=${n - 1}:size=1:start=0,setpts=PTS-STARTPTS+${start}/TB`
+  // сначала повтор кадра, потом частота проекта: fps на одном кадре из видео с частотой вдвое выше проекта (60 → 25) выдавал
+  // ноль кадров, и стоп-кадр выходил чёрным
+  return `trim=end_frame=1,loop=loop=${n - 1}:size=1:start=0,setpts=N/${fps}/TB+${start}/TB,fps=${fps}`
 }
 
 /** Цепочка atempo для скорости (один фильтр держит 0.5–2; тон сохраняется). Пусто при скорости 1. */
@@ -239,6 +243,8 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
   /** звук — отдельным графом: видео и звук в одном графе вешают ffmpeg, когда слои перекрываются дольше ≈0,5 с */
   const agraph: string[] = []
   const aLabels: string[] = []
+  /** куски с картинкой и звуком: звуку нужен свой вход того же файла (добавляются после всех остальных входов) */
+  const ownSound: Array<{ it: Project['items'][number]; k: number; path: string }> = []
   let inputCount = 0
   let last = 'base'
 
@@ -320,8 +326,9 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
       })
     }
     if (useA) {
-      agraph.push(audioChain(it, k))
       aLabels.push(`a${k}`)
+      if (useV) ownSound.push({ it, k, path: m.path })
+      else agraph.push(audioChain(it, k))
     }
   }
 
@@ -382,6 +389,11 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     })
   }
   layers.sort((a, b) => b.z - a.z || a.sort - b.sort).forEach((l) => l.apply())
+  // когда видео- и звук-граф читают один и тот же вход, они ждут друг друга, и ffmpeg зависает намертво: звуку — отдельный вход
+  for (const s of ownSound) {
+    inputs.push('-ss', f3(s.it.in), '-t', f3(s.it.out - s.it.in), '-vn', '-i', s.path)
+    agraph.push(audioChain(s.it, inputCount++, `a${s.k}`))
+  }
 
   const mst = o.master
   const fadeIn = mst ? Math.min(mst.fadeIn, total) : 0

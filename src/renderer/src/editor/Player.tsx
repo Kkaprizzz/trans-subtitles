@@ -268,6 +268,10 @@ const PRELOAD = 2
 const DRIFT = 0.25
 /** Дольше этого (мс) воспроизведение не ждёт подгрузки файла. */
 const WAIT_MAX = 10000
+/** прежний кадр держится на экране, пока новый не готов, но не дольше этого */
+const LINGER_MAX = 3000
+/** как часто перепроверять готовность, пока держим прежний кадр */
+const LINGER_TICK = 40
 /** видео не выдаёт кадров дольше этого времени при идущем воспроизведении — считаем, что декодер завис (после перемотки в длинный файл звук уже идёт, а картинка стоит) */
 const STALL_MS = 1500
 
@@ -277,7 +281,10 @@ export default function Player(p: Props): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const views = useRef(new Map<string, WordLocator>())
-  const pool = useRef(new Map<string, { el: El; src: string; lastFrame: number }>())
+  /** leftAt — когда кусок перестал быть нужен (кадр ещё держим), readySeen — на прошлой проверке новая картинка уже была готова */
+  const pool = useRef(new Map<string, { el: El; src: string; lastFrame: number; leftAt?: number; readySeen?: boolean }>())
+  const lingerTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(lingerTimer.current), [])
   const [box, setBox] = useState({ w: 0, h: 0 })
   /** Ждём подгрузки: нужный кусок ещё перематывается или не набрал данных. Часы таймлайна на это время стоят. */
   const [waiting, setWaiting] = useState(false)
@@ -322,16 +329,6 @@ export default function Player(p: Props): React.JSX.Element {
     const activeIds = new Set(active.map((i) => i.id))
     const upcoming = p.playing ? p.project.items.filter((i) => isPic(i) && !activeIds.has(i.id) && i.start > t && i.start - t < PRELOAD) : []
     const wanted = new Map<string, Item>([...active, ...upcoming].map((i) => [i.id, i]))
-
-    // лишние — убрать
-    for (const [id, rec] of pool.current) {
-      if (wanted.has(id)) continue
-      rec.el.pause()
-      rec.el.removeAttribute('src')
-      rec.el.load()
-      rec.el.remove()
-      pool.current.delete(id)
-    }
 
     // ждём ли подгрузки: хоть один играющий сейчас кусок не готов (перематывается или мало данных)
     let stall = false
@@ -436,6 +433,43 @@ export default function Player(p: Props): React.JSX.Element {
         if (Math.abs(el.currentTime - want) > (isActive && !freeze ? 0.02 : freeze ? 0.01 : 0.2)) el.currentTime = want
       }
     }
+    // лишние — убрать. Пока картинка кусков, которые сейчас на экране, не готова, прежний кадр остаётся: иначе на стыке
+    // видна чёрная вспышка (старый элемент уже убран, а новый ещё не нарисовал первый кадр)
+    const fresh = active.flatMap((i) => {
+      const el = pool.current.get(i.id)?.el
+      return el instanceof HTMLVideoElement && !hidden.has(i.trackId) ? [el] : []
+    })
+    const ready = fresh.every((el) => el.readyState >= 2 && !el.seeking)
+    const now = performance.now()
+    let lingering = false
+    for (const [id, rec] of pool.current) {
+      if (wanted.has(id)) {
+        rec.leftAt = undefined
+        rec.readySeen = false
+        continue
+      }
+      const el = rec.el
+      // держим только то, что сейчас видно, и только если вместо него есть другая картинка (в пустом месте таймлайна — чёрное)
+      const shown = el instanceof HTMLVideoElement && el.style.visibility === 'visible'
+      const waitedEnough = rec.leftAt !== undefined && (now - rec.leftAt >= LINGER_MAX || (ready && rec.readySeen))
+      if (shown && fresh.length > 0 && !waitedEnough) {
+        rec.leftAt ??= now
+        // убираем не в тот же миг, как новая стала готова, а на следующей проверке: кадр успевает нарисоваться
+        rec.readySeen = ready
+        el.pause()
+        el.muted = true
+        lingering = true
+        continue
+      }
+      el.pause()
+      el.removeAttribute('src')
+      el.load()
+      el.remove()
+      pool.current.delete(id)
+    }
+    clearTimeout(lingerTimer.current)
+    if (lingering) lingerTimer.current = setTimeout(() => setWaitTick((n) => n + 1), LINGER_TICK)
+
     // решение об ожидании: останавливаем часы, пока нужное не готово; через WAIT_MAX сдаёмся
     if (!p.playing) gaveUp.current = false
     let hold = p.playing && stall && !gaveUp.current

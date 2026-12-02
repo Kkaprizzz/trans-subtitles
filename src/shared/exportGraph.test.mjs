@@ -27,7 +27,16 @@ let cmd = buildExport(p, opts, '/out.mp4')
 let g = graphOf(cmd)
 assert.equal(cmd.total, 32, 'длина = самая длинная дорожка (музыка 2..32)')
 assert.match(g, /^color=c=black:s=1080x1920:r=30:d=32\.000/, 'чёрный холст чётного размера')
-assert.equal(inputsOf(cmd).length, 3, 'по входу на кусок')
+assert.equal(inputsOf(cmd).length, 4, 'по входу на кусок и отдельный вход под звук куска с картинкой (a)')
+// видео- и звук-граф не читают один и тот же вход: иначе ffmpeg ждёт сам себя и зависает
+{
+  const [vg, ag] = argsOf(cmd).filter((x, i, a) => a[i - 1] === '-filter_complex')
+  const nums = (g, kind) => new Set([...g.matchAll(new RegExp(`\\[(\\d+):${kind}\\]`, 'g'))].map((m) => m[1]))
+  for (const n of nums(ag, 'a')) assert.ok(!nums(vg, 'v').has(n), `вход ${n} не должен быть общим`)
+  assert.equal(argsOf(cmd).filter((x) => x === '-vn').length, 1, 'у звукового входа картинка не декодируется')
+  // метки времени после смешивания пересчитываются с нуля: иначе при первом входе с задержкой пропадало начало звука
+  assert.match(ag, /amix=inputs=2:normalize=0:duration=longest,asetpts=N\/SR\/TB,apad,atrim=0:32\.000/)
+}
 assert.equal(argsOf(cmd).at(-1), '/out.mp4')
 // слои: нижний (a) кладётся раньше верхнего (b), b включён только с 5 до 9
 assert.ok(g.indexOf('[base][v') < g.indexOf("enable='between(t,5.000,9.000)'"), 'верхний слой позже нижнего')
@@ -42,7 +51,7 @@ const hidTop = setTrack(p, topT, { hidden: true })
 cmd = buildExport(hidTop, opts, '/o.mp4')
 g = graphOf(cmd)
 assert.equal((g.match(/overlay=x=\(W-w\)\/2/g) ?? []).length, 1, 'скрытый слой не рисуется')
-assert.equal(inputsOf(cmd).length, 2, 'вход для b (без звука и скрыт) не нужен')
+assert.equal(inputsOf(cmd).length, 3, 'вход для b (без звука и скрыт) не нужен: картинка a, звук a, музыка')
 const mutedLow = setTrack(p, lowT, { muted: true })
 cmd = buildExport(mutedLow, opts, '/o.mp4')
 assert.match(graphOf(cmd), /amix=inputs=1/, 'заглушена дорожка a — остался только звук музыки')

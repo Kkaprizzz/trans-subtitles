@@ -503,7 +503,7 @@ void subsOf
     return { g: allGraphs(c.args), args: c.args, total: c.total }
   }
   const x = gf(e1.p)
-  assert.match(x.g, /trim=end_frame=1,setpts=PTS-STARTPTS,fps=25,loop=loop=74:size=1:start=0,setpts=PTS-STARTPTS\+10\.000\/TB/, 'стоп-кадр 3 с = 75 кадров')
+  assert.match(x.g, /trim=end_frame=1,loop=loop=74:size=1:start=0,setpts=N\/25\/TB\+10\.000\/TB,fps=25/, 'стоп-кадр 3 с = 75 кадров; частота проекта — после повтора кадра')
   assert.match(x.g, /gblur=sigma=14\.40:steps=2/, 'блюр 50% от высоты 720')
   // каждый кусок (и стоп-кадр без lateFps) продлён на 2 кадра перед наложением: иначе на стыке проглядывал чёрный фон
   const pads = [...x.g.matchAll(/\[v(\d+)\](?:fps=25,)?tpad=stop_mode=clone:stop=2\[w\1\]/g)].length
@@ -514,7 +514,7 @@ void subsOf
   assert.match(gf(removeEffect(removeEffect(e1.p, a1.id, effId), r.id, e1.p.items.find((i) => i.id === r.id).effects[0].id)).g, /^((?!gblur).)*$/s, 'без эффектов блюра в графе нет')
   // кадрирование клипа: стоп-кадр тоже кадрируется
   const gc = buildExport(cropProject(clipP, 5, 18), { ...optsF, W: 1080, H: 1920, framing: { mediaId: qa, mode: 'crop', offsetX: 0.5 } }, '/o.mp4')
-  assert.match(allGraphs(gc.args), /loop=loop=74:size=1:start=0,setpts=PTS-STARTPTS\+5\.000\/TB\[r\d\];\[r\d\]scale=1080:1920:force_original_aspect_ratio=increase/)
+  assert.match(allGraphs(gc.args), /loop=loop=74:size=1:start=0,setpts=N\/25\/TB\+5\.000\/TB,fps=25\[r\d\];\[r\d\]scale=1080:1920:force_original_aspect_ratio=increase/)
 
   // сохранение и миграция
   const saved = sanitizeProject(JSON.parse(JSON.stringify(e1.p)))
