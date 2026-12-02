@@ -1,7 +1,7 @@
 /**
- * Плеер таймлайна. Единые часы таймлайна (time), под ними — пул <video>/<audio> только для кусков,
- * которые играют сейчас или начнутся в ближайшие секунды (следующий подгружается заранее, чтобы
- * стык был почти без запинки). Элементы создаются и двигаются напрямую, мимо React: так дешевле.
+ * Плеер таймлайна. Единые часы таймлайна (time), под ними — пул <video>/<audio> для кусков,
+ * которые играют сейчас или скоро начнутся, плюс соседи курсора и недавно показанные (shared/preload):
+ * так переход через стык не открывает файл заново. Элементы создаются и двигаются напрямую, мимо React: так дешевле.
  * Картинка вписывается в кадр по центру — так же, как в экспорте (scale decrease + overlay по центру).
  */
 import FrameWorld from './FrameWorld'
@@ -16,6 +16,7 @@ import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/
 import { fillPlate, loadPlateFont } from '../plateDom'
 import { fillShape } from '../shapeDom'
 import type { Shape } from '../../../shared/shape'
+import { keepSlots, neighbours, WARM_RANGE, type Slot } from '../../../shared/preload'
 import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
 import { DEFAULT_STYLE, normalizeStyle } from '../../../shared/timeline'
 import EditPop from '../EditPop'
@@ -272,19 +273,53 @@ const WAIT_MAX = 10000
 const LINGER_MAX = 3000
 /** как часто перепроверять готовность, пока держим прежний кадр */
 const LINGER_TICK = 40
+/** соседи готовятся, только когда курсор задержался на паузе (быстрая протяжка не должна открывать всё подряд) или игра пошла */
+const SETTLE_MS = 200
+/** как часто перепроверять, догрузилось ли предыдущее; на паузе дольше BUSY_MAX соседи не ждут */
+const SETTLE_STEP = 60
+const BUSY_MAX = 3000
+/** простоявшее дольше этого (мс) видео браузер может усыпить (замер: после 20 с старт запаздывает на 0,15–0,4 с) */
+const IDLE_MS = 8000
+/** кружок загрузки появляется, только если ждём дольше (часы встают сразу) */
+const SPIN_DELAY = 400
 /** видео не выдаёт кадров дольше этого времени при идущем воспроизведении — считаем, что декодер завис (после перемотки в длинный файл звук уже идёт, а картинка стоит) */
 const STALL_MS = 1500
 
 type El = HTMLVideoElement | HTMLAudioElement
 
+interface Rec {
+  el: El
+  src: string
+  lastFrame: number
+  /** когда кусок последний раз был нужен; 0 — открыт заранее и ещё не показывался */
+  used: number
+  /** когда элемент открывали, перематывали или он был на экране: по этому видно, не успел ли браузер его усыпить */
+  touched: number
+  /** с какого момента кусок на экране (0 — сейчас не на экране): сторож картинки считает тишину только с него */
+  activeSince: number
+  /** куда уже перемотали заранее (чтобы не перематывать на каждом проходе) */
+  warmedAt?: number
+  /** leftAt — когда кусок перестал быть нужен (кадр ещё держим), readySeen — на прошлой проверке новая картинка уже была готова */
+  leftAt?: number
+  readySeen?: boolean
+}
+
 export default function Player(p: Props): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   const views = useRef(new Map<string, WordLocator>())
-  /** leftAt — когда кусок перестал быть нужен (кадр ещё держим), readySeen — на прошлой проверке новая картинка уже была готова */
-  const pool = useRef(new Map<string, { el: El; src: string; lastFrame: number; leftAt?: number; readySeen?: boolean }>())
+  const pool = useRef(new Map<string, Rec>())
   const lingerTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  useEffect(() => () => clearTimeout(lingerTimer.current), [])
+  const settleTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  /** с какого момента стоит курсор (или идёт игра), пока есть неподготовленные соседи */
+  const settle = useRef({ key: '', since: 0 })
+  useEffect(
+    () => () => {
+      clearTimeout(lingerTimer.current)
+      clearTimeout(settleTimer.current)
+    },
+    []
+  )
   const [box, setBox] = useState({ w: 0, h: 0 })
   /** Ждём подгрузки: нужный кусок ещё перематывается или не набрал данных. Часы таймлайна на это время стоят. */
   const [waiting, setWaiting] = useState(false)
@@ -330,41 +365,51 @@ export default function Player(p: Props): React.JSX.Element {
     const upcoming = p.playing ? p.project.items.filter((i) => isPic(i) && !activeIds.has(i.id) && i.start > t && i.start - t < PRELOAD) : []
     const wanted = new Map<string, Item>([...active, ...upcoming].map((i) => [i.id, i]))
 
+    const srcOf = (it: Item): string | null => {
+      const m = mediaOf(p.project, it.mediaId)
+      if (!m) return null
+      const path = p.previews[m.id] ?? (m.needsPreview ? '' : m.path)
+      return path ? window.api.mediaUrl(path) : ''
+    }
+    // картинка — только у кусков на видеодорожке; звук, отделённый от видео, играет через <audio>
+    const isVideo = (it: Item): boolean => !!mediaOf(p.project, it.mediaId)?.hasVideo && itemTrackKind(p.project, it) === 'video'
+    const open = (it: Item): Rec => {
+      const el: El = isVideo(it) ? document.createElement('video') : document.createElement('audio')
+      el.preload = 'auto'
+      if (el instanceof HTMLVideoElement) {
+        el.playsInline = true
+        el.className = 'pl-video'
+        el.style.visibility = 'hidden'
+      }
+      frame.appendChild(el)
+      const rec: Rec = { el, src: '', lastFrame: performance.now(), used: 0, touched: performance.now(), activeSince: 0 }
+      pool.current.set(it.id, rec)
+      // отметка каждого показанного кадра: по ней сторож видит, что картинка встала
+      if (el instanceof HTMLVideoElement && 'requestVideoFrameCallback' in el) {
+        const tick = (): void => {
+          rec.lastFrame = performance.now()
+          el.requestVideoFrameCallback(tick)
+        }
+        el.requestVideoFrameCallback(tick)
+      }
+      return rec
+    }
+    const setSrc = (rec: Rec, src: string): void => {
+      if (rec.src === src) return
+      rec.src = src
+      rec.warmedAt = undefined
+      if (src) rec.el.src = src
+      else rec.el.removeAttribute('src')
+    }
+
     // ждём ли подгрузки: хоть один играющий сейчас кусок не готов (перематывается или мало данных)
     let stall = false
     for (const it of wanted.values()) {
       const m = mediaOf(p.project, it.mediaId)
       if (!m) continue
-      const path = p.previews[m.id] ?? (m.needsPreview ? '' : m.path)
-      let rec = pool.current.get(it.id)
-      const src = path ? window.api.mediaUrl(path) : ''
-      if (!rec) {
-        // картинка — только у кусков на видеодорожке; звук, отделённый от видео, играет через <audio>
-        const asVideo = m.hasVideo && itemTrackKind(p.project, it) === 'video'
-        const el: El = asVideo ? document.createElement('video') : document.createElement('audio')
-        el.preload = 'auto'
-        if (el instanceof HTMLVideoElement) {
-          el.playsInline = true
-          el.className = 'pl-video'
-        }
-        frame.appendChild(el)
-        const made = { el, src: '', lastFrame: performance.now() }
-        rec = made
-        pool.current.set(it.id, rec)
-        // отметка каждого показанного кадра: по ней сторож видит, что картинка встала
-        if (el instanceof HTMLVideoElement && 'requestVideoFrameCallback' in el) {
-          const tick = (): void => {
-            made.lastFrame = performance.now()
-            el.requestVideoFrameCallback(tick)
-          }
-          el.requestVideoFrameCallback(tick)
-        }
-      }
-      if (rec.src !== src) {
-        rec.src = src
-        if (src) rec.el.src = src
-        else rec.el.removeAttribute('src')
-      }
+      const src = srcOf(it) ?? ''
+      const rec = pool.current.get(it.id) ?? open(it)
+      setSrc(rec, src)
       const el = rec.el
       if (el instanceof HTMLVideoElement) {
         el.style.objectFit = 'contain'
@@ -418,6 +463,13 @@ export default function Player(p: Props): React.JSX.Element {
       const want = freeze ? it.in : isActive ? sourceTime(it, t) : it.in
       if (freeze) el.muted = true
       if (!src) continue
+      rec.activeSince = isActive ? rec.activeSince || performance.now() : 0
+      if (isActive) rec.touched = performance.now()
+      else if (performance.now() - rec.touched > IDLE_MS && el.readyState >= 1 && !el.seeking) {
+        // скоро стык, а кусок долго простоял наготове: перемотка на место будит его заранее, иначе «играть» запаздывает
+        el.currentTime = want
+        rec.touched = performance.now()
+      }
       if (isActive && p.playing && !freeze) {
         // не готов — ждём: перематывать ещё раз, пока он перематывается, нельзя (каждая перемотка начинает загрузку заново)
         if (el.error || el.seeking || el.readyState < 3) stall = true
@@ -433,35 +485,58 @@ export default function Player(p: Props): React.JSX.Element {
         if (Math.abs(el.currentTime - want) > (isActive && !freeze ? 0.02 : freeze ? 0.01 : 0.2)) el.currentTime = want
       }
     }
-    // лишние — убрать. Пока картинка кусков, которые сейчас на экране, не готова, прежний кадр остаётся: иначе на стыке
-    // видна чёрная вспышка (старый элемент уже убран, а новый ещё не нарисовал первый кадр)
+    // кроме нужного сейчас держим соседей курсора и недавно показанные
+    const now = performance.now()
+    const near = neighbours(p.project, t).filter((n) => n.dist <= WARM_RANGE && !wanted.has(n.item.id) && !!srcOf(n.item))
+    const slot = (it: Item): Slot => ({ id: it.id, video: isVideo(it) })
+    const byId = new Map(p.project.items.filter(isPic).map((i) => [i.id, i]))
+    const recent: Array<Slot & { used: number }> = []
+    for (const [id, rec] of pool.current) {
+      const it = byId.get(id)
+      if (it && !wanted.has(id) && rec.used > 0 && rec.src && rec.src === srcOf(it)) recent.push({ ...slot(it), used: rec.used })
+    }
+    const keep = keepSlots([...wanted.values()].map(slot), near.map((n) => slot(n.item)), recent)
+
+    // Лишние — убрать. Пока картинка кусков, которые сейчас на экране, не готова, прежний кадр остаётся: иначе на стыке
+    // видна чёрная вспышка (старый элемент уже спрятан, а новый ещё не нарисовал первый кадр)
     const fresh = active.flatMap((i) => {
       const el = pool.current.get(i.id)?.el
       return el instanceof HTMLVideoElement && !hidden.has(i.trackId) ? [el] : []
     })
     const ready = fresh.every((el) => el.readyState >= 2 && !el.seeking)
-    const now = performance.now()
     let lingering = false
+    const held = new Set<string>()
     for (const [id, rec] of pool.current) {
       if (wanted.has(id)) {
+        rec.used = now
+        rec.warmedAt = undefined
         rec.leftAt = undefined
         rec.readySeen = false
         continue
       }
       const el = rec.el
-      // держим только то, что сейчас видно, и только если вместо него есть другая картинка (в пустом месте таймлайна — чёрное)
+      // держим на экране только то, что сейчас видно, и только если вместо него есть другая картинка (в пустом месте таймлайна — чёрное)
       const shown = el instanceof HTMLVideoElement && el.style.visibility === 'visible'
       const waitedEnough = rec.leftAt !== undefined && (now - rec.leftAt >= LINGER_MAX || (ready && rec.readySeen))
       if (shown && fresh.length > 0 && !waitedEnough) {
+        // прежний кадр — поверх новой картинки той же дорожки, пока та не готова
+        if (rec.leftAt === undefined) el.style.zIndex = String(Number(el.style.zIndex) + 1)
         rec.leftAt ??= now
         // убираем не в тот же миг, как новая стала готова, а на следующей проверке: кадр успевает нарисоваться
         rec.readySeen = ready
         el.pause()
         el.muted = true
         lingering = true
+        held.add(id)
         continue
       }
+      rec.leftAt = undefined
+      rec.readySeen = false
+      rec.activeSince = 0
       el.pause()
+      el.muted = true
+      if (el instanceof HTMLVideoElement) el.style.visibility = 'hidden'
+      if (keep.has(id)) continue
       el.removeAttribute('src')
       el.load()
       el.remove()
@@ -469,6 +544,36 @@ export default function Player(p: Props): React.JSX.Element {
     }
     clearTimeout(lingerTimer.current)
     if (lingering) lingerTimer.current = setTimeout(() => setWaitTick((n) => n + 1), LINGER_TICK)
+
+    // Соседи: открываем и ставим на кадр у ближнего края, чтобы переход через стык был готов заранее. Строго по одному
+    // и когда ничего не грузится: одновременные перемотки в длинном файле мешают друг другу и главной картинке.
+    // На паузе — после того как курсор задержался (быстрая протяжка не должна открывать всё подряд)
+    const pending = near.filter((n) => {
+      const rec = pool.current.get(n.item.id)
+      if (!keep.has(n.item.id) || held.has(n.item.id)) return false
+      // предыдущий, который уже показывали, оставляем где стоял: туда обычно и возвращаются
+      return !rec || (rec.warmedAt !== n.want && !(n.side === 'prev' && rec.used > 0))
+    })
+    const key = !pending.length ? '' : p.playing ? 'игра' : String(t)
+    if (key !== settle.current.key) settle.current = { key, since: now }
+    const waited = now - settle.current.since
+    const loading = [...pool.current.values()].some((r) => !!r.src && !r.el.error && (r.el.seeking || r.el.readyState < 2))
+    clearTimeout(settleTimer.current)
+    if (pending.length) {
+      const [n] = pending
+      // на паузе дольше BUSY_MAX не ждём (вдруг какой-то файл так и не загрузится); в игре главная картинка важнее
+      if (waited >= SETTLE_MS && (!loading || (!p.playing && waited >= BUSY_MAX))) {
+        const rec = pool.current.get(n.item.id) ?? open(n.item)
+        setSrc(rec, srcOf(n.item) ?? '')
+        rec.el.muted = true
+        if (Math.abs(rec.el.currentTime - n.want) > 0.02) {
+          rec.el.currentTime = n.want
+          rec.touched = now
+        }
+        rec.warmedAt = n.want
+      }
+      settleTimer.current = setTimeout(() => setWaitTick((k) => k + 1), Math.max(SETTLE_STEP, SETTLE_MS - waited))
+    }
 
     // решение об ожидании: останавливаем часы, пока нужное не готово; через WAIT_MAX сдаёмся
     if (!p.playing) gaveUp.current = false
@@ -484,6 +589,14 @@ export default function Player(p: Props): React.JSX.Element {
       p.onBuffering?.(hold)
     }
   }, [waiting, waitTick, p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // кружок — только если ждём заметно долго: короткая заминка им не мигает
+  const [spin, setSpin] = useState(false)
+  useEffect(() => {
+    if (!waiting) return setSpin(false)
+    const h = setTimeout(() => setSpin(true), SPIN_DELAY)
+    return () => clearTimeout(h)
+  }, [waiting])
 
   // пока ждём подгрузки, раз в 100 мс перепроверяем готовность (часы стоят, p.time не меняется)
   useEffect(() => {
@@ -503,7 +616,8 @@ export default function Player(p: Props): React.JSX.Element {
       for (const rec of pool.current.values()) {
         const el = rec.el
         if (!(el instanceof HTMLVideoElement) || el.paused || el.seeking || el.readyState < 2 || el.style.visibility === 'hidden') continue
-        if (now - Math.max(rec.lastFrame, since) > STALL_MS) {
+        // кусок, долго простоявший наготове, кадров не выдавал: отсчёт — с момента, как он вышел на экран
+        if (now - Math.max(rec.lastFrame, since, rec.activeSince) > STALL_MS) {
           rec.lastFrame = now
           el.currentTime = el.currentTime
         }
@@ -685,7 +799,7 @@ export default function Player(p: Props): React.JSX.Element {
           />
         ))}
         {fadeBlack > 0 && <div className="pl-fade" style={{ opacity: fadeBlack }} />}
-        {waiting && <div className="pl-wait" role="status" aria-label="Загрузка" />}
+        {waiting && spin && <div className="pl-wait" role="status" aria-label="Загрузка" />}
         {p.safeZone && canvas.h > canvas.w && (
           <div className="pl-safe" style={{ left: `${SAFE_ZONE.left}%`, right: `${SAFE_ZONE.right}%`, top: `${SAFE_ZONE.top}%`, bottom: `${SAFE_ZONE.bottom}%` }} aria-hidden="true" />
         )}
