@@ -12,6 +12,7 @@ import { WORD_SNAP_PPS, exceptFor, snapPoint, snapSpan, snapTargets, type SnapTa
 import { TRANS_MIME, TRANSITIONS, joins, type TransitionType } from '../../../shared/transitions'
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animSet } from '../../../shared/anim'
+import { fileTime, loopLen, type Loop } from '../../../shared/loop'
 import { gainAt } from '../../../shared/audio'
 import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
@@ -210,10 +211,11 @@ const I = {
   speakerOff: 'M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6',
   lock: 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z',
   unlock: 'M7 11V8a5 5 0 019.6-1.6M5 11h14v9H5z',
-  close: 'M7 7l10 10M17 7L7 17'
+  close: 'M7 7l10 10M17 7L7 17',
+  loop: 'M17 3l3 3-3 3M20 6H8a4 4 0 00-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 004-4v-1'
 }
 
-function Wave({ peaks, from, to, width, height }: { peaks: Peaks; from: number; to: number; width: number; height: number }): React.JSX.Element {
+function Wave({ peaks, from, to, loop, width, height }: { peaks: Peaks; from: number; to: number; loop?: Loop | null; width: number; height: number }): React.JSX.Element {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const cv = ref.current
@@ -228,15 +230,34 @@ function Wave({ peaks, from, to, width, height }: { peaks: Peaks; from: number; 
     ctx.fillStyle = 'rgba(232,232,230,0.55)'
     const per = (to - from) / width
     for (let x = 0; x < width; x++) {
-      const a = Math.floor((from + x * per) * peaks.pps)
-      const b = Math.max(a + 1, Math.floor((from + (x + 1) * per) * peaks.pps))
+      // у зацикленного куска волна круга повторяется
+      const t = fileTime({ loop }, from + x * per)
+      const a = Math.floor(t * peaks.pps)
+      const b = Math.max(a + 1, Math.floor((t + per) * peaks.pps))
       let m = 0
       for (let i = Math.max(0, a); i < Math.min(b, peaks.peaks.length); i++) if (peaks.peaks[i] > m) m = peaks.peaks[i]
       const h = (m / 255) * (height - 4)
       if (h > 0.5) ctx.fillRect(x, (height - h) / 2, 1, h)
     }
-  }, [peaks, from, to, width, height])
+  }, [peaks, from, to, loop, width, height])
   return <canvas ref={ref} className="tr-wave" style={{ width, height }} />
+}
+
+/** Чаще этого (px) засечки кругов не рисуются: слились бы в сплошную штриховку. */
+const MIN_SEAM_PX = 6
+
+/** Засечки на зацикленном куске там, где круг начинается заново. */
+function LoopSeams(p: { item: Item; view: TimelineView; from: number; width: number }): React.JSX.Element | null {
+  const it = p.item
+  const l = it.loop
+  if (!l) return null
+  const len = loopLen(l)
+  if ((len / it.speed) * p.view.pps < MIN_SEAM_PX) return null
+  const first = Math.max(Math.floor((it.in - l.from) / len + 1e-4) + 1, Math.ceil((tlToSrc(it, p.from) - l.from) / len))
+  const last = Math.min(tlToSrc(it, p.from + p.width / p.view.pps), it.out - 1e-3)
+  const out: React.JSX.Element[] = []
+  for (let k = first; l.from + k * len <= last; k++) out.push(<span key={k} className="tr-seam" style={{ left: timeToX(srcToTl(it, l.from + k * len), p.view) - timeToX(p.from, p.view) }} />)
+  return <>{out}</>
 }
 
 /** Слова куска субтитров блоками (рисуются только те, что попали в видимую часть). */
@@ -1477,12 +1498,18 @@ function Tracks(p: Props): React.JSX.Element {
                 }}
                 title={`${label} · ${fmtTime(it.start)}–${fmtTime(end)} · ${itemDur(it).toFixed(1)} с`}
               >
-                {pk && !onVideoTrack && <Wave peaks={pk} from={srcFrom} to={srcTo} width={Math.round(width)} height={row.h - 2} />}
+                {pk && !onVideoTrack && <Wave peaks={pk} from={srcFrom} to={srcTo} loop={it.loop} width={Math.round(width)} height={row.h - 2} />}
+                <LoopSeams item={it} view={view} from={visFrom} width={width} />
                 {isSubs && (
                   <SubsWords words={wordsByItem.get(it.id) ?? []} view={view} from={visFrom} to={visTo} width={Math.round(width)} height={picH - 2} selected={p.selectedWord} />
                 )}
                 {!isSubs && width > 36 && (
                   <span className="tr-label">
+                    {it.loop && (
+                      <span className="tr-loop" title="Зациклен">
+                        <Svg d={I.loop} size={12} />
+                      </span>
+                    )}
                     {label} <span className="mono">{itemDur(it).toFixed(1)} с</span>
                     {it.speed !== 1 && <span className="mono tr-speed"> ×{it.speed}</span>}
                     {fxNames.length > 0 && <span className="mono tr-fx"> · {fxNames.join(', ')}</span>}
@@ -1513,7 +1540,8 @@ function Tracks(p: Props): React.JSX.Element {
                   onContextMenu={itemMenu}
                   title={`Звук: ${label} · правый щелчок по линии — точки громкости`}
                 >
-                  {pk && <Wave peaks={pk} from={srcFrom} to={srcTo} width={Math.round(width)} height={STRIP_H - 2} />}
+                  {pk && <Wave peaks={pk} from={srcFrom} to={srcTo} loop={it.loop} width={Math.round(width)} height={STRIP_H - 2} />}
+                  <LoopSeams item={it} view={view} from={visFrom} width={width} />
                   {!locked && visFrom === it.start && <span className="tr-edge l" onPointerDown={(e) => startItem(e, it, 'start')} />}
                   {!locked && visTo === end && <span className="tr-edge r" onPointerDown={(e) => startItem(e, it, 'end')} />}
                   <GainLine {...gainHandlers(row.top + PIC_H + STRIP_GAP, STRIP_H)} />

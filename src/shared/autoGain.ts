@@ -7,6 +7,7 @@ import { MAX_POINTS, clamp01, type GainPoint } from './audio.ts'
 import { r3 } from './num.ts'
 import { itemEnd, mediaOf, type Item, type Project } from './project.ts'
 import type { Word } from './types.ts'
+import { loopPieces, unloop } from './loop.ts'
 
 export interface Wave {
   pps: number
@@ -120,7 +121,7 @@ export function levelLine(wave: Wave, words: Word[], from: number, to: number, b
 export function speechSpans(p: Project, music: Item, speakers: Item[]): Array<[number, number]> {
   const out: Array<[number, number]> = []
   const mEnd = itemEnd(music)
-  for (const o of speakers) {
+  for (const o of speakers.flatMap(unloop)) {
     if (o.id === music.id || o.kind !== 'media') continue
     for (const w of p.words[o.mediaId] ?? []) {
       const mid = (w.start + w.end) / 2
@@ -165,4 +166,22 @@ export function speechCandidates(p: Project, music: Item): Item[] {
   const others = p.items.filter((i) => i.kind === 'media' && i.id !== music.id && mediaOf(p, i.mediaId)?.hasAudio)
   const video = others.filter((i) => mediaOf(p, i.mediaId)?.hasVideo)
   return video.length > 0 ? video : others
+}
+
+/** Волна и слова зацикленного куска в его развёрнутых секундах: «Выровнять голос» идёт по всей растянутой длине. */
+export function unrolledSound(it: Item, wave: Wave, words: Word[]): { wave: Wave; words: Word[] } {
+  if (!it.loop) return { wave, words }
+  const peaks = new Uint8Array(Math.ceil(it.out * wave.pps))
+  const out: Word[] = []
+  for (const q of loopPieces(it)) {
+    const i0 = Math.floor(q.a * wave.pps)
+    const from = Math.floor((q.a - q.shift) * wave.pps)
+    const n = Math.min(peaks.length - i0, Math.floor((q.b - q.a) * wave.pps) + 1)
+    peaks.set(wave.peaks.subarray(from, from + Math.max(0, n)), i0)
+    for (const w of words) {
+      const mid = (w.start + w.end) / 2 + q.shift
+      if (mid >= q.a && mid < q.b) out.push({ ...w, id: out.length, start: r3(w.start + q.shift), end: r3(w.end + q.shift) })
+    }
+  }
+  return { wave: { pps: wave.pps, peaks }, words: out }
 }

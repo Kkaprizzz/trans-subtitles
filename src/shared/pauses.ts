@@ -3,6 +3,7 @@
  * Вырез держит «дыхание» (keep) с каждой стороны, чтобы речь не звучала рублено; паразит вырезается целиком.
  */
 import { deleteItems, itemEnd, MIN_ITEM, splitItem, trackOf, type Item, type Project } from './project.ts'
+import { unloop } from './loop.ts'
 import { r3 } from './num.ts'
 
 /** Слова-паразиты: э, эм, эээ, эх, м, мм, хм, гм. Список фиксирован. */
@@ -35,7 +36,8 @@ export interface Cut {
 /** Что вырезать в видеокусках targets: список по возрастанию времени. Границы — время таймлайна. */
 export function findCuts(p: Project, targets: Item[], o: PauseOpts): Cut[] {
   const cuts: Cut[] = []
-  for (const it of targets) {
+  // зацикленный кусок проверяется по кругам: паузы повторяются вместе с речью
+  for (const it of targets.flatMap(unloop)) {
     if (it.kind !== 'media' || trackOf(p, it.trackId)?.locked) continue
     const words = (p.words[it.mediaId] ?? [])
       .filter((w) => {

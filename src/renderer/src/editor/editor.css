@@ -1161,6 +1161,29 @@ textarea {
 .tr-label .mono {
   color: rgba(237, 237, 240, 0.6);
 }
+/* зацикленный кусок: значок у названия и засечки там, где круг начинается заново */
+.tr-loop {
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.tr-seam {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  margin-left: -0.5px;
+  background: rgba(237, 237, 240, 0.45);
+  pointer-events: none;
+}
+.tr-seam::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -3px;
+  border: 3.5px solid transparent;
+  border-top-color: rgba(237, 237, 240, 0.85);
+}
 .tr-wave {
   position: absolute;
   left: 0;
@@ -3515,6 +3538,18 @@ textarea {
   white-space: nowrap;
 }
 .pl-tools .btn.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* переключатель «Цикл» в инспекторе куска */
+.btn.loop-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn.loop-btn.on {
   background: var(--accent-soft);
   color: var(--accent);
 }

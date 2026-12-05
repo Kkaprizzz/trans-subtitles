@@ -17,6 +17,7 @@ import { fillPlate, loadPlateFont } from '../plateDom'
 import { fillShape } from '../shapeDom'
 import type { Shape } from '../../../shared/shape'
 import { keepSlots, neighbours, WARM_RANGE, type Slot } from '../../../shared/preload'
+import { playbackIdAt, playbackItems } from '../../../shared/loop'
 import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
 import { DEFAULT_STYLE, normalizeStyle } from '../../../shared/timeline'
 import EditPop from '../EditPop'
@@ -358,11 +359,14 @@ export default function Player(p: Props): React.JSX.Element {
     const frame = frameRef.current
     if (!frame) return
     const t = p.time
+    // зацикленный кусок играется по кругам, как обычные куски со стыками; кадр, эффекты и громкость — от самого куска
+    const { project: play, origin } = playbackItems(p.project, t)
+    const wholeOf = (i: Item): Item => origin.get(i.id) ?? i
     // куски субтитров — не медиа: для них элементов не заводим
     const isPic = (i: Item): boolean => i.kind === 'media' || i.kind === 'freeze'
-    const active = activeAt(p.project, t).filter(isPic)
+    const active = activeAt(play, t).filter(isPic)
     const activeIds = new Set(active.map((i) => i.id))
-    const upcoming = p.playing ? p.project.items.filter((i) => isPic(i) && !activeIds.has(i.id) && i.start > t && i.start - t < PRELOAD) : []
+    const upcoming = p.playing ? play.items.filter((i) => isPic(i) && !activeIds.has(i.id) && i.start > t && i.start - t < PRELOAD) : []
     const wanted = new Map<string, Item>([...active, ...upcoming].map((i) => [i.id, i]))
 
     const srcOf = (it: Item): string | null => {
@@ -409,21 +413,22 @@ export default function Player(p: Props): React.JSX.Element {
       if (!m) continue
       const src = srcOf(it) ?? ''
       const rec = pool.current.get(it.id) ?? open(it)
+      const whole = wholeOf(it)
       setSrc(rec, src)
       const el = rec.el
       if (el instanceof HTMLVideoElement) {
         el.style.objectFit = 'contain'
         el.style.objectPosition = '50% 50%'
         // эффекты куска (блюр — в долях высоты кадра, как в экспорте)
-        const allFx = clipFx.length > 0 ? [...it.effects, ...clipFx] : it.effects
+        const allFx = clipFx.length > 0 ? [...whole.effects, ...clipFx] : whole.effects
         el.style.filter = cssFilter(allFx, frameH)
         // у размытого слоя край кадра иначе полупрозрачный и пропускает нижний слой (стоп-кадр): обрезаем по границе картинки, как в экспорте
         const blurred = blurActive(allFx, frameH)
         // кадр куска: кроп режет края вписанной картинки (clip-path в px элемента); положение, масштаб и прозрачность — по времени
         // куска (ключи и анимации, одна функция с экспортом), от центра кадра
-        const fr = it.frame
-        const a = animAt(it, itemDur(it), Math.min(itemDur(it), Math.max(0, t - it.start)))
-        const still = isDefaultFrame(fr) && !isAnimated(it)
+        const fr = whole.frame
+        const a = animAt(whole, itemDur(whole), Math.min(itemDur(whole), Math.max(0, t - whole.start)))
+        const still = isDefaultFrame(fr) && !isAnimated(whole)
         if (still) {
           el.style.transform = ''
           el.style.opacity = ''
@@ -449,7 +454,7 @@ export default function Player(p: Props): React.JSX.Element {
       if (el.playbackRate !== it.speed) el.playbackRate = it.speed
       el.muted = muted.has(it.trackId) || !it.audio
       // громкость куска по его линии в этот момент × общая громкость предпросмотра
-      const own = gainAt(it.gain, it.volume, activeIds.has(it.id) ? sourceTime(it, t) : it.in)
+      const own = gainAt(whole.gain, whole.volume, sourceTime(whole, activeIds.has(it.id) ? t : it.start))
       el.volume = Math.min(1, Math.max(0, own * p.masterVolume * (clipMst?.volume ?? 1) * clipFade(clipMst, cv?.start ?? 0, cv?.end ?? 0, t)))
       const isActive = activeIds.has(it.id)
       if (el instanceof HTMLVideoElement) {
@@ -487,9 +492,9 @@ export default function Player(p: Props): React.JSX.Element {
     }
     // кроме нужного сейчас держим соседей курсора и недавно показанные
     const now = performance.now()
-    const near = neighbours(p.project, t).filter((n) => n.dist <= WARM_RANGE && !wanted.has(n.item.id) && !!srcOf(n.item))
+    const near = neighbours(play, t).filter((n) => n.dist <= WARM_RANGE && !wanted.has(n.item.id) && !!srcOf(n.item))
     const slot = (it: Item): Slot => ({ id: it.id, video: isVideo(it) })
-    const byId = new Map(p.project.items.filter(isPic).map((i) => [i.id, i]))
+    const byId = new Map(play.items.filter(isPic).map((i) => [i.id, i]))
     const recent: Array<Slot & { used: number }> = []
     for (const [id, rec] of pool.current) {
       const it = byId.get(id)
@@ -812,7 +817,7 @@ export default function Player(p: Props): React.JSX.Element {
           media={{ w: selMedia.width ?? 16, h: selMedia.height ?? 9 }}
           frame={worldFrame}
           getEl={() => {
-            const el = pool.current.get(worldItem.id)?.el
+            const el = pool.current.get(playbackIdAt(worldItem, p.time))?.el
             return el instanceof HTMLVideoElement ? el : undefined
           }}
           onChange={(patch) => p.onFrameDrag?.(worldItem.id, patch)}

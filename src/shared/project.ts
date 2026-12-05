@@ -5,7 +5,8 @@
  * Кадр куска (frame): масштаб, положение, кроп и прозрачность картинки; эффекты (effects) — список с параметрами, среди них
  * готовые анимации (появление, зум, выезд…). Ключевые кадры (keys): положение, масштаб, прозрачность по времени куска (anim.ts).
  * Стоп-кадр — кусок вида 'freeze': in — секунда файла, кадр которой показывается, out = in + длина; звука у него нет.
- * Скорость куска (speed, 0.25–4): на таймлайне он занимает (out − in) ÷ speed секунд; in/out — всегда секунды файла. Чистые функции: каждая операция возвращает новый проект (для отмены/повтора).
+ * Скорость куска (speed, 0.25–4): на таймлайне он занимает (out − in) ÷ speed секунд; in/out — секунды файла (у зацикленного
+ * куска — «развёрнутые», см. loop.ts). Чистые функции: каждая операция возвращает новый проект (для отмены/повтора).
  *
  * Дорожки — массив сверху вниз: сначала видеодорожки (выше дорожка — выше слой в кадре), потом звуковые.
  * Все видеодорожки одинаковые: нет «основной» и нет авто-сдвига кусков. Кусок (Item) — отрезок in..out файла
@@ -25,6 +26,7 @@ import { cleanPlate, type Plate } from './plate.ts'
 import { cleanFace, type FaceTrack } from './face.ts'
 import { cleanShape, type Shape } from './shape.ts'
 import * as E from './edit.ts'
+import { fileSpan, MAX_LOOPED, rebaseLoop, sameLoop, unloop, fileTime, type Loop } from './loop.ts'
 import { DEFAULT_STYLE, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
 import { r3, even, clamp } from './num.ts'
@@ -89,6 +91,8 @@ export interface Item {
   /** отрезок исходника, секунды */
   in: number
   out: number
+  /** цикл: этот отрезок файла повторяется по кругу, а in/out — развёрнутые секунды (loop.ts); нет — обычный кусок */
+  loop?: Loop | null
   /** Звук куска прикреплён к нему и звучит вместе с ним. Отделили — у видеокуска false, а звук лежит отдельным куском на звуковой дорожке. */
   audio: boolean
   /** громкость куска без точек, 0..1 (1 — как в файле); с точками линия громкости главнее */
@@ -454,13 +458,13 @@ export function finish(p0: Project): Project {
       dropped.add(it.id)
       continue
     }
-    if (it.mediaId !== v.mediaId || it.start !== v.start || it.in !== v.in || it.out !== v.out || it.speed !== v.speed) stale.push(it)
+    if (it.mediaId !== v.mediaId || it.start !== v.start || it.in !== v.in || it.out !== v.out || it.speed !== v.speed || !sameLoop(it.loop, v.loop)) stale.push(it)
   }
   if (dropped.size === 0 && stale.length === 0) return p
   p = { ...p, items: p.items.filter((i) => !dropped.has(i.id)) }
   for (const it of stale) {
     const v = byId.get(it.link as string) as Item
-    const synced: Item = { ...it, mediaId: v.mediaId, start: v.start, in: v.in, out: v.out, speed: v.speed }
+    const synced: Item = { ...it, mediaId: v.mediaId, start: v.start, in: v.in, out: v.out, speed: v.speed, loop: v.loop ?? null }
     const end = itemEnd(synced)
     const rest = { ...p, items: p.items.filter((i) => i.id !== it.id) }
     const placed = fits(rest, it.trackId, synced.start, end) ? { p: rest, id: it.trackId } : placeFree(rest, 'video', synced.start, end, it.trackId)
@@ -634,6 +638,22 @@ export function trimItem(p: Project, id: string, edge: 'start' | 'end', t: numbe
       const nxt = neighbors.find((x) => x.start >= itemEnd(it) - 1e-6)
       const nt = Math.min(nxt ? nxt.start : Infinity, 3600 + it.start, Math.max(it.start + MIN_ITEM, t))
       next = { ...it, out: r3(nt - it.start) }
+    }
+    return finish({ ...p, items: p.items.map((x) => (x.id === id ? next : x)) })
+  }
+  // зацикленный кусок тянется за края файла: круг повторяется, поэтому преграда — только соседи
+  if (it.loop) {
+    const room = (MAX_LOOPED - (it.out - it.in)) / it.speed
+    if (edge === 'start') {
+      const prev = neighbors.filter((x) => itemEnd(x) <= it.start + 1e-6).pop()
+      const lo = Math.max(0, it.start - room, prev ? itemEnd(prev) : 0)
+      const nt = Math.min(itemEnd(it) - MIN_ITEM, Math.max(lo, t))
+      // ушли левее начала круга — переносим развёрнутые секунды на целое число кругов: картинка та же, in не отрицательный
+      next = rebaseLoop({ ...it, in: r3(tlToSrc(it, nt)), start: r3(nt), keys: shiftAll(it.keys, nt - it.start) }, it.loop.from)
+    } else {
+      const nxt = neighbors.find((x) => x.start >= itemEnd(it) - 1e-6)
+      const nt = Math.min(nxt ? nxt.start : Infinity, itemEnd(it) + room, Math.max(it.start + MIN_ITEM, t))
+      next = { ...it, out: r3(tlToSrc(it, nt)) }
     }
     return finish({ ...p, items: p.items.map((x) => (x.id === id ? next : x)) })
   }
@@ -813,7 +833,7 @@ export function addSubtitles(p: Project, itemIds: string[]): Project {
     if (subsOf(next, v.id).length > 0) continue
     const top = videoTracks(next).find((x) => !x.locked)
     const placed = placeFree(next, 'video', v.start, itemEnd(v), top?.id)
-    const s: Item = { id: uid('i'), kind: 'subs', mediaId: v.mediaId, trackId: placed.id, start: v.start, in: v.in, out: v.out, audio: false, speed: v.speed, volume: 1, gain: [], effects: [], frame: { ...DEFAULT_FRAME }, keys: noKeys(), plate: null, shape: null, face: null, link: v.id }
+    const s: Item = { id: uid('i'), kind: 'subs', mediaId: v.mediaId, trackId: placed.id, start: v.start, in: v.in, out: v.out, audio: false, speed: v.speed, volume: 1, gain: [], effects: [], frame: { ...DEFAULT_FRAME }, keys: noKeys(), plate: null, shape: null, face: null, link: v.id, loop: v.loop ?? null }
     next = { ...placed.p, items: [...placed.p.items, s] }
   }
   return finish(next)
@@ -880,6 +900,11 @@ function visibleSubs(p: Project): Item[] {
 }
 
 function wordsOfItem(p: Project, it: Item): TlWord[] {
+  // зацикленный кусок показывает слова своего круга заново на каждом повторе
+  return unloop(it).flatMap((q) => wordsOfPass(p, q))
+}
+
+function wordsOfPass(p: Project, it: Item): TlWord[] {
   const out: TlWord[] = []
   const ws = p.words[it.mediaId]
   if (!ws) return out
@@ -994,7 +1019,8 @@ export function neededRanges(p: Project, items: Item[], pad = 1): RecogJob[] {
   for (const it of items) {
     const m = mediaOf(p, it.mediaId)
     if (!m) continue
-    const r: Range = [Math.max(0, it.in - pad), Math.min(m.duration, it.out + pad)]
+    const span = fileSpan(it)
+    const r: Range = [Math.max(0, span.from - pad), Math.min(m.duration, span.to + pad)]
     byMedia.set(it.mediaId, [...(byMedia.get(it.mediaId) ?? []), r])
   }
   const jobs: RecogJob[] = []
@@ -1045,7 +1071,9 @@ export function setTlWordTiming(p: Project, w: TlWord, patch: { start?: number; 
   const it = p.items.find((i) => i.id === w.itemId)
   const m = mediaOf(p, w.mediaId)
   if (!it || !m) return null
-  const toSrc = (t: number): number => tlToSrc(it, t)
+  // у зацикленного куска время пересчитывается в тот круг, на котором стоит это слово
+  const shift = it.loop ? fileTime(it, tlToSrc(it, w.start) + 0.001) - (tlToSrc(it, w.start) + 0.001) : 0
+  const toSrc = (t: number): number => tlToSrc(it, t) + shift
   const next = E.setTiming(
     p.words[w.mediaId] ?? [],
     w.idx,
@@ -1092,6 +1120,15 @@ function sanitizeLastAt(raw: unknown): { start: number; end: number } | null {
   const start = num(r.start, -1)
   const end = num(r.end, -1)
   return start >= 0 && end > start ? { start: r4(start), end: r4(end) } : null
+}
+
+/** Круг из файла проекта: внутри файла и не короче самого короткого куска; иначе кусок становится обычным. */
+function sanitizeLoop(raw: unknown, duration: number): Loop | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const from = num(r.from, -1)
+  const to = num(r.to, -1)
+  return from >= 0 && to - from >= MIN_PIECE && to <= duration + 1 ? { from: r4(from), to: r4(to) } : null
 }
 
 function sanitizeCanvas(raw: unknown): Canvas | null {
@@ -1193,14 +1230,16 @@ export function sanitizeProject(raw: unknown): Project | null {
           // v3: у куска был флаг «показывать субтитры» — теперь это связанный кусок субтитров
           if (ver === 3 && i.subs === true) legacySubs.push(i.id as string)
           const media = mediaOf1(i.mediaId as string)
+          const loop = kind === 'media' || kind === 'subs' ? sanitizeLoop(i.loop, media?.duration ?? 0) : null
           return {
+            ...(loop ? { loop } : {}),
             id: i.id as string,
             kind,
             mediaId: layer ? '' : (i.mediaId as string),
             trackId: i.trackId as string,
             start: Math.max(0, num(i.start, 0)),
             in: layer ? 0 : Math.max(0, num(i.in, 0)),
-            out: layer ? Math.min(3600, num(i.out, 0)) : num(i.out, 0),
+            out: layer ? Math.min(3600, num(i.out, 0)) : loop ? Math.min(num(i.out, 0), Math.max(0, num(i.in, 0)) + MAX_LOOPED) : num(i.out, 0),
             // до v6 звук всегда играл вместе с видео; у субтитров звука нет
             audio: kind === 'media' && !!media?.hasAudio && i.audio !== false,
             // у надписи — только анимации (без блюра и цвета) и «Кадр» без кропа

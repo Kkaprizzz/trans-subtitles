@@ -60,7 +60,8 @@ import { toRef } from './mediaRef'
 import ExportDialog from './ExportDialog'
 import PausesDialog from './PausesDialog'
 import { before, halfOf, joins, resolveTransitions, setTransition, TRANSITION_DUR, type TransitionType } from '../../../shared/transitions'
-import { duckLine, levelLine, speechCandidates, speechSpans } from '../../../shared/autoGain'
+import { duckLine, levelLine, speechCandidates, speechSpans, unrolledSound } from '../../../shared/autoGain'
+import { fileSpan, fileTime } from '../../../shared/loop'
 import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector, { RightTabCtx, type RightTab } from './Inspector'
 import ClipsPanel from './ClipsPanel'
@@ -1230,7 +1231,8 @@ export default function Editor(p: Props): React.JSX.Element {
     p.onError(null)
     try {
       const wave = peaks[m.id] ?? (await window.api.peaks(m.path))
-      const line = levelLine(wave, pr.words[it.mediaId] ?? [], it.in, it.out, it.volume, strength)
+      const sound = unrolledSound(it, wave, pr.words[it.mediaId] ?? [])
+      const line = levelLine(sound.wave, sound.words, it.in, it.out, it.volume, strength)
       if (!mounted.current) return
       if (line.length === 0) return p.onError('Не нашлось речи, которую можно выровнять')
       commit(setGainLine(projectRef.current, itemId, line))
@@ -1374,7 +1376,8 @@ export default function Editor(p: Props): React.JSX.Element {
       if (cancelledRef.current) throw new Error('Отменено')
       const withWords = applyAll(projectRef.current, results)
       const media = mediaOf(withWords, target.mediaId)
-      const words = (withWords.words[target.mediaId] ?? []).filter((w) => w.start >= target.in && w.end <= target.out)
+      const span = fileSpan(target)
+      const words = (withWords.words[target.mediaId] ?? []).filter((w) => w.start >= span.from && w.end <= span.to)
       if (!media || words.length === 0) throw new Error('В этом отрезке нет речи: клипы искать негде')
       const res = await window.api.analyzeClips({ words, minDur: o.minDur, maxDur: o.maxDur, count: o.count, mediaDuration: media.duration })
       if (!mounted.current) return
@@ -1416,7 +1419,7 @@ export default function Editor(p: Props): React.JSX.Element {
       p.onError('Поставь курсор на видео, чтобы отметить клип')
       return
     }
-    const at = time >= it.start && time <= itemEnd(it) ? sourceTime(it, time) : it.in
+    const at = fileTime(it, time >= it.start && time <= itemEnd(it) ? sourceTime(it, time) : it.in)
     const r = addClip(pr, it.mediaId, at, undefined, { canvas: newClipCanvas(pr) })
     if (!r) {
       p.onError('Здесь файл заканчивается: подвинь курсор раньше')

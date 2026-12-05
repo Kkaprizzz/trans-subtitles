@@ -6,6 +6,8 @@
  * Скрытая дорожка картинки не даёт. Субтитры — готовые прозрачные ролики по слоям (по одному на дорожку),
  * они встают в тот же порядок слоёв, что и видео. Звук: все куски со звуком (кроме заглушённых дорожек)
  * задерживаются на свой start и сводятся без нормализации.
+ * Зацикленный кусок остаётся одним куском: картинка — вход-список, где его круг (заранее вырезанный в отдельный файл)
+ * стоит столько раз, сколько нужно; звук крутит фильтр aloop.
  */
 import { animExpr, isAnimated, keysExpr, type Expr } from './anim.ts'
 import { gainExpr, gainPeak } from './audio.ts'
@@ -13,6 +15,7 @@ import { effectFilters } from './effects.ts'
 import { fitSize, flipFilters, frameFilters, isStillFrame } from './frame.ts'
 import { clipFrames, framingChain, type FaceFollow } from './cut.ts'
 import { faceKeys, type CropGeom } from './face.ts'
+import { fileTime, loopLen, plainIfOnePass, unrolledTrack } from './loop.ts'
 import { itemDur, itemEnd, itemTrackKind, mediaOf, projectDuration, type Framing, type Project } from './project.ts'
 import { even } from './num.ts'
 import { MP3_KBPS } from './types.ts'
@@ -69,6 +72,8 @@ export interface GraphOpts {
   framing?: FramingOpt
   /** картинки надписей; они встают в слои по высоте своих дорожек */
   textLayers?: TextLayerInput[]
+  /** зацикленные куски с картинкой: id куска → файл-список ffmpeg (concat) с его кругом, повторённым на всю длину */
+  loops?: Record<string, string>
   /** запасной декодер AV1 (ffmpeg без libdav1d): им читаются видео с кодеком av1, остальные — как обычно */
   av1Decoder?: string
   /** как читать AV1 целиком (важнее av1Decoder): ['-hwaccel','d3d11va'] — видеокартой, ['-c:v','libaom-av1'] — запасным декодером */
@@ -94,9 +99,33 @@ export interface ExportCommand {
 const hasMixAudio = (it: Project['items'][number], m: { hasAudio?: boolean }, muted: Set<string>): boolean =>
   it.kind === 'media' && !!m.hasAudio && it.audio && !muted.has(it.trackId) && gainPeak(it.gain, it.volume, it.in, it.out) > 0
 
+/** Сколько кругов нужно крутящемуся куску и с какой секунды первого круга он начинается. */
+export function loopRun(it: Project['items'][number]): { from: number; len: number; offset: number; count: number } {
+  const l = it.loop as NonNullable<Project['items'][number]['loop']>
+  const len = loopLen(l)
+  const offset = Math.max(0, fileTime(it, it.in) - l.from)
+  return { from: l.from, len, offset, count: Math.ceil((offset + (it.out - it.in)) / len - 1e-6) }
+}
+
+/** Список для concat: один и тот же файл круга count раз; duration держит круги ровно по сетке, без накопления сдвига. */
+export const concatList = (file: string, count: number, len: number): string =>
+  `ffconcat version 1.0\n${`file '${file}'\nduration ${len.toFixed(6)}\n`.repeat(count)}`
+
+/** Входные аргументы звука куска: у крутящегося читается один круг. */
+const audioInput = (it: Project['items'][number], path: string, extra: string[] = []): string[] =>
+  it.loop ? ['-ss', f3(it.loop.from), '-t', f3(loopLen(it.loop)), ...extra, '-i', path] : ['-ss', f3(it.in), '-t', f3(it.out - it.in), ...extra, '-i', path]
+
+/** Повтор звука круга: круг доводится ровно до своей длины в отсчётах, крутится и обрезается по куску. */
+function loopAudio(it: Project['items'][number]): string {
+  if (!it.loop) return ''
+  const r = loopRun(it)
+  const n = Math.round(r.len * 48000)
+  return `,apad,atrim=end_sample=${n},aloop=loop=${r.count}:size=${n},asetpts=N/SR/TB,atrim=start=${f3(r.offset)}:end=${f3(r.offset + it.out - it.in)},asetpts=PTS-STARTPTS`
+}
+
 /** Цепочка звука одного куска из входа k: громкость, темп, сдвиг на своё место таймлайна; метка результата — label. */
 const audioChain = (it: Project['items'][number], k: number, label = `a${k}`): string =>
-  `[${k}:a]aresample=48000,aformat=channel_layouts=stereo,${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${Math.round(it.start * 1000)}:all=1[${label}]`
+  `[${k}:a]aresample=48000,aformat=channel_layouts=stereo${loopAudio(it)},${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${Math.round(it.start * 1000)}:all=1[${label}]`
 
 /** Сведение кусков в один звук ровно нужной длины; без кусков — тишина. */
 const mixLine = (labels: string[], total: number, tail: string): string =>
@@ -157,7 +186,7 @@ export function tempoFilter(speed: number): string {
 
 /** Положение лица (доля ширины картинки) как выражение ffmpeg от времени t таймлайна: плавно между точками трека, за краями — крайняя. */
 export function faceExpr(it: Project['items'][number]): string {
-  const track = it.face ?? []
+  const track = unrolledTrack(it, it.face ?? [])
   // выражение не бесконечной длины: у долгого куска точек не больше 150 (берём ровными шагами)
   const step = Math.max(1, Math.ceil(track.length / 150))
   const pts = track.filter((_, i) => i % step === 0 || i === track.length - 1)
@@ -171,7 +200,7 @@ export function faceExpr(it: Project['items'][number]): string {
  * одним x, как раньше. g — размеры картинки файла и кадра клипа.
  */
 export function faceFollow(it: Project['items'][number], g: CropGeom): FaceFollow | undefined {
-  const track = it.face ?? []
+  const track = unrolledTrack(it, it.face ?? [])
   if (track.length === 0) return undefined
   const step = Math.max(1, Math.ceil(track.length / 150))
   const pts = track.filter((_, i) => i % step === 0 || i === track.length - 1)
@@ -225,7 +254,11 @@ function scaledSize(iw: number, ih: number, W: number, H: number): { w: number; 
 }
 const CRF: Record<ExportQuality, number> = { high: 16, medium: 20, small: 25 }
 
-export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCommand {
+/** Зацикленные куски, не выходящие за один круг, собираются как обычные. */
+const withPlainPasses = (p: Project): Project => (p.items.some((i) => i.loop) ? { ...p, items: p.items.map(plainIfOnePass) } : p)
+
+export function buildExport(project: Project, o: GraphOpts, outPath: string): ExportCommand {
+  const p = withPlainPasses(project)
   const W = even(o.W)
   const H = even(o.H)
   const total = projectDuration(p)
@@ -261,7 +294,16 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
     const k = inputCount++
     // вход режется по файлу (секунды исходника); скорость применяется фильтрами ниже
     // стоп-кадр берёт из файла один кадр с секунды in
-    inputs.push('-ss', f3(it.in), '-t', it.kind === 'freeze' ? '0.5' : f3(it.out - it.in), ...(useV && m.videoCodec === 'av1' ? (o.av1Args ?? (o.av1Decoder ? ['-c:v', o.av1Decoder] : [])) : []), '-i', m.path)
+    // крутящийся кусок: картинка — из списка кругов (начало первого круга отрезает trim), звук — свой вход одного круга
+    const looped = it.loop && useV ? loopRun(it) : null
+    let head = ''
+    if (looped) {
+      const list = o.loops?.[it.id]
+      if (!list) throw new Error('Не подготовлен круг зацикленного куска')
+      inputs.push('-t', f3(looped.offset + it.out - it.in), '-f', 'concat', '-safe', '0', '-i', list)
+      if (looped.offset > 5e-4) head = `trim=start=${f3(looped.offset)},`
+    } else if (it.loop) inputs.push(...audioInput(it, m.path))
+    else inputs.push('-ss', f3(it.in), '-t', it.kind === 'freeze' ? '0.5' : f3(it.out - it.in), ...(useV && m.videoCodec === 'av1' ? (o.av1Args ?? (o.av1Decoder ? ['-c:v', o.av1Decoder] : [])) : []), '-i', m.path)
     const s = f3(it.start)
     const e = f3(itemEnd(it))
     if (useV) {
@@ -298,9 +340,9 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
           if (framed && o.framing) {
             // кроп клипа едет за лицом, если у куска есть трек: точки трека переводятся во время таймлайна (скорость учтена)
             const follow = it.face && o.framing.mode === 'crop' && it.face.length > 0 ? faceFollow(it, { srcW: m.width ?? 0, srcH: m.height ?? 0, outW: W, outH: H }) : undefined
-            graph.push(`[${k}:v]${timing}[r${k}]`, ...framingChain(`r${k}`, vOut, o.framing.mode, o.framing.offsetX, W, H, String(k), follow))
+            graph.push(`[${k}:v]${head}${timing}[r${k}]`, ...framingChain(`r${k}`, vOut, o.framing.mode, o.framing.offsetX, W, H, String(k), follow))
           } else {
-            graph.push(`[${k}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,setsar=1,${timing}[${vOut}]`)
+            graph.push(`[${k}:v]${head}scale=${W}:${H}:force_original_aspect_ratio=decrease,setsar=1,${timing}[${vOut}]`)
           }
           let cur = vOut
           if (first.length) {
@@ -391,7 +433,7 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
   layers.sort((a, b) => b.z - a.z || a.sort - b.sort).forEach((l) => l.apply())
   // когда видео- и звук-граф читают один и тот же вход, они ждут друг друга, и ffmpeg зависает намертво: звуку — отдельный вход
   for (const s of ownSound) {
-    inputs.push('-ss', f3(s.it.in), '-t', f3(s.it.out - s.it.in), '-vn', '-i', s.path)
+    inputs.push(...audioInput(s.it, s.path, ['-vn']))
     agraph.push(audioChain(s.it, inputCount++, `a${s.k}`))
   }
 
@@ -438,7 +480,8 @@ export function buildExport(p: Project, o: GraphOpts, outPath: string): ExportCo
 }
 
 /** Экспорт только звука: тот же микс, что в видео (громкость, линии, темп, переходы), без картинки. */
-export function buildAudioExport(p: Project, o: { format: 'mp3' | 'wav'; quality: ExportQuality }, outPath: string): ExportCommand {
+export function buildAudioExport(project: Project, o: { format: 'mp3' | 'wav'; quality: ExportQuality }, outPath: string): ExportCommand {
+  const p = withPlainPasses(project)
   const total = projectDuration(p)
   if (total <= 0) throw new Error('Таймлайн пуст: положи на него звук или видео')
   const muted = new Set(p.tracks.filter((t) => t.muted).map((t) => t.id))
@@ -449,7 +492,7 @@ export function buildAudioExport(p: Project, o: { format: 'mp3' | 'wav'; quality
     const m = mediaOf(p, it.mediaId)
     if (!m || !hasMixAudio(it, m, muted)) continue
     const k = labels.length
-    inputs.push('-ss', f3(it.in), '-t', f3(it.out - it.in), '-i', m.path)
+    inputs.push(...audioInput(it, m.path))
     agraph.push(audioChain(it, k))
     labels.push(`a${k}`)
   }

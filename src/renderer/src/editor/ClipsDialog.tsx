@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { estimateRun } from '../../../shared/clipsAnalyze'
 import { itemDur, mediaOf, neededRanges, type Item, type Project } from '../../../shared/project'
+import { fileSpan } from '../../../shared/loop'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
 import { CANVASES } from './Inspector'
@@ -64,7 +65,10 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
   const jobs = useMemo(() => neededRanges(p.project, [p.target]), [p.project, p.target])
   const recognized = jobs.length === 0
   const words = useMemo(
-    () => (p.project.words[p.target.mediaId] ?? []).filter((w) => w.start >= p.target.in && w.end <= p.target.out),
+    () => {
+      const span = fileSpan(p.target)
+      return (p.project.words[p.target.mediaId] ?? []).filter((w) => w.start >= span.from && w.end <= span.to)
+    },
     [p.project.words, p.target]
   )
   const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { windows: { maxChars: 400_000, overlapChars: 4000 } }) : null), [recognized, words])

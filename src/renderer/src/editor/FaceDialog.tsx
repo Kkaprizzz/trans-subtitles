@@ -7,6 +7,7 @@ import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildTrack, type FaceTrack, type TrackMode } from '../../../shared/face'
 import { mediaOf, tlToSrc, itemDur, type Item, type Project } from '../../../shared/project'
+import { fileSpan, fileTime } from '../../../shared/loop'
 import type { FacePreview, ProgressEvent } from '../../../shared/types'
 
 interface Props {
@@ -33,10 +34,12 @@ export default function FaceDialog(p: Props): React.JSX.Element {
   const cancelled = useRef(false)
 
   // кадр для выбора: под курсором, если он на куске, иначе начало куска
+  // у зацикленного куска лицо ищется в круге: дальше картинка повторяется
+  const span = fileSpan(it)
   const startSrc = useMemo(() => {
-    const t = p.time >= it.start && p.time < it.start + itemDur(it) ? tlToSrc(it, p.time) : it.in
-    return Math.min(Math.max(it.in, t), Math.max(it.in, it.out - 0.3))
-  }, [p.time, it])
+    const t = fileTime(it, p.time >= it.start && p.time < it.start + itemDur(it) ? tlToSrc(it, p.time) : it.in)
+    return Math.min(Math.max(span.from, t), Math.max(span.from, span.to - 0.3))
+  }, [p.time, it]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const off = window.api.onProgress((e: ProgressEvent) => {
@@ -92,7 +95,7 @@ export default function FaceDialog(p: Props): React.JSX.Element {
     setPct(0)
     setStep('run')
     const seed = sel !== null && prev.boxes[sel] ? { t: prev.t, box: prev.boxes[sel] } : undefined
-    window.api.faceTrack(media.path, it.in, it.out, mode === 'speaker').then(
+    window.api.faceTrack(media.path, span.from, span.to, mode === 'speaker').then(
       (scan) => {
         if (cancelled.current) return
         const track = buildTrack(scan, { mode, seed })
@@ -121,9 +124,9 @@ export default function FaceDialog(p: Props): React.JSX.Element {
     setStep('pick')
   }
 
-  const len = it.out - it.in
+  const len = span.to - span.from
   const busy = step === 'run' || step === 'loading'
-  const nextT = it.in + (((startSrc - it.in + 3) % Math.max(0.5, len - 0.3)) || 0)
+  const nextT = span.from + (((startSrc - span.from + 3) % Math.max(0.5, len - 0.3)) || 0)
 
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !busy && p.onClose()}>

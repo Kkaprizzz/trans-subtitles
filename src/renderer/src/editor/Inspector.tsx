@@ -8,7 +8,7 @@ import { FONTS, fontById } from '../../../shared/fonts'
 import { FRAME_LIMITS, isDefaultFrame, type FrameKey } from '../../../shared/frame'
 import { MAX_PLATE_TEXT, PLATE_LIMITS, plateLabel, type Plate } from '../../../shared/plate'
 import { SHAPE_LIMITS, shapeLabel } from '../../../shared/shape'
-import { canHaveEffects, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
+import { canHaveEffects, canLoop, setLoop, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
 import { itemDur, itemEnd, LOOK_RANGES, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type ClipLook, type Item, type Project } from '../../../shared/project'
 import StylePanel from '../StylePanel'
 import AudioRows from './AudioRows'
@@ -374,6 +374,26 @@ function SpeedRow(p: { project: Project; ids: string[]; onCommit(next: Project, 
         ))}
       </div>
     </div>
+  )
+}
+
+/** Переключатель «Цикл»: отрезок куска повторяется по кругу, и кусок тянется на любую длину. */
+function LoopRow(p: { project: Project; ids: string[]; onCommit(next: Project, key?: string): void; onMessage(msg: string): void }): React.JSX.Element | null {
+  const items = p.project.items.filter((i) => p.ids.includes(i.id) && canLoop(p.project, i))
+  if (items.length === 0) return null
+  const on = items.every((i) => i.loop)
+  const toggle = (): void => {
+    const r = setLoop(p.project, items.map((i) => i.id), !on)
+    if (r.error) p.onMessage(r.error)
+    else p.onCommit(r.p)
+  }
+  return (
+    <button className={`btn loop-btn${on ? ' on' : ''}`} aria-pressed={on} onClick={toggle}>
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M17 3l3 3-3 3M20 6H8a4 4 0 00-4 4v1M7 21l-3-3 3-3M4 18h12a4 4 0 004-4v-1" />
+      </svg>
+      Цикл
+    </button>
   )
 }
 
@@ -933,12 +953,13 @@ function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): n
             </dd>
             <dt>Длина</dt>
             <dd>{itemDur(one).toFixed(2)} с</dd>
-            <dt>{one.kind === 'freeze' ? 'Кадр из файла' : 'Из файла'}</dt>
-            <dd>{one.kind === 'freeze' ? fmtTime(one.in) : `${fmtTime(one.in)} – ${fmtTime(one.out)}`}</dd>
+            <dt>{one.kind === 'freeze' ? 'Кадр из файла' : one.loop ? 'Круг из файла' : 'Из файла'}</dt>
+            <dd>{one.kind === 'freeze' ? fmtTime(one.in) : one.loop ? `${fmtTime(one.loop.from)} – ${fmtTime(one.loop.to)}` : `${fmtTime(one.in)} – ${fmtTime(one.out)}`}</dd>
             <dt>Дорожка</dt>
             <dd>{track ? trackName(pr, track.id) : '—'}</dd>
           </dl>
           <SpeedRow project={pr} ids={[one.id]} onCommit={p.onCommit} onMessage={p.onMessage} />
+          <LoopRow project={pr} ids={[one.id]} onCommit={p.onCommit} onMessage={p.onMessage} />
           {one.kind === 'freeze' && <FreezeRow key={one.id} project={pr} item={one} onCommit={p.onCommit} onMessage={p.onMessage} />}
           {one.kind === 'media' && m.hasAudio && (
             <AudioRows busy={p.audioBusy} canDuck={pr.items.some((i) => i.kind === 'media' && i.id !== one.id && !!mediaOf(pr, i.mediaId)?.hasAudio)} onLevel={(s) => p.onAutoLevel(one.id, s)} onDuck={(l, sm) => p.onDuck(one.id, l, sm)} />
@@ -1018,6 +1039,7 @@ function Inspector(p: Props): React.JSX.Element {
       </div>
       <div className="insp-body">
         {p.selected.length > 1 && <SpeedRow project={pr} ids={p.selected} onCommit={p.onCommit} onMessage={p.onMessage} />}
+        {p.selected.length > 1 && <LoopRow project={pr} ids={p.selected} onCommit={p.onCommit} onMessage={p.onMessage} />}
         <label className="insp-row">
           <span>Название</span>
           <input type="text" value={pr.name} onChange={(e) => p.onCommit({ ...pr, name: e.target.value.slice(0, 120) }, 'name')} />

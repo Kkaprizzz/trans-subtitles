@@ -5,6 +5,7 @@
  * Саму модель проекта разворачивание не меняет, длина ролика прежняя.
  */
 import { gainAt, type GainPoint } from './audio.ts'
+import { rebaseLoop } from './loop.ts'
 import { clamp, r3 } from './num.ts'
 import { cleanTransition, itemDur, itemEnd, itemsOn, mediaOf, type Item, type Project, type Transition } from './project.ts'
 import type { Effect } from './effects.ts'
@@ -53,8 +54,9 @@ export function halfOf(p: Project, a: Item, b: Item, tr: Transition): number {
   const ma = mediaOf(p, a.mediaId)
   const mb = mediaOf(p, b.mediaId)
   if (!ma || !mb) return 0
-  const afterA = (ma.duration - a.out) / a.speed
-  const beforeB = b.in / b.speed
+  // у зацикленного куска запас не кончается: круг идёт дальше в обе стороны
+  const afterA = a.loop ? Infinity : (ma.duration - a.out) / a.speed
+  const beforeB = b.loop ? Infinity : b.in / b.speed
   return Math.max(0, Math.min(tr.dur / 2, afterA, beforeB, dur))
 }
 
@@ -114,9 +116,9 @@ export function resolveTransitions(p: Project): Project {
     const a0 = before(p, b0)
     if (!a0) continue
     const a = get(a0)
-    const b = get(b0)
     const h = halfOf(p, a0, b0, tr)
     if (h < MIN_HALF) continue
+    const b = rebaseLoop(get(b0), h * b0.speed)
     const ma = mediaOf(p, a.mediaId)
     const mb = mediaOf(p, b.mediaId)
     const pic = (m: typeof ma): boolean => !!m?.hasVideo

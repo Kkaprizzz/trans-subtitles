@@ -10,6 +10,7 @@ import { faceFrameAt, faceKeys, sameFace, type FaceTrack } from './face.ts'
 import { DEFAULT_PLATE_LEN, newPlate, patchPlateValues, type Plate } from './plate.ts'
 import { DEFAULT_SHAPE_LEN, newShape, patchShapeValues, type Shape, type ShapeKind } from './shape.ts'
 import { addMedia, addTrackOf, finish, fits, insertMedia, isLayer, itemDur, itemEnd, itemTrackKind, MAX_SPEED, MIN_ITEM, MIN_PIECE, MIN_SPEED, mediaOf, NEW_TRACK, splitItem, subsOf, tlToSrc, trackOf, uid, placeFree, type Item, type MediaRef, type Project, type TrackKind } from './project.ts'
+import { fileTime, loopLen, loopPieces, sameLoop, shiftSource, unrolledTrack, pieceItem } from './loop.ts'
 import { r3 } from './num.ts'
 
 const EPS = 0.02
@@ -56,7 +57,7 @@ export function attachAudio(p: Project, soundId: string): Result {
   if (itemTrackKind(p, s) !== 'audio' || !m?.hasVideo) return { p, error: 'Вернуть можно только звук, отделённый от видео' }
   if (locked(p, s)) return { p, error: 'Дорожка закреплена: открепи её' }
   const candidates = p.items.filter(
-    (v) => v.kind === 'media' && v.mediaId === s.mediaId && !v.audio && itemTrackKind(p, v) === 'video' && Math.abs(v.in - s.in) <= EPS && Math.abs(v.out - s.out) <= EPS
+    (v) => v.kind === 'media' && v.mediaId === s.mediaId && !v.audio && itemTrackKind(p, v) === 'video' && sameLoop(v.loop, s.loop) && Math.abs(v.in - s.in) <= EPS && Math.abs(v.out - s.out) <= EPS
   )
   if (candidates.length === 0) return { p, error: 'Не нашёл видео этого файла без звука с тем же отрезком' }
   const v = candidates.reduce((a, b) => (Math.abs(b.start - s.start) < Math.abs(a.start - s.start) ? b : a))
@@ -75,13 +76,23 @@ export function attachAudio(p: Project, soundId: string): Result {
 
 const partOf = (it: Item): { keys: Item['keys']; frame: Item['frame']; len: number } => ({ keys: it.keys, frame: it.frame, len: itemDur(it) })
 
+/** На сколько начало b расходится с продолжением круга куска a, с (с точностью до целых кругов). */
+function loopGap(a: Item, b: Item): number {
+  const len = loopLen(a.loop as NonNullable<Item['loop']>)
+  const d = b.in - a.out
+  return d - Math.round(d / len) * len
+}
+
 /** Почему a и b склеить нельзя (null — можно). a — левый кусок, b — правый. */
 export function joinProblem(p: Project, a: Item, b: Item): string | null {
   if (a.kind !== 'media' || b.kind !== 'media') return 'Склеиваются только куски видео и звука'
   if (a.mediaId !== b.mediaId) return 'Куски из разных файлов'
   if (a.trackId !== b.trackId) return 'Куски лежат на разных дорожках'
   if (locked(p, a)) return 'Дорожка закреплена: открепи её'
-  if (Math.abs(a.out - b.in) > EPS) return 'Это не соседние отрезки файла: между ними вырезан кусок'
+  if (!a.loop !== !b.loop) return 'Один кусок зациклен, а другой нет'
+  if (!sameLoop(a.loop, b.loop)) return 'У кусков разный цикл'
+  if (a.loop && Math.abs(loopGap(a, b)) > EPS) return 'Круг на стыке не продолжается: картинка прыгнет'
+  if (!a.loop && Math.abs(a.out - b.in) > EPS) return 'Это не соседние отрезки файла: между ними вырезан кусок'
   if (Math.abs(itemEnd(a) - b.start) > EPS) return 'Между кусками есть пустое место или они наехали друг на друга'
   if (a.audio !== b.audio) return 'У одного звук отделён, у другого прикреплён'
   if (Math.abs(a.speed - b.speed) > 1e-6) return 'У кусков разная скорость'
@@ -95,10 +106,12 @@ export function joinProblem(p: Project, a: Item, b: Item): string | null {
 /** Склеивает левый и правый куски в один; связанные субтитры и линия громкости сливаются. */
 export function joinItems(p: Project, leftId: string, rightId: string): Result {
   const a = find(p, leftId)
-  const b = find(p, rightId)
-  if (!a || !b) return { p, error: 'Кусок не найден' }
-  const bad = joinProblem(p, a, b)
+  const b0 = find(p, rightId)
+  if (!a || !b0) return { p, error: 'Кусок не найден' }
+  const bad = joinProblem(p, a, b0)
   if (bad) return { p, error: bad }
+  // у зацикленных правый переносится на целые круги, чтобы продолжать левый
+  const b = a.loop ? shiftSource(b0, a.out - b0.in) : b0
   const g = mergeGain({ points: a.gain, base: a.volume, in: a.in, out: a.out }, { points: b.gain, base: b.volume, in: b.in, out: b.out })
   const merged: Item = {
     ...a,
@@ -326,14 +339,14 @@ export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FR
   const newCut = cut === 'new' && t > it.start + MIN_PIECE && t < end - MIN_PIECE
   if (!newCut && t <= it.start + MIN_ITEM) {
     at = it.start
-    frame = it.in
+    frame = fileTime(it, it.in)
     cur = rippleTrack(cur, it.trackId, at, length, [])
   } else if (!newCut && t >= end - MIN_ITEM) {
     at = end
-    frame = Math.max(it.in, it.out - FRAME)
+    frame = fileTime(it, Math.max(it.in, it.out - FRAME))
     cur = rippleTrack(cur, it.trackId, at, length, [])
   } else {
-    frame = tlToSrc(it, t)
+    frame = fileTime(it, tlToSrc(it, t))
     const s = splitItem(cur, it.id, t, newCut ? MIN_PIECE : MIN_ITEM)
     if (!s.id) return { p, id: '', error: 'Здесь не разрезать' }
     cur = rippleTrack(s.p, it.trackId, at, length, [])
@@ -390,6 +403,40 @@ export function setFreezeLength(p: Project, id: string, len: number): Result {
   if (Math.abs(delta) < 1e-6) return { p }
   const moved = rippleTrack(p, it.trackId, itemEnd(it), delta, [id])
   return { p: finish({ ...moved, items: moved.items.map((x) => (x.id === id ? { ...x, out: r3(x.in + length) } : x)) }) }
+}
+
+// --- цикл ---
+
+/** Кусок, у которого есть переключатель «Цикл»: видео и оверлеи на видеодорожках; уже зацикленный (отделённый звук) — чтобы выключить. */
+export function canLoop(p: Project, it: Item): boolean {
+  if (it.kind !== 'media') return false
+  return !!it.loop || (itemTrackKind(p, it) === 'video' && !!mediaOf(p, it.mediaId)?.hasVideo)
+}
+
+/**
+ * Выключенный цикл. Кусок, не выходящий за один круг, не меняется на вид. Растянутый дальше сжимается до одного прохода
+ * круга: начало на таймлайне остаётся, показывается круг сначала.
+ */
+function withoutLoop(it: Item): Item {
+  const l = it.loop
+  if (!l) return it
+  const passes = loopPieces(it)
+  if (passes.length === 1) return { ...pieceItem(it, passes[0]), tin: it.tin }
+  const out = r3(l.from + Math.min(it.out - it.in, loopLen(l)))
+  return { ...shiftSource(it, l.from - it.in), loop: null, in: l.from, out }
+}
+
+/** Включает или выключает цикл у кусков. Включение длину не меняет: кругом становится то, что на куске сейчас. */
+export function setLoop(p: Project, ids: string[], on: boolean): Result {
+  const targets = p.items.filter((i) => ids.includes(i.id) && canLoop(p, i) && !!i.loop !== on)
+  if (targets.length === 0) return { p }
+  if (targets.some((i) => locked(p, i))) return { p, error: 'Дорожка закреплена: открепи её' }
+  const set = new Set(targets.map((i) => i.id))
+  const items = p.items.map((i) => {
+    if (!set.has(i.id)) return i
+    return on ? { ...i, loop: { from: i.in, to: i.out } } : withoutLoop(i)
+  })
+  return { p: finish({ ...p, items }) }
 }
 
 // --- эффекты ---
@@ -657,12 +704,15 @@ export function applyFaceTrack(p: Project, id: string, track: FaceTrack, canvas:
   // приближение нужно, только если на каком-то плане лицо маленькое; иначе остаются одни ключи X, как раньше
   const zoomed = frames.some((f) => f.z > 1.001)
   const eps = 1e-3
-  const srcTimes = [it.in, ...track.map((q) => q.t).filter((t) => t > it.in + eps && t < it.out - eps), it.out]
+  // у зацикленного куска трек повторяется по кругам: ключи ведут лицо на всей длине
+  const times = unrolledTrack(it, track).map((q) => q.t)
+  const framesAt = it.loop ? faceKeys(unrolledTrack(it, track), { srcW: m.width, srcH: m.height, outW: canvas.w, outH: canvas.h }) : frames
+  const srcTimes = [it.in, ...times.filter((t) => t > it.in + eps && t < it.out - eps), it.out]
   const keysX: Key[] = []
   const keysY: Key[] = []
   const keysS: Key[] = []
   srcTimes.forEach((t, i) => {
-    const f = faceFrameAt(frames, t)
+    const f = faceFrameAt(framesAt, t)
     const scale = Math.min(800, fill * f.z)
     const picW = fit.w * (scale / 100)
     const picH = fit.h * (scale / 100)

@@ -11,8 +11,9 @@ import { freemem } from 'node:os'
 import { canStartClip, clipsLabel } from '../shared/clipPool'
 import { clipCanvas, clipFileBase, clipHasText, clipMaster, clipSourceProject, clipStyleFor, clipText, clipView, cropProject, isPortrait, orderedClips, withClipBackground, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
-import { buildAudioExport, buildExport, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
-import { itemEnd, mediaOf, subtitleLayers, type Project } from '../shared/project'
+import { buildAudioExport, buildExport, concatList, loopRun, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
+import { plainIfOnePass } from '../shared/loop'
+import { itemEnd, itemTrackKind, mediaOf, subtitleLayers, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
 import { isAudioFormat, type ClipsExportRequest, type ClipsExportResult, type ExportRequest, type ExportResult, type ProgressEvent } from '../shared/types'
 import { ffmpegErrorText, lastProgressBlock } from '../shared/ffmpeg'
@@ -159,6 +160,60 @@ async function runFfmpeg(
   }
 }
 
+/** Крутящиеся куски, которым нужна картинка: на видеодорожке, из файла с видео, дорожка не скрыта. */
+function loopedPictures(p: Project): Project['items'] {
+  const hidden = new Set(p.tracks.filter((t) => t.hidden).map((t) => t.id))
+  return p.items.map(plainIfOnePass).filter((i) => i.loop && i.kind === 'media' && itemTrackKind(p, i) === 'video' && !!mediaOf(p, i.mediaId)?.hasVideo && !hidden.has(i.trackId))
+}
+
+/**
+ * Круг каждого крутящегося куска вырезается в отдельный файл почти без потерь (с прозрачностью — без потерь), а кусок
+ * получает список ffmpeg, где этот файл повторён на всю его длину: один декодер вместо входа на каждый круг.
+ * Одинаковые круги делаются один раз. Ответ — id куска → путь списка.
+ */
+async function renderLoops(p: Project, dir: string, av1: string[], emit: (value: number) => void, cancel: CancelToken, prefix: string): Promise<Record<string, string>> {
+  const items = loopedPictures(p)
+  const cycles = new Map<string, string>()
+  const keyOf = (it: Project['items'][number]): string => `${it.mediaId}|${it.loop?.from}|${it.loop?.to}`
+  const total = new Set(items.map(keyOf)).size
+  const lists: Record<string, string> = {}
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k]
+    const m = mediaOf(p, it.mediaId)
+    if (!m) continue
+    const run = loopRun(it)
+    let file = cycles.get(keyOf(it))
+    if (!file) {
+      if (cancel.cancelled) throw new Error('Отменено')
+      const n = cycles.size
+      file = `cycle${n}.nut`
+      const out = join(dir, file)
+      const lossless = !!m.hasAlpha || (m.width ?? 0) % 2 !== 0 || (m.height ?? 0) % 2 !== 0
+      const args = [
+        '-hide_banner', '-loglevel', 'error', '-y', '-nostats', '-progress', 'pipe:1',
+        '-ss', run.from.toFixed(3), '-t', run.len.toFixed(3), ...(m.videoCodec === 'av1' ? av1 : []), '-i', m.path,
+        '-map', '0:v:0', '-an', '-sn', '-fps_mode', 'passthrough',
+        ...(lossless ? ['-c:v', 'ffv1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10']),
+        out
+      ]
+      await runFfmpeg(
+        { args, total: run.len },
+        out,
+        (e) => emit((n + Math.min(1, e.value)) / total),
+        cancel,
+        0,
+        prefix,
+        { title: `${prefix}Круг зацикленного куска`, settings: `${run.from.toFixed(3)} + ${run.len.toFixed(3)} с`, inputs: [m.name] }
+      )
+      cycles.set(keyOf(it), file)
+    }
+    const list = join(dir, `loop${k}.ffconcat`)
+    await writeFile(list, concatList(file, run.count, run.len), 'utf8')
+    lists[it.id] = list
+  }
+  return lists
+}
+
 /** Один проход: слои субтитров во временные ролики, затем ffmpeg собирает всё в outPath. Прогресс — на шкале 0..1. */
 /** Чем закодирован ролик и не пришлось ли откатиться с видеокарты на процессор. */
 interface CoreResult {
@@ -176,9 +231,12 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
   // надписи рисуются картинками (скрытая дорожка надпись скрывает)
   const hiddenTracks = new Set(p.tracks.filter((t) => t.hidden).map((t) => t.id))
   const texts = p.items.filter((i) => ((i.kind === 'text' && i.plate) || (i.kind === 'shape' && i.shape)) && !hiddenTracks.has(i.trackId))
-  const tmp = layers.length > 0 || texts.length > 0 ? await mkdtemp(join(app.getPath('temp'), 'ts-subs-')) : null
-  // доля шкалы прогресса на подготовку слоёв субтитров (раскладка и ASS — секунды)
-  const pre = layers.length > 0 ? 0.03 : 0
+  const loops = loopedPictures(p).length > 0
+  const tmp = layers.length > 0 || texts.length > 0 || loops ? await mkdtemp(join(app.getPath('temp'), 'ts-subs-')) : null
+  // доля шкалы прогресса на подготовку: слои субтитров (раскладка и ASS — секунды) и круги зацикленных кусков
+  const subsPre = layers.length > 0 ? 0.03 : 0
+  const loopShare = loops ? 0.1 : 0
+  const pre = subsPre + loopShare
   const subLayers: SubLayerInput[] = []
 
   try {
@@ -197,7 +255,7 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
       if (cancel.cancelled) throw new Error('Отменено')
       const l = layers[k]
       const file = join(tmp as string, `layer${k}.ass`)
-      emit({ stage: 'render', value: (k / layers.length) * pre, label: `${prefix}Субтитры${layers.length > 1 ? `: слой ${k + 1} из ${layers.length}` : ''}` })
+      emit({ stage: 'render', value: (k / layers.length) * subsPre, label: `${prefix}Субтитры${layers.length > 1 ? `: слой ${k + 1} из ${layers.length}` : ''}` })
       // время событий — время таймлайна: libass рисует их прямо на собранном кадре
       await writeAssLayer(
         { words: l.words.map((w, id) => ({ id, text: w.text, start: w.start, end: w.end })), style: o.style, W: o.W, H: o.H, fps: o.fps, duration: l.end },
@@ -212,14 +270,15 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
       if (cancel.cancelled) throw new Error('Отменено')
       const it = texts[k]
       const file = join(tmp as string, `plate${k}.png`)
-      emit({ stage: 'render', value: pre * (k / texts.length) * 0.2, label: `${prefix}Надписи: ${k + 1} из ${texts.length}` })
+      emit({ stage: 'render', value: subsPre * (k / texts.length) * 0.2, label: `${prefix}Надписи: ${k + 1} из ${texts.length}` })
       await renderLayerPng({ plate: it.plate ?? undefined, shape: it.shape ?? undefined, flipH: it.frame.flipH === 1, flipV: it.frame.flipV === 1 }, o.W, o.H, file)
       textLayers.push({ itemId: it.id, trackId: it.trackId, path: file, start: it.start, end: itemEnd(it) })
     }
     // сборка ffmpeg без libdav1d (Windows): AV1 читаем видеокартой (d3d11va) или запасным libaom, иначе поток пустой
     const av1 = await av1InputArgs()
     const pp = av1.length ? await withCodecs(p) : p
-    const opts = { W: o.W, H: o.H, fps: o.fps, format: o.format, quality: o.quality, subLayers, framing: o.framing, master: o.master, textLayers, av1Args: av1.length ? av1 : undefined }
+    const loopLists = loops ? await renderLoops(pp, tmp as string, av1, (v) => emit({ stage: 'render', value: subsPre + v * loopShare, label: `${prefix}Цикл: готовлю круг` }), cancel, prefix) : undefined
+    const opts = { W: o.W, H: o.H, fps: o.fps, format: o.format, quality: o.quality, subLayers, framing: o.framing, master: o.master, textLayers, loops: loopLists, av1Args: av1.length ? av1 : undefined }
     const inputs = p.media.map((m) => `${m.name} · ${m.videoCodec ?? (m.hasVideo ? 'видео' : 'звук')} · ${m.width ?? '?'}x${m.height ?? '?'} · ${Math.round(m.duration)} с${m.hasAlpha ? ' · альфа' : ''}`)
     const settings = (enc: string): string =>
       `кадр ${o.W}x${o.H}, ${o.fps} к/с, ${o.format}, качество ${o.quality}, кодирует ${enc}, субтитры ${o.burn ? 'вшиваются' : 'нет'}${o.framing ? `, кадрирование ${o.framing.mode}` : ''}${av1.length ? `, AV1 читается: ${av1.join(' ')}` : ''}`

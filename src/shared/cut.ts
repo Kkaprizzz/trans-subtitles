@@ -8,6 +8,7 @@ import { DEFAULT_FRAME, fitSize, isDefaultFrame, patchFrameValues, type Frame as
 import { newEffect, type Effect } from './effects.ts'
 import { evalKeys, noKeys, sliceEffects } from './anim.ts'
 import { applyFaceTrack } from './mix.ts'
+import { unloop } from './loop.ts'
 import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project, type Track } from './project.ts'
 import type { ClipCandidate } from './clips.ts'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from './timeline.ts'
@@ -68,7 +69,8 @@ export interface Placement {
 /** Куски файла, из которых рамка берёт картинку: звук, отделённый от видео, лежит на звуковой дорожке и не в счёт. */
 function mediaItems(p: Project, mediaId: string): Item[] {
   const hasVideo = !!mediaOf(p, mediaId)?.hasVideo
-  return p.items.filter((i) => i.kind === 'media' && i.mediaId === mediaId && (!hasVideo || itemTrackKind(p, i) === 'video'))
+  // зацикленный кусок — по кругам: рамке нужны настоящие секунды файла
+  return p.items.filter((i) => i.kind === 'media' && i.mediaId === mediaId && (!hasVideo || itemTrackKind(p, i) === 'video')).flatMap(unloop)
 }
 
 /**
