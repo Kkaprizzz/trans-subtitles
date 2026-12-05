@@ -494,7 +494,7 @@ function EffectRows(p: { project: Project; item: Item; anim: boolean; onCommit(n
                     return (
                       <div key={pr.key} className="fx-param fx-choice">
                         <span>{pr.title}</span>
-                        <div className="seg" role="radiogroup" aria-label={`${info.title}: ${pr.title}`}>
+                        <div className={`seg${pr.key === 'shape' ? ' two' : ''}`} role="radiogroup" aria-label={`${info.title}: ${pr.title}`}>
                           {pr.options.map((o, i) => (
                             <button key={o} role="radio" aria-checked={val === i} className={val === i ? 'on' : ''} onClick={() => p.onCommit(patchEffect(p.project, p.item.id, e.id, { key: pr.key, value: i }))}>
                               {o}

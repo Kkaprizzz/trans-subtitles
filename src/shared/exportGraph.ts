@@ -15,6 +15,7 @@ import { effectFilters } from './effects.ts'
 import { fitSize, flipFilters, frameFilters, isStillFrame } from './frame.ts'
 import { clipFrames, framingChain, type FaceFollow } from './cut.ts'
 import { faceKeys, type CropGeom } from './face.ts'
+import { maskChains, type Box, type MaskPlace, type WinExpr } from './reveal.ts'
 import { fileTime, loopLen, plainIfOnePass, unrolledTrack } from './loop.ts'
 import { itemDur, itemEnd, itemTrackKind, mediaOf, projectDuration, type Framing, type Project } from './project.ts'
 import { even } from './num.ts'
@@ -54,6 +55,8 @@ export interface FramingOpt {
 export interface TextLayerInput {
   /** кусок-надпись или фигура: из него берутся «Кадр», ключи и анимации (положение, масштаб, прозрачность) */
   itemId?: string
+  /** прямоугольник вокруг нарисованного, пиксели кадра: по нему идёт «Раскрытие» (нет — весь кадр) */
+  box?: Box
   trackId: string
   path: string
   start: number
@@ -246,6 +249,22 @@ function opacityStage(graph: string[], from: string, to: string, tag: string, op
   } else graph.push(`[${ps}][${ms}]alphamerge[${to}]`)
 }
 
+/**
+ * Раскрытие и закрытие: маска окна (белое — видно) становится альфой картинки; если у той уже есть своя прозрачность,
+ * маски перемножаются. format — во что перевести картинку до этого ('' — уже с альфой).
+ */
+function revealStage(graph: string[], from: string, to: string, tag: string, win: WinExpr, place: MaskPlace, size: { w: number; h: number }, fps: number, start: number, len: number, format: string, multiply: boolean): void {
+  let pic = from
+  if (format) {
+    graph.push(`[${from}]format=${format}[rp${tag}]`)
+    pic = `rp${tag}`
+  }
+  graph.push(...maskChains(win, place, size.w, size.h, fps, start, len, tag, `rm${tag}`))
+  if (multiply) {
+    graph.push(`[${pic}]split[rb${tag}][rc${tag}]`, `[rc${tag}]alphaextract[ra${tag}]`, `[ra${tag}][rm${tag}]blend=all_mode=multiply[rn${tag}]`, `[rb${tag}][rn${tag}]alphamerge[${to}]`)
+  } else graph.push(`[${pic}][rm${tag}]alphamerge[${to}]`)
+}
+
 /** Размер кадра после scale=W:H:force_original_aspect_ratio=decrease — так же, как считает ffmpeg (округление до ближайшего). */
 function scaledSize(iw: number, ih: number, W: number, H: number): { w: number; h: number } {
   const tw = Math.round((H * iw) / ih)
@@ -326,17 +345,21 @@ export function buildExport(project: Project, o: GraphOpts, outPath: string): Ex
           // зеркало — сразу после эффектов, до кропа: кроп считается по тому, что видно на экране
           const pre = [...fx, ...flipFilters(it.frame), ...(ff ? ff.crop : [])]
           const opaque = needsOpacity(op)
+          const maskSize = framed ? { w: W, h: H } : (m.width ?? 0) > 0 && (m.height ?? 0) > 0 ? scaledSize(m.width as number, m.height as number, W, H) : undefined
+          // раскрытие и закрытие — тоже маска: она ложится на вписанную картинку (до кропа и масштаба)
+          const atT = animExpr(it, len, it.start, 'T')
+          const reveal = maskSize ? atT.win : undefined
+          const masked = opaque || !!reveal
           // с маской прозрачности частота нужна сразу (маска идёт с частотой проекта и сводится с картинкой покадрово)
-          const lateFps = !opaque && it.kind !== 'freeze'
+          const lateFps = !masked && it.kind !== 'freeze'
           const timing = it.kind === 'freeze' ? freezeTiming(itemDur(it), s, o.fps) : lateFps ? shiftOnly(it.speed, s) : retime(it.speed, s, o.fps)
           const hasAlpha = !!m.hasAlpha
           const scaleSteps = ff ? ff.scale : []
           // без прозрачности вся цепочка идёт одним куском (как раньше); с ней масштаб переносится после маски
           // с прозрачностью маске нужен известный размер картинки, поэтому кроп (меняет размер) идёт после неё
-          const first = opaque ? [...fx, ...flipFilters(it.frame)] : [...pre, ...scaleSteps]
-          const tail = opaque ? [...(ff ? ff.crop : []), ...scaleSteps] : []
-          const maskSize = framed ? { w: W, h: H } : (m.width ?? 0) > 0 && (m.height ?? 0) > 0 ? scaledSize(m.width as number, m.height as number, W, H) : undefined
-          const vOut = first.length || opaque ? `f${k}` : `v${k}`
+          const first = masked ? [...fx, ...flipFilters(it.frame)] : [...pre, ...scaleSteps]
+          const tail = masked ? [...(ff ? ff.crop : []), ...scaleSteps] : []
+          const vOut = first.length || masked ? `f${k}` : `v${k}`
           if (framed && o.framing) {
             // кроп клипа едет за лицом, если у куска есть трек: точки трека переводятся во время таймлайна (скорость учтена)
             const follow = it.face && o.framing.mode === 'crop' && it.face.length > 0 ? faceFollow(it, { srcW: m.width ?? 0, srcH: m.height ?? 0, outW: W, outH: H }) : undefined
@@ -346,14 +369,32 @@ export function buildExport(project: Project, o: GraphOpts, outPath: string): Ex
           }
           let cur = vOut
           if (first.length) {
-            const nx = opaque ? `g${k}` : `v${k}`
+            const nx = masked ? `g${k}` : `v${k}`
             graph.push(`[${cur}]${first.join(',')}[${nx}]`)
             cur = nx
           }
+          const done = tail.length ? `h${k}` : `v${k}`
           if (opaque) {
-            const nx = tail.length ? `h${k}` : `v${k}`
+            const nx = reveal ? `q${k}` : done
             opacityStage(graph, cur, nx, String(k), op, o.fps, itemEnd(it) + 1, hasAlpha, maskSize)
             cur = nx
+          }
+          if (reveal && maskSize) {
+            const { w: fw, h: fh } = maskSize
+            const f = it.frame
+            const place: MaskPlace = {
+              content: { x0: (fw * f.cl) / 100, x1: fw * (1 - f.cr / 100), y0: (fh * f.ct) / 100, y1: fh * (1 - f.cb / 100) },
+              W,
+              H,
+              // картинка стоит по центру кадра: сдвиг считается между центрами картинки и кадра плюс положение куска
+              tx: `${(W - fw) / 2}+${W}*(${exprStr(atT.x)})/100`,
+              ty: `${(H - fh) / 2}+${H}*(${exprStr(atT.y)})/100`,
+              s: exprStr(atT.scale),
+              px: fw / 2,
+              py: fh / 2
+            }
+            revealStage(graph, cur, done, String(k), reveal, place, maskSize, o.fps, it.start, len, opaque ? '' : hasAlpha ? 'rgba' : 'yuva420p', opaque || hasAlpha)
+            cur = done
           }
           if (tail.length) graph.push(`[${cur}]${tail.join(',')}[v${k}]`)
           // Последний кадр куска повторяется ещё TAIL_PAD раз: поток иначе кончается на долю кадра раньше своего окна
@@ -412,6 +453,21 @@ export function buildExport(project: Project, o: GraphOpts, outPath: string): Ex
           if (needsOpacity(op)) {
             opacityStage(graph, cur, `xo${k}`, `x${k}`, op, o.fps, tl.end + 1, true, { w: W, h: H })
             cur = `xo${k}`
+          }
+          const atT = animExpr(it, len, it.start, 'T')
+          if (atT.win) {
+            const place: MaskPlace = {
+              content: tl.box ?? { x0: 0, y0: 0, x1: W, y1: H },
+              W,
+              H,
+              tx: `${W}*(${exprStr(atT.x)})/100`,
+              ty: `${H}*(${exprStr(atT.y)})/100`,
+              s: exprStr(atT.scale),
+              px: (W * pivot.x) / 100,
+              py: (H * pivot.y) / 100
+            }
+            revealStage(graph, cur, `xr${k}`, `x${k}`, atT.win, place, { w: W, h: H }, o.fps, tl.start, len, '', true)
+            cur = `xr${k}`
           }
           const S = ex.scale.e !== undefined ? `(${ex.scale.e})` : String(Math.round(ex.scale.c * 1e6) / 1e6)
           if (ex.scale.e !== undefined || Math.abs(ex.scale.c - 1) > 1e-6) {

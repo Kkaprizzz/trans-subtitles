@@ -9,13 +9,14 @@ import { SAFE_ZONE } from '../../../shared/stylePresets'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEffects, clipFade, clipMaster } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
+import { revealClip, visibleBox, type Box, type Place } from '../../../shared/reveal'
 import { gainAt } from '../../../shared/audio'
 import { BLUR_EDGE_FILTER_ID, blurActive, cssFilter } from '../../../shared/effects'
 import AssLayer, { type WordLocator } from './AssLayer'
 import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/frame'
-import { fillPlate, loadPlateFont } from '../plateDom'
+import { fillPlate, loadPlateFont, plateBox } from '../plateDom'
 import { fillShape } from '../shapeDom'
-import type { Shape } from '../../../shared/shape'
+import { shapeBox, type Shape } from '../../../shared/shape'
 import { keepSlots, neighbours, WARM_RANGE, type Slot } from '../../../shared/preload'
 import { playbackIdAt, playbackItems } from '../../../shared/loop'
 import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
@@ -73,12 +74,38 @@ export interface PlateStart {
 /** z-index слоя по положению дорожки: выше дорожка — выше слой. */
 export const layerZ = (trackIdx: number): number => 1000 - trackIdx * 10
 
+/**
+ * Стили раскрытия для элемента во весь кадр: прямоугольное окно — обрезкой, круг — маской. content — вся картинка внутри
+ * элемента (px), at — как элемент стоит в кадре. base — обрезка, когда раскрытие ничего не закрывает.
+ */
+function revealStyle(anim: Anim, content: Box, at: Place, base: string): { clipPath: string; maskImage: string } {
+  if (!anim.win) return { clipPath: base, maskImage: '' }
+  const c = revealClip(content, visibleBox(content, at), anim.win)
+  if (!c.rect) return { clipPath: 'inset(50% 50% 50% 50%)', maskImage: '' }
+  const { x0, y0, x1, y1 } = c.rect
+  const px = (v: number): string => `${v.toFixed(2)}px`
+  const clipPath = `inset(${px(y0)} ${px(at.W - x1)} ${px(at.H - y1)} ${px(x0)})`
+  if (!c.circle) return { clipPath, maskImage: '' }
+  // край круга сглажен на один пиксель экрана (элемент ещё растягивается масштабом куска)
+  const half = 0.5 / Math.max(0.05, Math.abs(at.sx))
+  const maskImage = `radial-gradient(circle at ${px(c.circle.x)} ${px(c.circle.y)}, #000 ${px(Math.max(0, c.circle.r - half))}, transparent ${px(c.circle.r + half)})`
+  return { clipPath, maskImage }
+}
+
+/** Раскрытие надписи или фигуры: content — прямоугольник вокруг нарисованного, pivot — центр блока, % кадра. */
+function layerReveal(anim: Anim, content: Box | null, pivot: { x: number; y: number }, W: number, H: number): React.CSSProperties | undefined {
+  if (!anim.win || !content) return undefined
+  const s = revealStyle(anim, content, { W, H, tx: (anim.x / 100) * W, ty: (anim.y / 100) * H, sx: anim.scale, sy: anim.scale, px: (pivot.x / 100) * W, py: (pivot.y / 100) * H }, '')
+  return { clipPath: s.clipPath, maskImage: s.maskImage || undefined, WebkitMaskImage: s.maskImage || undefined }
+}
+
 /** Одна надпись в кадре: рисуется тем же кодом, что и в экспорте; выделенную можно таскать. anim — сдвиг, масштаб и прозрачность в этот момент. */
 function PlateView(p: { item: Item; z: number; W: number; H: number; selected: boolean; anim: Anim; startAt: PlateStart; onMove?(dx: number, dy: number, start: PlateStart): void }): React.JSX.Element | null {
   const plate = p.item.plate
   const ref = useRef<HTMLDivElement>(null)
   const [tick, setTick] = useState(0)
   const drag = useRef<{ x: number; y: number; start: PlateStart } | null>(null)
+  const [textBox, setTextBox] = useState<Box | null>(null)
   useEffect(() => {
     if (!plate) return
     let alive = true
@@ -91,12 +118,13 @@ function PlateView(p: { item: Item; z: number; W: number; H: number; selected: b
     const el = ref.current
     if (!el || !plate) return
     fillPlate(el, plate, p.W, p.H, { h: p.item.frame.flipH === 1, v: p.item.frame.flipV === 1 })
-    if (p.selected && p.onMove) {
-      el.style.pointerEvents = 'auto'
-      el.style.cursor = 'move'
-      el.style.outline = '1.5px solid var(--accent)'
-      el.style.touchAction = 'none'
-    }
+    // элемент переживает смену выделения, поэтому без выделения обводку и курсор надо снимать
+    const grab = p.selected && !!p.onMove
+    el.style.pointerEvents = grab ? 'auto' : 'none'
+    el.style.cursor = grab ? 'move' : ''
+    el.style.outline = grab ? '1.5px solid var(--accent)' : ''
+    el.style.touchAction = grab ? 'none' : ''
+    setTextBox(plateBox(el, plate, p.W, p.H))
   }, [plate, p.item.frame.flipH, p.item.frame.flipV, p.W, p.H, p.selected, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!plate) return null
   const a = p.anim
@@ -112,6 +140,7 @@ function PlateView(p: { item: Item; z: number; W: number; H: number; selected: b
         opacity: a.opacity < 1 ? a.opacity : undefined
       }}
     >
+      <div className="pl-anim" style={layerReveal(a, textBox, plate, p.W, p.H)}>
       <div
         ref={ref}
         className="pl-plate"
@@ -130,6 +159,7 @@ function PlateView(p: { item: Item; z: number; W: number; H: number; selected: b
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
       />
+      </div>
     </div>
   )
 }
@@ -243,7 +273,9 @@ function ShapeView(p: {
         opacity: a.opacity < 1 ? a.opacity : undefined
       }}
     >
-      <div ref={ref} className="pl-shape" />
+      <div className="pl-anim" style={layerReveal(a, shapeBox(sh, p.W, p.H), sh, p.W, p.H)}>
+        <div ref={ref} className="pl-shape" />
+      </div>
       {editable && (
         <div
           ref={boxRef}
@@ -432,6 +464,7 @@ export default function Player(p: Props): React.JSX.Element {
         if (still) {
           el.style.transform = ''
           el.style.opacity = ''
+          el.style.maskImage = ''
           if (blurred) {
             const fit = fitSize(m.width ?? 0, m.height ?? 0, frameW, frameH)
             const mx = (frameW - fit.w) / 2
@@ -445,7 +478,12 @@ export default function Player(p: Props): React.JSX.Element {
           const r = (frameW - fit.w) / 2 + (fit.w * (fr.flipH ? fr.cl : fr.cr)) / 100
           const tp = (frameH - fit.h) / 2 + (fit.h * (fr.flipV ? fr.cb : fr.ct)) / 100
           const b = (frameH - fit.h) / 2 + (fit.h * (fr.flipV ? fr.ct : fr.cb)) / 100
-          el.style.clipPath = fr.cl || fr.cr || fr.ct || fr.cb || blurred ? `inset(${tp.toFixed(1)}px ${r.toFixed(1)}px ${b.toFixed(1)}px ${l.toFixed(1)}px)` : ''
+          const crop = fr.cl || fr.cr || fr.ct || fr.cb || blurred ? `inset(${tp.toFixed(1)}px ${r.toFixed(1)}px ${b.toFixed(1)}px ${l.toFixed(1)}px)` : ''
+          const sx = fr.flipH ? -a.scale : a.scale
+          const sy = fr.flipV ? -a.scale : a.scale
+          const shown = revealStyle(a, { x0: l, y0: tp, x1: frameW - r, y1: frameH - b }, { W: frameW, H: frameH, tx: (a.x / 100) * frameW, ty: (a.y / 100) * frameH, sx, sy, px: frameW / 2, py: frameH / 2 }, crop)
+          el.style.clipPath = shown.clipPath
+          el.style.maskImage = shown.maskImage
           el.style.transform = `translate(${a.x}%, ${a.y}%) scale(${fr.flipH ? -a.scale : a.scale}, ${fr.flipV ? -a.scale : a.scale})`
           el.style.opacity = a.opacity < 1 ? String(a.opacity) : ''
         }

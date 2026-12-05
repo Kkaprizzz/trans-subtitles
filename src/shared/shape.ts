@@ -94,5 +94,18 @@ export function patchShapeValues(s: Shape, patch: Partial<Shape>): Shape {
   return g
 }
 
+/** Прямоугольник вокруг нарисованной фигуры (с поворотом), пиксели кадра W×H: по нему раскрывается «Раскрытие». */
+export function shapeBox(s: Shape, W: number, H: number): { x0: number; y0: number; x1: number; y1: number } {
+  const w = Math.max(1, (s.w / 100) * W)
+  // наконечник стрелки бывает выше самого блока
+  const h = Math.max(1, (s.h / 100) * H, s.kind === 'arrow' ? (s.thick / 100) * H * 4.4 : 0)
+  const a = (s.rot * Math.PI) / 180
+  const bw = Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))
+  const bh = Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))
+  const cx = (s.x / 100) * W
+  const cy = (s.y / 100) * H
+  return { x0: cx - bw / 2, y0: cy - bh / 2, x1: cx + bw / 2, y1: cy + bh / 2 }
+}
+
 /** Подпись фигуры на таймлайне. */
 export const shapeLabel = (s: Shape): string => SHAPE_KINDS.find((k) => k.id === s.kind)?.title ?? 'Фигура'

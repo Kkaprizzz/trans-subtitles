@@ -1,14 +1,14 @@
 /**
  * Эффекты куска: реестр и чистые функции. Эффект хранит набор параметров (values); на звук и субтитры не влияет.
  * Два рода: фильтры (блюр, чёрно-белый, цветокоррекция) действуют на всю картинку и по времени не меняются;
- * анимации (появление, исчезновение, зум, выезд, уход, поп) меняют прозрачность, масштаб и положение куска
- * у его начала или конца — их значения по времени считает anim.ts.
+ * анимации (появление, исчезновение, раскрытие, закрытие, зум, выезд, уход, поп) меняют прозрачность, масштаб,
+ * положение или видимую часть куска у его начала или конца — их значения по времени считает anim.ts.
  * Блюр считается в долях высоты кадра, поэтому в предпросмотре и в экспорте выглядит одинаково при любом размере.
  * Порядок эффектов — по списку на куске.
  */
 import { clamp } from './num.ts'
 
-export type EffectType = 'blur' | 'bw' | 'color' | 'fadeIn' | 'fadeOut' | 'zoom' | 'slideIn' | 'slideOut' | 'pop'
+export type EffectType = 'blur' | 'bw' | 'color' | 'fadeIn' | 'fadeOut' | 'reveal' | 'conceal' | 'zoom' | 'slideIn' | 'slideOut' | 'pop'
 
 export interface EffectParam {
   key: string
@@ -74,6 +74,22 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
     anim: true,
     params: [{ key: 'dur', title: 'Длительность', min: 0.1, max: 10, default: 0.5, step: 0.1, unit: 'с' }]
   },
+  reveal: {
+    title: 'Раскрытие',
+    anim: true,
+    params: [
+      { key: 'shape', title: 'Форма', min: 0, max: 3, default: 0, options: ['Вверх-вниз', 'Влево-вправо', 'Все стороны', 'Круг'] },
+      { key: 'dur', title: 'Длительность', min: 0.1, max: 5, default: 0.5, step: 0.1, unit: 'с' }
+    ]
+  },
+  conceal: {
+    title: 'Закрытие',
+    anim: true,
+    params: [
+      { key: 'shape', title: 'Форма', min: 0, max: 3, default: 0, options: ['Вверх-вниз', 'Влево-вправо', 'Все стороны', 'Круг'] },
+      { key: 'dur', title: 'Длительность', min: 0.1, max: 5, default: 0.5, step: 0.1, unit: 'с' }
+    ]
+  },
   zoom: {
     title: 'Зум',
     anim: true,
@@ -114,7 +130,7 @@ export const FILTER_TYPES = EFFECT_TYPES.filter((t) => !EFFECTS[t].anim)
 export const ANIM_TYPES = EFFECT_TYPES.filter((t) => EFFECTS[t].anim)
 export const isAnimType = (t: EffectType): boolean => !!EFFECTS[t]?.anim
 /** Анимации у конца куска (у правой половины при резке). */
-export const END_ANIMS: EffectType[] = ['fadeOut', 'slideOut']
+export const END_ANIMS: EffectType[] = ['fadeOut', 'conceal', 'slideOut']
 export const EFFECT_MIME = 'application/x-ts-effect'
 
 let seq = 0

@@ -532,7 +532,7 @@ void subsOf
 
 // === новые эффекты и кадр ===
 {
-  assert.deepEqual(EFFECT_TYPES, ['blur', 'bw', 'color', 'fadeIn', 'fadeOut', 'zoom', 'slideIn', 'slideOut', 'pop'])
+  assert.deepEqual(EFFECT_TYPES, ['blur', 'bw', 'color', 'fadeIn', 'fadeOut', 'reveal', 'conceal', 'zoom', 'slideIn', 'slideOut', 'pop'])
   assert.deepEqual(FILTER_TYPES, ['blur', 'bw', 'color'])
   const bw = newEffect('bw')
   assert.equal(bw.values.strength, 100, 'ч/б по умолчанию полностью')

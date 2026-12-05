@@ -1,15 +1,16 @@
 /**
  * Анимация куска: ключевые кадры (положение X/Y, масштаб, прозрачность) и готовые анимации из effects
- * (появление, исчезновение, зум, выезд, уход, поп). Всё считается ОДНОЙ функцией animAt от времени куска — её же в виде
+ * (появление, исчезновение, раскрытие, закрытие, зум, выезд, уход, поп). Всё считается ОДНОЙ функцией animAt от времени куска — её же в виде
  * выражений ffmpeg (animExpr) использует экспорт, поэтому превью и результат совпадают по кадрам (как gainAt для звука).
  *
  * Время ключей — секунды ТАЙМЛАЙНА от начала куска, от скорости не зависит. Значение свойства: есть ключи — линия по ним
  * (до первого и после последнего держится крайнее), нет — значение из «Кадра». Готовые анимации накладываются поверх:
- * прозрачность и масштаб умножаются, сдвиг складывается. Итог = база × ключи × анимации.
+ * прозрачность и масштаб умножаются, сдвиг складывается; раскрытие и закрытие открывают долю картинки. Итог = база × ключи × анимации.
  * Единицы: x, y — % кадра проекта (от центра), scale — множитель (1 = 100%), opacity — 0..1.
  */
 import { EFFECTS, END_ANIMS, sameEffects, type Effect, type EffectType } from './effects.ts'
 import type { Frame } from './frame.ts'
+import type { Win, WinExpr } from './reveal.ts'
 import { clamp, r3 } from './num.ts'
 
 export type KeyProp = 'x' | 'y' | 'scale' | 'opacity'
@@ -107,6 +108,8 @@ export interface AnimSet {
   slideIn?: { d: number; sk: number; side: number }
   slideOut?: { d: number; sk: number; side: number }
   pop?: { d: number; sk: number; a: number }
+  reveal?: { d: number; sk: number; shape: number }
+  conceal?: { d: number; sk: number; shape: number }
 }
 
 /** Включённые анимации куска с параметрами (недостающие — по умолчанию из реестра). */
@@ -120,13 +123,14 @@ export function animSet(effects: Effect[]): AnimSet {
     }
     const d = Math.max(0.01, val('dur'))
     const t: EffectType = e.type
-    const sk = t === 'fadeOut' || t === 'slideOut' ? (e.skipEnd ?? 0) : (e.skip ?? 0)
+    const sk = END_ANIMS.includes(t) ? (e.skipEnd ?? 0) : (e.skip ?? 0)
     if (t === 'fadeIn') out.fadeIn = { d, sk, lin: e.values.lin === 1 }
     else if (t === 'fadeOut') out.fadeOut = { d, sk, lin: e.values.lin === 1 }
     else if (t === 'zoom') out.zoom = { d, sk, a: val('amount') / 100, dir: val('dir') >= 0.5 ? 1 : 0 }
     else if (t === 'slideIn') out.slideIn = { d, sk, side: Math.round(clamp(val('side'), 0, 3)) }
     else if (t === 'slideOut') out.slideOut = { d, sk, side: Math.round(clamp(val('side'), 0, 3)) }
     else if (t === 'pop') out.pop = { d, sk, a: val('amount') / 100 }
+    else if (t === 'reveal' || t === 'conceal') out[t] = { d, sk, shape: Math.round(clamp(val('shape'), 0, 3)) }
   }
   return out
 }
@@ -145,7 +149,12 @@ export interface Anim {
   scale: number
   /** 0..1 */
   opacity: number
+  /** открытая доля картинки (раскрытие и закрытие); нет — видна вся */
+  win?: Win
 }
+
+/** Какие стороны окна двигает форма раскрытия: вверх-вниз, влево-вправо, все стороны, круг. */
+const SIDES: Array<Array<keyof Win>> = [['h'], ['w'], ['w', 'h'], ['r']]
 
 /** Есть ли у куска что-то, меняющееся по времени (ключи или включённая анимация). */
 export function isAnimated(src: Pick<AnimSource, 'keys' | 'effects'>): boolean {
@@ -182,7 +191,16 @@ export function animAt(src: AnimSource, len: number, t: number): Anim {
     else if (a.slideOut.side === 2) y -= off
     else y += off
   }
-  return { x, y, scale: clamp(sc, SCALE_MIN, SCALE_MAX), opacity: clamp(op, 0, 1) }
+  const win: Win = { w: 1, h: 1, r: 1 }
+  // раскрытие быстро стартует и мягко садится, закрытие — зеркально: плавно трогается и быстро схлопывается
+  const open = (shape: number, u: number): void => {
+    if (u < 1) for (const k of SIDES[shape]) win[k] = Math.min(win[k], u)
+  }
+  if (a.reveal) open(a.reveal.shape, easeOut((t + a.reveal.sk) / a.reveal.d))
+  if (a.conceal) open(a.conceal.shape, 1 - easeIn(1 - clamp((len - t + a.conceal.sk) / a.conceal.d, 0, 1)))
+  const out: Anim = { x, y, scale: clamp(sc, SCALE_MIN, SCALE_MAX), opacity: clamp(op, 0, 1) }
+  if (win.w < 1 || win.h < 1 || win.r < 1) out.win = win
+  return out
 }
 
 /** Значение одного свойства «Кадра» (в его единицах: %) с учётом только ключей — для полей инспектора. */
@@ -393,6 +411,8 @@ export interface AnimExprs {
   y: Expr
   scale: Expr
   opacity: Expr
+  /** окно раскрытия и закрытия; нет — таких анимаций у куска нет */
+  win?: WinExpr
 }
 
 /**
@@ -440,5 +460,18 @@ export function animExpr(src: AnimSource, len: number, start: number, tv: 't' | 
   const ko = keyed('opacity')
   const opacity: Expr = !ko && om.length === 0 ? { c: clamp(f.opacity / 100, 0, 1) } : { e: `clip((${ko ?? f6(f.opacity)})/100${om.map((m) => `*${m}`).join('')},0,1)` }
 
-  return { x: pos('x'), y: pos('y'), scale, opacity }
+  const sides: Record<keyof Win, string[]> = { w: [], h: [], r: [] }
+  const when: string[] = []
+  if (a.reveal) {
+    for (const k of SIDES[a.reveal.shape]) sides[k].push(EOUT(CL01(`(${rel}+${f6(a.reveal.sk)})/${f6(a.reveal.d)}`)))
+    if (a.reveal.d > a.reveal.sk) when.push(`lt(t,${f6(start + a.reveal.d - a.reveal.sk)})`)
+  }
+  if (a.conceal) {
+    for (const k of SIDES[a.conceal.shape]) sides[k].push(`(1-${EIN(`(1-${CL01(`(${L}-${rel}+${f6(a.conceal.sk)})/${f6(a.conceal.d)}`)})`)})`)
+    if (a.conceal.d > a.conceal.sk) when.push(`gt(t,${f6(Math.max(-1, start + len + a.conceal.sk - a.conceal.d))})`)
+  }
+  const both = (list: string[]): string | null => (list.length === 0 ? null : list.length === 1 ? list[0] : `min(${list[0]},${list[1]})`)
+  const win: WinExpr | undefined = when.length > 0 ? { w: both(sides.w), h: both(sides.h), r: both(sides.r), when: when.join('+') } : undefined
+
+  return { x: pos('x'), y: pos('y'), scale, opacity, ...(win ? { win } : {}) }
 }

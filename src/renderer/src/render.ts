@@ -12,7 +12,7 @@ import { fillShape } from './shapeDom'
 import { createCaptionView, setupStage, type CaptionView } from './caption'
 import type { PhraseLayout } from '../../shared/ass'
 import { measureLayouts } from './captionLayout'
-import { fillPlate, loadPlateFont } from './plateDom'
+import { fillPlate, loadPlateFont, plateBox } from './plateDom'
 import { loadCustomFont } from './customFont'
 
 interface InitConfig {
@@ -28,7 +28,8 @@ declare global {
     /** Раскладка каждой фразы в покое для генератора ASS (shared/ass.ts): кегль, центр блока, плашка, слова и буквы, px кадра. */
     __layout(): PhraseLayout[]
     /** нарисовать одну текстовую плашку на прозрачном фоне кадра W×H */
-    __plate(cfg: { plate: Plate; W: number; H: number; flipH?: boolean; flipV?: boolean }): Promise<void>
+    /** возвращает прямоугольник вокруг текста, пиксели кадра */
+    __plate(cfg: { plate: Plate; W: number; H: number; flipH?: boolean; flipV?: boolean }): Promise<{ x0: number; y0: number; x1: number; y1: number }>
     __shape(cfg: { shape: Shape; W: number; H: number; flipH?: boolean; flipV?: boolean }): Promise<void>
   }
 }
@@ -79,7 +80,8 @@ window.__plate = async (cfg) => {
   await loadPlateFont(cfg.plate)
   await document.fonts.ready
   fillPlate(el, cfg.plate, cfg.W, cfg.H, { h: !!cfg.flipH, v: !!cfg.flipV })
-  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  return plateBox(el, cfg.plate, cfg.W, cfg.H)
 }
 
 window.__shape = async (cfg) => {

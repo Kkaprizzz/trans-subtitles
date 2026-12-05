@@ -11,7 +11,8 @@ import { BrowserWindow } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Plate } from '../shared/plate'
-import type { Shape } from '../shared/shape'
+import type { Box } from '../shared/reveal'
+import { shapeBox, type Shape } from '../shared/shape'
 import type { SubtitleStyle } from '../shared/timeline'
 import type { Word } from '../shared/types'
 import type { PhraseLayout } from '../shared/ass'
@@ -84,12 +85,15 @@ export interface LayerDraw {
   flipV: boolean
 }
 
-/** Надпись или фигура в PNG с прозрачностью (кадр W×H) — для вставки в экспорт. Окно то же, что у субтитров, одно на всё. */
-export function renderLayerPng(draw: LayerDraw, W: number, H: number, outPath: string): Promise<void> {
+/**
+ * Надпись или фигура в PNG с прозрачностью (кадр W×H) — для вставки в экспорт. Окно то же, что у субтитров, одно на всё.
+ * Возвращает прямоугольник вокруг нарисованного, пиксели кадра (по нему идёт «Раскрытие»).
+ */
+export function renderLayerPng(draw: LayerDraw, W: number, H: number, outPath: string): Promise<Box> {
   return exclusive(() => renderLayerPngNow(draw, W, H, outPath))
 }
 
-async function renderLayerPngNow(draw: LayerDraw, W: number, H: number, outPath: string): Promise<void> {
+async function renderLayerPngNow(draw: LayerDraw, W: number, H: number, outPath: string): Promise<Box> {
   const w = getWindow()
   const wc = w.webContents
   const dbg = wc.debugger
@@ -103,7 +107,8 @@ async function renderLayerPngNow(draw: LayerDraw, W: number, H: number, outPath:
   await prepare()
   const cfg = JSON.stringify({ plate: draw.plate, shape: draw.shape, W, H, flipH: draw.flipH, flipV: draw.flipV })
   const draws = draw.shape ? `window.__shape(${cfg})` : `window.__plate(${cfg})`
-  await wc.executeJavaScript(draws)
+  const drawn = (await wc.executeJavaScript(draws)) as Box | undefined
+  const box = draw.shape ? shapeBox(draw.shape, W, H) : (drawn ?? { x0: 0, y0: 0, x1: W, y1: H })
   let img = await wc.capturePage().catch(() => null)
   for (let attempt = 0; attempt < 4 && (!img || img.isEmpty()); attempt++) {
     await new Promise((r) => setTimeout(r, 150 * (attempt + 1)))
@@ -115,4 +120,5 @@ async function renderLayerPngNow(draw: LayerDraw, W: number, H: number, outPath:
   const size = img.getSize()
   if (size.width !== W || size.height !== H) throw new Error(`Chromium отдал кадр ${size.width}×${size.height} вместо ${W}×${H}`)
   await writeFile(outPath, img.toPNG())
+  return box
 }

@@ -271,8 +271,8 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
       const it = texts[k]
       const file = join(tmp as string, `plate${k}.png`)
       emit({ stage: 'render', value: subsPre * (k / texts.length) * 0.2, label: `${prefix}Надписи: ${k + 1} из ${texts.length}` })
-      await renderLayerPng({ plate: it.plate ?? undefined, shape: it.shape ?? undefined, flipH: it.frame.flipH === 1, flipV: it.frame.flipV === 1 }, o.W, o.H, file)
-      textLayers.push({ itemId: it.id, trackId: it.trackId, path: file, start: it.start, end: itemEnd(it) })
+      const box = await renderLayerPng({ plate: it.plate ?? undefined, shape: it.shape ?? undefined, flipH: it.frame.flipH === 1, flipV: it.frame.flipV === 1 }, o.W, o.H, file)
+      textLayers.push({ itemId: it.id, trackId: it.trackId, path: file, start: it.start, end: itemEnd(it), box })
     }
     // сборка ffmpeg без libdav1d (Windows): AV1 читаем видеокартой (d3d11va) или запасным libaom, иначе поток пустой
     const av1 = await av1InputArgs()

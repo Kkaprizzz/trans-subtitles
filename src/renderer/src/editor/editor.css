@@ -2221,6 +2221,11 @@ textarea {
   padding: 5px 2px;
   font-size: 11px;
 }
+/* длинные названия форм раскрытия — по две в ряд, без переноса внутри кнопки */
+.fx-choice .seg.two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
 .fx-param > * {
   min-width: 0;
 }
@@ -2240,6 +2245,13 @@ textarea {
 .fx-swatch.fadeOut {
   -webkit-mask-image: linear-gradient(90deg, #000 15%, transparent);
   mask-image: linear-gradient(90deg, #000 15%, transparent);
+}
+/* раскрытие: от щели в начале к полной картинке; закрытие — обратно */
+.fx-swatch.reveal {
+  clip-path: polygon(0 44%, 100% 0, 100% 100%, 0 56%);
+}
+.fx-swatch.conceal {
+  clip-path: polygon(0 0, 100% 44%, 100% 56%, 0 100%);
 }
 .fx-swatch.zoom {
   background-size: 170% 100%;
