@@ -22,6 +22,10 @@ export interface EffectParam {
   unit?: string
   /** выбор из вариантов: значение — номер варианта */
   options?: string[]
+  /** когда настройка имеет смысл при остальных значениях; нет — всегда */
+  shown?(values: Record<string, number>): boolean
+  /** подпись в свёрнутой строке перед значением; значение по умолчанию там не пишется */
+  short?: string
 }
 
 export interface EffectInfo {
@@ -46,6 +50,9 @@ export interface Effect {
   skip?: number
   skipEnd?: number
 }
+
+/** Скругление углов окна раскрытия и закрытия; у круга (форма 3) углов нет. */
+const ROUND: EffectParam = { key: 'round', title: 'Скругление', min: 0, max: 100, default: 0, unit: '%', shown: (v) => v.shape !== 3, short: 'углы' }
 
 export const EFFECTS: Record<EffectType, EffectInfo> = {
   blur: {
@@ -79,7 +86,8 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
     anim: true,
     params: [
       { key: 'shape', title: 'Форма', min: 0, max: 3, default: 0, options: ['Вверх-вниз', 'Влево-вправо', 'Все стороны', 'Круг'] },
-      { key: 'dur', title: 'Длительность', min: 0.1, max: 5, default: 0.5, step: 0.1, unit: 'с' }
+      { key: 'dur', title: 'Длительность', min: 0.1, max: 5, default: 0.5, step: 0.1, unit: 'с' },
+      ROUND
     ]
   },
   conceal: {
@@ -87,7 +95,8 @@ export const EFFECTS: Record<EffectType, EffectInfo> = {
     anim: true,
     params: [
       { key: 'shape', title: 'Форма', min: 0, max: 3, default: 0, options: ['Вверх-вниз', 'Влево-вправо', 'Все стороны', 'Круг'] },
-      { key: 'dur', title: 'Длительность', min: 0.1, max: 5, default: 0.5, step: 0.1, unit: 'с' }
+      { key: 'dur', title: 'Длительность', min: 0.1, max: 5, default: 0.5, step: 0.1, unit: 'с' },
+      ROUND
     ]
   },
   zoom: {

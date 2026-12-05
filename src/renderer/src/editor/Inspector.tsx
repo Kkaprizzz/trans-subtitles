@@ -452,9 +452,10 @@ function effectSummary(e: Effect): string {
   const parts: string[] = []
   for (const pr of info.params) {
     const v = e.values[pr.key] ?? pr.default
+    if (pr.shown && !pr.shown(e.values)) continue
     if (pr.options) parts.push(pr.options[v]?.toLowerCase() ?? '')
-    else if (e.type === 'color' && v === pr.default) continue
-    else parts.push(`${String(v).replace('.', ',')}${pr.unit ? (pr.unit === '%' ? '%' : ` ${pr.unit}`) : ''}`)
+    else if ((e.type === 'color' || pr.short) && v === pr.default) continue
+    else parts.push(`${pr.short ? `${pr.short} ` : ''}${String(v).replace('.', ',')}${pr.unit ? (pr.unit === '%' ? '%' : ` ${pr.unit}`) : ''}`)
   }
   return parts.filter(Boolean).join(' · ') || 'по умолчанию'
 }
@@ -488,7 +489,7 @@ function EffectRows(p: { project: Project; item: Item; anim: boolean; onCommit(n
             </div>
             {isOpen && (
               <div className="fxr-body">
-                {info.params.map((pr) => {
+                {info.params.filter((pr) => !pr.shown || pr.shown(e.values)).map((pr) => {
                   const val = e.values[pr.key] ?? pr.default
                   if (pr.options) {
                     return (

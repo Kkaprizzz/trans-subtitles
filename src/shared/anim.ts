@@ -72,6 +72,7 @@ export function cleanKeys(raw: unknown): Keys {
  * Кривые движения. Плавное движение (ключи «плавно», кадр трекинга) — «smootherstep» (полином 5-й степени): очень мягкий старт
  * и очень мягкий финиш, у краёв скорость и ускорение нулевые. Мягче кубической, поэтому сдвиг кадра глазу приятнее.
  * Входы анимаций (появление, зум, выезд) — ease-out: быстро стартуют и мягко садятся; выходы — ease-in: плавно разгоняются.
+ * Окно раскрытия и закрытия — ease-in-out: мягко трогается, быстро проходит середину и мягко садится.
  */
 export const ease = (u: number): number => {
   const x = clamp(u, 0, 1)
@@ -79,6 +80,17 @@ export const ease = (u: number): number => {
 }
 export const easeOut = (u: number): number => 1 - Math.pow(1 - clamp(u, 0, 1), 3)
 export const easeIn = (u: number): number => Math.pow(clamp(u, 0, 1), 3)
+export const easeInOut = (u: number): number => {
+  const x = clamp(u, 0, 1)
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(2 - 2 * x, 3) / 2
+}
+
+/** С этой открытой доли скруглённые углы окна начинают выпрямляться: у полностью открытого они прямые. */
+const CORNER_FROM = 0.6
+const cornerLeft = (open: number): number => {
+  const x = clamp((open - CORNER_FROM) / (1 - CORNER_FROM), 0, 1)
+  return 1 - x * x * (3 - 2 * x)
+}
 
 /** Значение по ключам в момент t (от начала куска). Без ключей — base. */
 export function evalKeys(keys: Key[], base: number, t: number): number {
@@ -108,8 +120,8 @@ export interface AnimSet {
   slideIn?: { d: number; sk: number; side: number }
   slideOut?: { d: number; sk: number; side: number }
   pop?: { d: number; sk: number; a: number }
-  reveal?: { d: number; sk: number; shape: number }
-  conceal?: { d: number; sk: number; shape: number }
+  reveal?: { d: number; sk: number; shape: number; round: number }
+  conceal?: { d: number; sk: number; shape: number; round: number }
 }
 
 /** Включённые анимации куска с параметрами (недостающие — по умолчанию из реестра). */
@@ -130,7 +142,10 @@ export function animSet(effects: Effect[]): AnimSet {
     else if (t === 'slideIn') out.slideIn = { d, sk, side: Math.round(clamp(val('side'), 0, 3)) }
     else if (t === 'slideOut') out.slideOut = { d, sk, side: Math.round(clamp(val('side'), 0, 3)) }
     else if (t === 'pop') out.pop = { d, sk, a: val('amount') / 100 }
-    else if (t === 'reveal' || t === 'conceal') out[t] = { d, sk, shape: Math.round(clamp(val('shape'), 0, 3)) }
+    else if (t === 'reveal' || t === 'conceal') {
+      const shape = Math.round(clamp(val('shape'), 0, 3))
+      out[t] = { d, sk, shape, round: SIDES[shape][0] === 'r' ? 0 : clamp(val('round'), 0, 100) / 100 }
+    }
   }
   return out
 }
@@ -154,7 +169,7 @@ export interface Anim {
 }
 
 /** Какие стороны окна двигает форма раскрытия: вверх-вниз, влево-вправо, все стороны, круг. */
-const SIDES: Array<Array<keyof Win>> = [['h'], ['w'], ['w', 'h'], ['r']]
+const SIDES: Array<Array<'w' | 'h' | 'r'>> = [['h'], ['w'], ['w', 'h'], ['r']]
 
 /** Есть ли у куска что-то, меняющееся по времени (ключи или включённая анимация). */
 export function isAnimated(src: Pick<AnimSource, 'keys' | 'effects'>): boolean {
@@ -191,13 +206,15 @@ export function animAt(src: AnimSource, len: number, t: number): Anim {
     else if (a.slideOut.side === 2) y -= off
     else y += off
   }
-  const win: Win = { w: 1, h: 1, r: 1 }
-  // раскрытие быстро стартует и мягко садится, закрытие — зеркально: плавно трогается и быстро схлопывается
-  const open = (shape: number, u: number): void => {
-    if (u < 1) for (const k of SIDES[shape]) win[k] = Math.min(win[k], u)
+  const win: Win = { w: 1, h: 1, r: 1, k: 0 }
+  // закрытие зеркально раскрытию: та же кривая от оставшегося времени
+  const open = (w: { shape: number; round: number }, u: number): void => {
+    if (u >= 1) return
+    for (const k of SIDES[w.shape]) win[k] = Math.min(win[k], u)
+    win.k = Math.max(win.k, w.round * cornerLeft(u))
   }
-  if (a.reveal) open(a.reveal.shape, easeOut((t + a.reveal.sk) / a.reveal.d))
-  if (a.conceal) open(a.conceal.shape, 1 - easeIn(1 - clamp((len - t + a.conceal.sk) / a.conceal.d, 0, 1)))
+  if (a.reveal) open(a.reveal, easeInOut((t + a.reveal.sk) / a.reveal.d))
+  if (a.conceal) open(a.conceal, easeInOut((len - t + a.conceal.sk) / a.conceal.d))
   const out: Anim = { x, y, scale: clamp(sc, SCALE_MIN, SCALE_MAX), opacity: clamp(op, 0, 1) }
   if (win.w < 1 || win.h < 1 || win.r < 1) out.win = win
   return out
@@ -391,6 +408,9 @@ const f6 = (x: number): string => {
 const E = (u: string): string => `((${u})*(${u})*(${u})*((${u})*(6*(${u})-15)+10))`
 const EOUT = (u: string): string => `(1-pow(1-(${u}),3))`
 const EIN = (u: string): string => `pow(${u},3)`
+const EINOUT = (u: string): string => `if(lt(${u},0.5),4*pow(${u},3),1-pow(2-2*(${u}),3)/2)`
+/** cornerLeft выражением; открытая доля подставляется один раз (через регистр 9 — он свободен, пока считается радиус) */
+const CORNER = (open: string): string => `(1-st(9,clip((${open}-${CORNER_FROM})/${f6(1 - CORNER_FROM)},0,1))*ld(9)*(3-2*ld(9)))`
 const CL01 = (x: string): string => `clip(${x},0,1)`
 
 /** Линия по ключам как выражение от rel (время от начала куска, строкой). */
@@ -460,18 +480,30 @@ export function animExpr(src: AnimSource, len: number, start: number, tv: 't' | 
   const ko = keyed('opacity')
   const opacity: Expr = !ko && om.length === 0 ? { c: clamp(f.opacity / 100, 0, 1) } : { e: `clip((${ko ?? f6(f.opacity)})/100${om.map((m) => `*${m}`).join('')},0,1)` }
 
-  const sides: Record<keyof Win, string[]> = { w: [], h: [], r: [] }
+  const sides: Record<'w' | 'h' | 'r' | 'k', string[]> = { w: [], h: [], r: [], k: [] }
   const when: string[] = []
+  const open = (w: { shape: number; round: number }, progress: string): void => {
+    const u = EINOUT(CL01(progress))
+    for (const k of SIDES[w.shape]) sides[k].push(u)
+    if (w.round > 0) sides.k.push(`${f6(w.round)}*${CORNER(u)}`)
+  }
   if (a.reveal) {
-    for (const k of SIDES[a.reveal.shape]) sides[k].push(EOUT(CL01(`(${rel}+${f6(a.reveal.sk)})/${f6(a.reveal.d)}`)))
+    open(a.reveal, `(${rel}+${f6(a.reveal.sk)})/${f6(a.reveal.d)}`)
     if (a.reveal.d > a.reveal.sk) when.push(`lt(t,${f6(start + a.reveal.d - a.reveal.sk)})`)
   }
   if (a.conceal) {
-    for (const k of SIDES[a.conceal.shape]) sides[k].push(`(1-${EIN(`(1-${CL01(`(${L}-${rel}+${f6(a.conceal.sk)})/${f6(a.conceal.d)}`)})`)})`)
+    open(a.conceal, `(${L}-${rel}+${f6(a.conceal.sk)})/${f6(a.conceal.d)}`)
     if (a.conceal.d > a.conceal.sk) when.push(`gt(t,${f6(Math.max(-1, start + len + a.conceal.sk - a.conceal.d))})`)
   }
-  const both = (list: string[]): string | null => (list.length === 0 ? null : list.length === 1 ? list[0] : `min(${list[0]},${list[1]})`)
-  const win: WinExpr | undefined = when.length > 0 ? { w: both(sides.w), h: both(sides.h), r: both(sides.r), when: when.join('+') } : undefined
+  // раскрытие и закрытие обычно не пересекаются: тогда на каждой точке маски считается только та, что идёт сейчас (if ленив)
+  const split = a.reveal && a.conceal && a.reveal.d - a.reveal.sk <= len + a.conceal.sk - a.conceal.d ? f6((a.reveal.d - a.reveal.sk + len + a.conceal.sk - a.conceal.d) / 2) : null
+  const join = (list: string[], pick: 'min' | 'max'): string | null => {
+    if (list.length === 0) return null
+    if (list.length === 1) return list[0]
+    return split === null ? `${pick}(${list[0]},${list[1]})` : `if(lt(${rel},${split}),${list[0]},${list[1]})`
+  }
+  const corner = join(sides.k, 'max')
+  const win: WinExpr | undefined = when.length > 0 ? { w: join(sides.w, 'min'), h: join(sides.h, 'min'), r: join(sides.r, 'min'), k: corner, when: when.join('+') } : undefined
 
   return { x: pos('x'), y: pos('y'), scale, opacity, ...(win ? { win } : {}) }
 }

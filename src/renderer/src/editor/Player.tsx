@@ -84,7 +84,7 @@ function revealStyle(anim: Anim, content: Box, at: Place, base: string): { clipP
   if (!c.rect) return { clipPath: 'inset(50% 50% 50% 50%)', maskImage: '' }
   const { x0, y0, x1, y1 } = c.rect
   const px = (v: number): string => `${v.toFixed(2)}px`
-  const clipPath = `inset(${px(y0)} ${px(at.W - x1)} ${px(at.H - y1)} ${px(x0)})`
+  const clipPath = `inset(${px(y0)} ${px(at.W - x1)} ${px(at.H - y1)} ${px(x0)}${c.round > 0 ? ` round ${px(c.round)}` : ''})`
   if (!c.circle) return { clipPath, maskImage: '' }
   // край круга сглажен на один пиксель экрана (элемент ещё растягивается масштабом куска)
   const half = 0.5 / Math.max(0.05, Math.abs(at.sx))
