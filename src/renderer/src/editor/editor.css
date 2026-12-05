@@ -2230,7 +2230,12 @@ textarea {
   min-width: 0;
 }
 
-/* вкладка «Эффекты»: две группы */
+/* вкладка «Эффекты»: две группы, прокручиваются вместе */
+.fx-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
 .fx-group {
   margin: 10px 2px 2px;
   font-size: 11px;

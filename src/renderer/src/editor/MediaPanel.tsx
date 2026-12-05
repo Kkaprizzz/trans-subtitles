@@ -291,7 +291,7 @@ function MediaPanel(p: Props): React.JSX.Element {
         </ul>
       )}
       {p.tab === 'fx' && (
-        <>
+        <div className="fx-scroll">
           {[
             { title: 'Фильтры', types: FILTER_TYPES },
             { title: 'Анимации', types: ANIM_TYPES }
@@ -320,7 +320,7 @@ function MediaPanel(p: Props): React.JSX.Element {
               </ul>
             </div>
           ))}
-        </>
+        </div>
       )}
       <ul className="media-list" hidden={p.tab !== 'media'}>
         {p.media.length === 0 && p.downloads.length === 0 && <li className="empty">Перетащи файлы сюда</li>}
