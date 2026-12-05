@@ -475,9 +475,51 @@ export function finish(p0: Project): Project {
 
 // --- файлы и вставка ---
 
+/** Поля записи медиа, которые даёт ffprobe: по ним видно, что файл на том же пути стал другим. */
+const PROBED = ['duration', 'hasVideo', 'hasAudio', 'width', 'height', 'fps', 'videoCodec', 'needsPreview', 'hasAlpha'] as const
+type Probed = Pick<MediaRef, (typeof PROBED)[number]>
+
+/**
+ * Файл на том же пути поменялся (например, перерендер под тем же именем): запись медиа получает свежие данные
+ * ffprobe. Без этого проект навсегда помнит старую длину, и зацикленный кусок крутит только её часть.
+ * Круг, который кончался на старом конце файла, тянется до нового конца; круг, вылезший за новый конец, обрезается.
+ * Обычные куски не трогаются: их длина на таймлайне — решение монтажёра.
+ */
+export function refreshMedia(p: Project, id: string, info: Probed): Project {
+  const m = p.media.find((x) => x.id === id)
+  if (!m) return p
+  // ffprobe не смог прочитать длину — старую не затираем
+  const dur = info.duration > 0 ? r3(info.duration) : m.duration
+  const fresh: Probed = { ...info, duration: dur }
+  const changed = PROBED.some((k) => (k === 'duration' ? Math.abs(m.duration - dur) > 1e-3 : m[k] !== fresh[k]))
+  if (!changed) return p
+  const old = m.duration
+  const media = p.media.map((x) => {
+    if (x.id !== id) return x
+    const next: MediaRef = { ...x }
+    const rec = next as unknown as Record<string, unknown>
+    for (const k of PROBED) {
+      if (fresh[k] === undefined) delete rec[k]
+      else rec[k] = fresh[k]
+    }
+    return next
+  })
+  if (Math.abs(old - dur) <= 1e-3) return { ...p, media }
+  const items = p.items.map((it) => {
+    if (it.mediaId !== id || !it.loop) return it
+    const { from, to } = it.loop
+    const atEnd = Math.abs(to - old) <= 1e-3
+    const nextTo = atEnd || to > dur ? dur : to
+    if (Math.abs(nextTo - to) <= 1e-3 || nextTo - from < MIN_ITEM) return it
+    return { ...it, loop: { from, to: r3(nextTo) } }
+  })
+  return { ...p, media, items }
+}
+
 export function addMedia(p: Project, m: Omit<MediaRef, 'id'> & { id?: string }): { p: Project; id: string } {
   const have = p.media.find((x) => x.path === m.path)
-  if (have) return { p, id: have.id }
+  // тот же путь — та же запись, но с тем, что ffprobe видит в файле сейчас
+  if (have) return { p: refreshMedia(p, have.id, m), id: have.id }
   const ref: MediaRef = { ...m, id: m.id ?? uid('m') }
   let next: Project = { ...p, media: [...p.media, ref] }
   // кадр и fps проекта — по первому видео

@@ -24,7 +24,7 @@ import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
 import { FACE_FPS } from '../shared/face'
-import { newProject, sanitizeProject, type Project } from '../shared/project'
+import { newProject, refreshMedia, sanitizeProject, type Project } from '../shared/project'
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { transcribe, transcribeRange } from './asr'
 import { allowedFonts, allowFontFile } from './fontFiles'
@@ -279,24 +279,31 @@ function registerIpc(): void {
   ipcMain.handle('app:reveal', (_e, path: string) => shell.showItemInFolder(path))
 
   // --- проекты монтажки ---
-  /** Файлы проекта разрешаем отдавать окну только после проверки ffprobe: это настоящие медиафайлы. */
-  const allowProjectMedia = async (p: Project): Promise<string[]> => {
+  /**
+   * Файлы проекта разрешаем отдавать окну только после проверки ffprobe: это настоящие медиафайлы.
+   * Проверка идёт при каждом открытии, и её данные попадают в проект: файл, перезаписанный под тем же именем
+   * (новая длина, другой кодек), иначе так и остался бы в проекте со старой длиной.
+   */
+  const allowProjectMedia = async (p: Project): Promise<{ project: Project; missing: string[] }> => {
     const missing: string[] = []
+    let project = p
     for (const m of p.media) {
       if (!existsSync(m.path)) {
         missing.push(m.path)
         continue
       }
-      if (allowedMedia.has(m.path)) continue
+      const known = allowedMedia.has(m.path)
       try {
         const info = await probeMedia(m.path)
         if (!info.hasVideo && !info.hasAudio) throw new Error('не медиа')
         allowedMedia.add(m.path)
+        project = refreshMedia(project, m.id, info)
       } catch {
-        missing.push(m.path)
+        // уже проверенный файл, который сейчас не читается (например, его как раз перезаписывают), не теряем
+        if (!known) missing.push(m.path)
       }
     }
-    return missing
+    return { project, missing }
   }
 
   ipcMain.handle('projects:list', () => listProjects())
@@ -381,8 +388,7 @@ function registerIpc(): void {
   ipcMain.handle('win:close', () => live()?.close())
   ipcMain.handle('win:is-max', () => !!live()?.isMaximized())
   ipcMain.handle('projects:open', async (_e, id: string) => {
-    const project = await readProject(id)
-    return { project, missing: await allowProjectMedia(project) }
+    return allowProjectMedia(await readProject(id))
   })
   ipcMain.handle('projects:write', async (_e, p: Project) => {
     // писать можно только проект, файлы которого уже разрешены (открыты через диалог или проверены)
