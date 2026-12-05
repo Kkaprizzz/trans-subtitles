@@ -317,6 +317,18 @@ const IDLE_MS = 8000
 const SPIN_DELAY = 400
 /** видео не выдаёт кадров дольше этого времени при идущем воспроизведении — считаем, что декодер завис (после перемотки в длинный файл звук уже идёт, а картинка стоит) */
 const STALL_MS = 1500
+/** только что вышедшему на экран куску даётся столько мс: заранее открытый на миг сообщает «мало данных», пока разгоняется */
+const SEAM_GRACE = 300
+/**
+ * За столько секунд до стыка следующий кусок уже запускается — скрытым и неслышным, чтобы к стыку идти ровно со шкалой.
+ * Это замеренное время разгона play(): звучащему элементу ~0,1 с, немому ~0,04 с. Скорость и mute на стыке не меняются:
+ * и то и другое само даёт заминку ~50 мс. Видео без звуковой дорожки заранее не запускается: его часы трогаются сразу,
+ * а кадры от разгона ровнее не становятся
+ */
+const PREROLL_SOUND = 0.1
+const PREROLL_SILENT = 0.04
+/** неслышная, но не нулевая громкость: с нуля (как и из mute) браузер заново подключает звук и элемент встаёт на ~45 мс */
+const VOL_FLOOR = 1e-5
 
 type El = HTMLVideoElement | HTMLAudioElement
 
@@ -488,13 +500,20 @@ export default function Player(p: Props): React.JSX.Element {
           el.style.opacity = a.opacity < 1 ? String(a.opacity) : ''
         }
       }
+      const isActive = activeIds.has(it.id)
       // скорость куска; тон сохраняется (preservesPitch по умолчанию включён)
       if (el.playbackRate !== it.speed) el.playbackRate = it.speed
       el.muted = muted.has(it.trackId) || !it.audio
+      // перед стыком готовый следующий кусок уже идёт: к стыку картинка и звук не тратят время на разгон play()
+      const lead = it.start - t
+      const preroll =
+        p.playing && !holdRef.current && !isActive && it.kind === 'media' && m.hasAudio &&
+        lead > 0 && lead <= (el.muted ? PREROLL_SILENT : PREROLL_SOUND) &&
+        !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - it.in) < (PREROLL_SOUND + 0.05) * Math.max(1, it.speed)
       // громкость куска по его линии в этот момент × общая громкость предпросмотра
       const own = gainAt(whole.gain, whole.volume, sourceTime(whole, activeIds.has(it.id) ? t : it.start))
-      el.volume = Math.min(1, Math.max(0, own * p.masterVolume * (clipMst?.volume ?? 1) * clipFade(clipMst, cv?.start ?? 0, cv?.end ?? 0, t)))
-      const isActive = activeIds.has(it.id)
+      const volume = Math.min(1, Math.max(VOL_FLOOR, own * p.masterVolume * (clipMst?.volume ?? 1) * clipFade(clipMst, cv?.start ?? 0, cv?.end ?? 0, t)))
+      el.volume = preroll ? VOL_FLOOR : volume
       if (el instanceof HTMLVideoElement) {
         // скрытая дорожка картинки не даёт, а звук её куска продолжает играть
         el.style.visibility = isActive && !hidden.has(it.trackId) ? 'visible' : 'hidden'
@@ -515,14 +534,21 @@ export default function Player(p: Props): React.JSX.Element {
       }
       if (isActive && p.playing && !freeze) {
         // не готов — ждём: перематывать ещё раз, пока он перематывается, нельзя (каждая перемотка начинает загрузку заново)
-        if (el.error || el.seeking || el.readyState < 3) stall = true
+        const starting = !holdRef.current && performance.now() - rec.activeSince < SEAM_GRACE
+        // кусок идёт чуть впереди шкалы или кончается вместе с файлом: дальше данных нет — это не подгрузка
+        const atEnd = el.ended || el.duration - el.currentTime < 0.1
+        if (el.error || el.seeking || (!atEnd && el.readyState < (starting ? 2 : 3))) stall = true
         if (holdRef.current) {
           if (!el.paused) el.pause()
           if (!el.seeking && Math.abs(el.currentTime - want) > 0.05) el.currentTime = want
         } else {
           if (!el.seeking && Math.abs(el.currentTime - want) > DRIFT * Math.max(1, it.speed)) el.currentTime = want
-          if (el.paused) void el.play().catch(() => {})
+          // доигравший файл play() запустил бы сначала
+          if (el.paused && !el.ended) void el.play().catch(() => {})
         }
+      } else if (preroll) {
+        rec.touched = performance.now()
+        if (el.paused) void el.play().catch(() => {})
       } else {
         if (!el.paused) el.pause()
         if (Math.abs(el.currentTime - want) > (isActive && !freeze ? 0.02 : freeze ? 0.01 : 0.2)) el.currentTime = want
