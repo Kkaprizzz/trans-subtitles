@@ -4,6 +4,7 @@
  */
 import { execFile } from 'node:child_process'
 import { AV1_FALLBACK, needsAv1Fallback } from '../shared/ffmpeg'
+import { alphaDecoder, hasAlpha } from '../shared/formats'
 import type { Project } from '../shared/project'
 import { FFMPEG, FFPROBE } from './paths'
 import { av1OnGpu } from './gpu'
@@ -20,20 +21,41 @@ export function av1Fallback(): Promise<boolean> {
   return fallback
 }
 
-const codecs = new Map<string, Promise<string | null>>()
+interface VideoStream {
+  codec: string
+  alpha: boolean
+}
+const streams = new Map<string, Promise<VideoStream | null>>()
 
-/** Кодек первого видеопотока файла (null — видео нет или файл не читается). */
-export function videoCodecOf(path: string): Promise<string | null> {
-  let c = codecs.get(path)
+/** Кодек и прозрачность первого видеопотока файла (null — видео нет или файл не читается). */
+function videoStreamOf(path: string): Promise<VideoStream | null> {
+  let c = streams.get(path)
   if (!c) {
     c = new Promise((resolve) => {
-      execFile(FFPROBE, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', path], { windowsHide: true, timeout: 20000 }, (err, stdout) =>
-        resolve(err ? null : String(stdout).trim().split('\n')[0] || null)
+      execFile(
+        FFPROBE,
+        ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt:stream_tags', '-of', 'json', path],
+        { windowsHide: true, timeout: 20000 },
+        (err, stdout) => {
+          if (err) return resolve(null)
+          try {
+            const s = (JSON.parse(String(stdout)) as { streams?: Array<{ codec_name?: string; pix_fmt?: string; tags?: Record<string, string> }> }).streams?.[0]
+            if (!s?.codec_name) return resolve(null)
+            resolve({ codec: s.codec_name, alpha: hasAlpha(s.pix_fmt, s.codec_name, s.tags?.['alpha_mode'] ?? s.tags?.['ALPHA_MODE']) })
+          } catch {
+            resolve(null)
+          }
+        }
       )
     })
-    codecs.set(path, c)
+    streams.set(path, c)
   }
   return c
+}
+
+/** Кодек первого видеопотока файла (null — видео нет или файл не читается). */
+export async function videoCodecOf(path: string): Promise<string | null> {
+  return (await videoStreamOf(path))?.codec ?? null
 }
 
 /**
@@ -46,11 +68,16 @@ export async function av1InputArgs(): Promise<string[]> {
   return ['-c:v', AV1_FALLBACK]
 }
 
-/** Параметры входа для ffmpeg перед `-i path`: как читать AV1, где без этого не обойтись; иначе пусто. */
+/**
+ * Параметры входа для ffmpeg перед `-i path`, где без них не обойтись: прозрачный VP8/VP9 — через libvpx (иначе альфа
+ * теряется), AV1 — как умеет эта сборка; иначе пусто.
+ */
 export async function videoInputArgs(path: string): Promise<string[]> {
-  const av1 = await av1InputArgs()
-  if (av1.length === 0) return []
-  return (await videoCodecOf(path)) === 'av1' ? av1 : []
+  const s = await videoStreamOf(path)
+  const alpha = alphaDecoder(s?.codec, s?.alpha)
+  if (alpha) return ['-c:v', alpha]
+  if (s?.codec !== 'av1') return []
+  return av1InputArgs()
 }
 
 /** Проект с кодеками видео у файлов, где их не записали (старые проекты): экспорту нужно знать, где AV1. */

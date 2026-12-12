@@ -11,7 +11,7 @@ import { freemem } from 'node:os'
 import { canStartClip, clipsLabel } from '../shared/clipPool'
 import { clipCanvas, clipFileBase, clipHasText, clipMaster, clipSourceProject, clipStyleFor, clipText, clipView, cropProject, isPortrait, orderedClips, withClipBackground, withClipLook } from '../shared/cut'
 import { resolveTransitions } from '../shared/transitions'
-import { buildAudioExport, buildExport, concatList, loopRun, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
+import { buildAudioExport, buildExport, concatList, loopRun, videoDecodeArgs, type ExportCommand, type FramingOpt, type GraphOpts, type SubLayerInput, type TextLayerInput } from '../shared/exportGraph'
 import { plainIfOnePass } from '../shared/loop'
 import { itemEnd, itemTrackKind, mediaOf, subtitleLayers, type Project } from '../shared/project'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from '../shared/timeline'
@@ -61,8 +61,8 @@ async function runFfmpeg(
   diag?: { title: string; settings: string; inputs: string[] },
   encoder?: Encoder
 ): Promise<void> {
-  const ff = spawn(FFMPEG, cmd.args, { stdio: ['ignore', 'pipe', 'pipe'] })
-  const enc = encoder ? spawn(encoder.ffmpeg, encoder.args, { stdio: ['pipe', 'pipe', 'pipe'] }) : null
+  const ff = spawn(FFMPEG, cmd.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const enc = encoder ? spawn(encoder.ffmpeg, encoder.args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }) : null
   let err = ''
   let encErr = ''
   ff.stderr.on('data', (d) => (err += d))
@@ -191,7 +191,7 @@ async function renderLoops(p: Project, dir: string, av1: string[], emit: (value:
       const lossless = !!m.hasAlpha || (m.width ?? 0) % 2 !== 0 || (m.height ?? 0) % 2 !== 0
       const args = [
         '-hide_banner', '-loglevel', 'error', '-y', '-nostats', '-progress', 'pipe:1',
-        '-ss', run.from.toFixed(3), '-t', run.len.toFixed(3), ...(m.videoCodec === 'av1' ? av1 : []), '-i', m.path,
+        '-ss', run.from.toFixed(3), '-t', run.len.toFixed(3), ...videoDecodeArgs(m, { av1Args: av1 }), '-i', m.path,
         '-map', '0:v:0', '-an', '-sn', '-fps_mode', 'passthrough',
         ...(lossless ? ['-c:v', 'ffv1'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10']),
         out

@@ -29,14 +29,14 @@ export default function FileView(p: Props): React.JSX.Element {
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
 
-  // готовим копию для просмотра, если окно не покажет файл как есть (или у файла прозрачность)
+  // готовим копию для просмотра, если окно не покажет файл как есть
   useEffect(() => {
     let alive = true
     setSrc(null)
     setError(null)
     setTime(0)
     setPlaying(false)
-    if (!file.needsPreview && !file.hasAlpha) {
+    if (!file.needsPreview) {
       setSrc(window.api.mediaUrl(file.path))
       setPrep(null)
       return
@@ -61,7 +61,7 @@ export default function FileView(p: Props): React.JSX.Element {
       alive = false
       off()
     }
-  }, [file.path, file.needsPreview, file.hasAlpha])
+  }, [file.path, file.needsPreview])
 
   const toggle = useCallback((): void => {
     const el = ref.current

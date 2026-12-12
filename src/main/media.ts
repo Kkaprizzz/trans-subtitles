@@ -3,12 +3,12 @@ import { existsSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { MediaInfo } from '../shared/types'
 import { FFMPEG, FFPROBE } from './paths'
-import { hasAlphaPixFmt } from '../shared/formats'
+import { hasAlpha } from '../shared/formats'
 import { needsPreview } from './preview'
 
 function collect(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const p = spawn(cmd, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
     p.stdout.on('data', (d) => (out += d))
@@ -27,6 +27,7 @@ interface ProbeStream {
   height?: number
   r_frame_rate?: string
   pix_fmt?: string
+  tags?: Record<string, string>
   disposition?: { attached_pic?: number }
 }
 
@@ -57,7 +58,7 @@ export async function probeMedia(file: string): Promise<MediaInfo> {
     hasAudio,
     videoCodec: video?.codec_name,
     needsPreview: !!video && needsPreview(video.codec_name, j.format?.format_name),
-    hasAlpha: hasAlphaPixFmt(video?.pix_fmt),
+    hasAlpha: hasAlpha(video?.pix_fmt, video?.codec_name, video?.tags?.['alpha_mode'] ?? video?.tags?.['ALPHA_MODE']),
     width: video?.width,
     height: video?.height,
     fps
@@ -86,7 +87,7 @@ export function extractAudio(
         '-progress', 'pipe:1', '-nostats',
         outWav
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] }
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
     )
     let err = ''
     const onAbort = (): void => {

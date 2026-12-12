@@ -20,6 +20,7 @@ import { fileTime, loopLen, plainIfOnePass, unrolledTrack } from './loop.ts'
 import { itemDur, itemEnd, itemTrackKind, mediaOf, projectDuration, type Framing, type Project } from './project.ts'
 import { even } from './num.ts'
 import { MP3_KBPS } from './types.ts'
+import { alphaDecoder } from './formats.ts'
 
 export type ExportFormat = 'h264' | 'prores422'
 export type ExportQuality = 'high' | 'medium' | 'small'
@@ -214,6 +215,14 @@ export function faceFollow(it: Project['items'][number], g: CropGeom): FaceFollo
   return zoomed ? { x: line((f) => f.wx), y: line((f) => f.wy), z: line((f) => f.z), srcW: g.srcW, srcH: g.srcH } : { x: faceExpr(it) }
 }
 
+/** Чем читать картинку файла: прозрачный VP8/VP9 — libvpx (иначе альфа теряется), AV1 — как решила сборка ffmpeg. */
+export function videoDecodeArgs(m: { videoCodec?: string; hasAlpha?: boolean }, o: Pick<GraphOpts, 'av1Args' | 'av1Decoder'>): string[] {
+  const alpha = alphaDecoder(m.videoCodec, m.hasAlpha)
+  if (alpha) return ['-c:v', alpha]
+  if (m.videoCodec === 'av1') return o.av1Args ?? (o.av1Decoder ? ['-c:v', o.av1Decoder] : [])
+  return []
+}
+
 const f3 = (x: number): string => (Math.round(x * 1000) / 1000).toFixed(3)
 
 /** Число или выражение ffmpeg одной строкой. */
@@ -322,7 +331,7 @@ export function buildExport(project: Project, o: GraphOpts, outPath: string): Ex
       inputs.push('-t', f3(looped.offset + it.out - it.in), '-f', 'concat', '-safe', '0', '-i', list)
       if (looped.offset > 5e-4) head = `trim=start=${f3(looped.offset)},`
     } else if (it.loop) inputs.push(...audioInput(it, m.path))
-    else inputs.push('-ss', f3(it.in), '-t', it.kind === 'freeze' ? '0.5' : f3(it.out - it.in), ...(useV && m.videoCodec === 'av1' ? (o.av1Args ?? (o.av1Decoder ? ['-c:v', o.av1Decoder] : [])) : []), '-i', m.path)
+    else inputs.push('-ss', f3(it.in), '-t', it.kind === 'freeze' ? '0.5' : f3(it.out - it.in), ...(useV ? videoDecodeArgs(m, o) : []), '-i', m.path)
     const s = f3(it.start)
     const e = f3(itemEnd(it))
     if (useV) {

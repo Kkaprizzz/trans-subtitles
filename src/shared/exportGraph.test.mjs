@@ -108,6 +108,24 @@ assert.match(graphOf(buildExport(s, opts, '/s.mp4')), /anullsrc=r=48000:cl=stere
 
 assert.throws(() => buildExport(newProject('Пусто'), opts, '/x.mp4'), /пуст/)
 
+// прозрачный WebM (VP9 с альфой): картинка читается через libvpx, иначе в ролике вместо оверлея чёрный прямоугольник
+{
+  let w = newProject('W')
+  w = addMedia(w, V('/bg.mp4', 5, { hasAudio: false })).p
+  w = addMedia(w, V('/ov.webm', 5, { hasAudio: false, videoCodec: 'vp9', hasAlpha: true })).p
+  w = addMedia(w, V('/plain.webm', 5, { hasAudio: false, videoCodec: 'vp9' })).p
+  const [bg, ov, plain] = w.media.map((m) => m.id)
+  const [top, low] = videoTracks(w).map((t) => t.id)
+  w = insertMedia(w, bg, 0, low).p
+  w = insertMedia(w, ov, 0, top).p
+  w = insertMedia(w, plain, 5, low).p
+  const a = buildExport(w, opts, '/o.mp4').args
+  const before = (path) => a.slice(a.indexOf(path) - 3, a.indexOf(path) - 1)
+  assert.deepEqual(before('/ov.webm'), ['-c:v', 'libvpx-vp9'], 'прозрачный VP9 — через libvpx')
+  assert.notEqual(before('/plain.webm')[0], '-c:v', 'обычный VP9 — встроенным декодером')
+  assert.notEqual(before('/bg.mp4')[0], '-c:v')
+}
+
 console.log('exportGraph.ts: все проверки прошли')
 
 // --- экспорт только звука ---
