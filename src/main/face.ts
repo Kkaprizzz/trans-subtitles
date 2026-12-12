@@ -100,7 +100,7 @@ export async function facePreview(mediaPath: string, t: number, signal?: AbortSi
   const dec = await videoInputArgs(mediaPath)
   const image = await new Promise<string>((resolve, reject) => {
     const ff = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-ss', t.toFixed(3), ...dec, '-i', mediaPath, '-frames:v', '1', '-vf', 'scale=960:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '4', 'pipe:1'], {
-      stdio: ['ignore', 'pipe', 'pipe']
+      windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
     })
     const chunks: Buffer[] = []
     let err = ''

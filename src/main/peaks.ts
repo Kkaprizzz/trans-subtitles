@@ -29,7 +29,7 @@ export async function getPeaks(mediaPath: string): Promise<{ pps: number; peaks:
   }
 
   const ff = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-i', mediaPath, '-vn', '-ac', '1', '-ar', String(RATE), '-f', 's16le', 'pipe:1'], {
-    stdio: ['ignore', 'pipe', 'pipe']
+    windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']
   })
   let err = ''
   ff.stderr.on('data', (d) => (err += d))

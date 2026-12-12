@@ -21,7 +21,7 @@ export async function thumbnail(mediaPath: string, duration: number, alpha = fal
   // у баннера с альфой берём кадр ближе к середине: в начале картинки обычно ещё нет
   const at = Math.min(Math.max(0, duration * (alpha ? 0.4 : 0.1)), 30)
   const ff = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', at.toFixed(2), ...(await videoInputArgs(mediaPath)), '-i', mediaPath, '-frames:v', '1', '-vf', alpha ? 'scale=320:-2,format=rgba' : 'scale=320:-2', ...(alpha ? [] : ['-q:v', '4']), out], {
-    stdio: ['ignore', 'ignore', 'pipe']
+    windowsHide: true, stdio: ['ignore', 'ignore', 'pipe']
   })
   let err = ''
   ff.stderr.on('data', (d) => (err += d))

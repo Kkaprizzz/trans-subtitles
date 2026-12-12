@@ -61,7 +61,7 @@ export function transcribeWithWhisper(
         ...(dtw ? ['-dtw', dtw, '-nfa'] : [])
       ],
       {
-        stdio: ['ignore', 'ignore', 'pipe'],
+        windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
         // рядом с бинарником лежат динамические библиотеки (в сборке для Linux)
         env: { ...process.env, LD_LIBRARY_PATH: [dirname(bin), process.env['LD_LIBRARY_PATH']].filter(Boolean).join(delimiter) }
       }

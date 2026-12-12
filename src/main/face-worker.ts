@@ -38,7 +38,7 @@ function findCuts(m: RunMsg): Promise<number[]> {
     const ff = spawn(
       m.ffmpeg,
       ['-hide_banner', '-loglevel', 'info', '-ss', m.from.toFixed(3), '-t', Math.max(0.05, m.to - m.from).toFixed(3), ...m.dec, '-i', m.media, '-an', '-sn', '-vf', "scale=320:-2,select='gt(scene,0.3)',showinfo", '-f', 'null', '-'],
-      { stdio: ['ignore', 'ignore', 'pipe'] }
+      { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] }
     )
     let text = ''
     ff.stderr.on('data', (d) => (text += d))
@@ -55,7 +55,7 @@ function findCuts(m: RunMsg): Promise<number[]> {
 function findSpeech(m: RunMsg): Promise<Array<[number, number]> | undefined> {
   return new Promise((resolve) => {
     const ff = spawn(m.ffmpeg, ['-hide_banner', '-loglevel', 'error', '-ss', m.from.toFixed(3), '-t', Math.max(0.05, m.to - m.from).toFixed(3), '-i', m.media, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], {
-      stdio: ['ignore', 'pipe', 'ignore']
+      windowsHide: true, stdio: ['ignore', 'pipe', 'ignore']
     })
     const chunks: Buffer[] = []
     ff.stdout.on('data', (d: Buffer) => chunks.push(d))
@@ -112,7 +112,7 @@ async function mouthActivity(m: RunMsg, samples: FaceSample[], cuts: number[], o
   const ff = spawn(
     m.ffmpeg,
     ['-hide_banner', '-loglevel', 'error', '-ss', m.from.toFixed(3), '-t', len.toFixed(3), ...m.dec, '-i', m.media, '-an', '-sn', '-vf', `fps=${FPS}:round=up,scale=${W}:${H},format=gray`, '-f', 'rawvideo', 'pipe:1'],
-    { stdio: ['ignore', 'pipe', 'ignore'] }
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
   )
   // std области рта у каждой рамки на каждом кадре; группируем по кадру поиска
   const series = new Map<string, Array<[number, number]>>()
@@ -191,7 +191,7 @@ async function run(m: RunMsg): Promise<FaceScan> {
       '-vf', `fps=${m.fps}:round=up,scale=${S}:${S}:force_original_aspect_ratio=decrease,pad=${S}:${S}:(ow-iw)/2:(oh-ih)/2:black,format=rgb24`,
       '-f', 'rawvideo', 'pipe:1'
     ],
-    { stdio: ['ignore', 'pipe', 'pipe'] }
+    { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
   )
   let err = ''
   ff.stderr.on('data', (d) => (err += d))
