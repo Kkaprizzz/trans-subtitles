@@ -1961,16 +1961,16 @@ export default function Editor(p: Props): React.JSX.Element {
           </button>
           <span className="tl-sep" />
           <button className="btn ghost" onClick={split} disabled={project.items.length === 0} title="Разрезать по курсору (S)">
-            <Icon d={I.split} /> Разрезать
+            <Icon d={I.split} /><span className="tl-lbl">Разрезать</span>
           </button>
           <button className="btn ghost" onClick={joinSel} disabled={!joinOk} title={joinOk ? 'Соединить выделенные куски в один (Ctrl+J)' : 'Выдели два соседних куска одного файла (Ctrl или Shift + щелчок)'}>
-            <Icon d={I.join} /> Соединить
+            <Icon d={I.join} /><span className="tl-lbl">Соединить</span>
           </button>
           <button className="btn ghost" onClick={() => freezeHere()} disabled={project.items.length === 0} title="Разрезать по курсору и вставить стоп-кадр на 3 с (Shift+S)">
-            <Icon d={I.freeze} /> Стоп-кадр
+            <Icon d={I.freeze} /><span className="tl-lbl">Стоп-кадр</span>
           </button>
           <button className="btn ghost" onClick={() => addTextHere()} title="Поставить надпись на курсор на 3 с">
-            <Icon d={I.text} /> Текст
+            <Icon d={I.text} /><span className="tl-lbl">Текст</span>
           </button>
           <button className={`btn icon ghost${flipState.h ? ' on' : ''}`} onClick={() => flipSel('h')} disabled={!flipState.can} aria-pressed={flipState.h} title="Отзеркалить по горизонтали" aria-label="Отзеркалить по горизонтали">
             <Icon d={I.flipH} />
@@ -1979,7 +1979,7 @@ export default function Editor(p: Props): React.JSX.Element {
             <Icon d={I.flipV} />
           </button>
           <button className="btn ghost" onClick={() => del(false)} disabled={selected.length === 0} title="Удалить (Delete). Shift+Delete — со сдвигом">
-            <Icon d={I.del} /> Удалить
+            <Icon d={I.del} /><span className="tl-lbl">Удалить</span>
           </button>
           <span className="tl-sep" />
           <button className="btn ghost" onClick={() => addTrack('video')} title="Добавить видеодорожку (самый верхний слой)">

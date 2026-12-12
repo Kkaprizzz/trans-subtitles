@@ -916,6 +916,29 @@ textarea {
   padding: 0 8px;
   flex: none;
   border-bottom: 1px solid var(--line);
+  container: tl-tools / inline-size;
+}
+/*
+ * Подписи не переносятся. Места мало (узкое окно, масштаб экрана Windows 125–150 %) — сначала ужимаются отступы, потом
+ * у кнопок со своей иконкой остаются только иконки. Пороги — замеренная ширина панели: 1385 px целиком, 1247 с узкими
+ * отступами, 940 без подписей (окно не уже 1000 px).
+ */
+.tl-tools .btn {
+  flex: none;
+  white-space: nowrap;
+}
+@container tl-tools (max-width: 1390px) {
+  .tl-tools .btn:not(.icon) {
+    padding-inline: 7px;
+  }
+  .tl-tools .tl-sep {
+    margin: 0 3px;
+  }
+}
+@container tl-tools (max-width: 1255px) {
+  .tl-lbl {
+    display: none;
+  }
 }
 .tl-sep {
   width: 1px;
