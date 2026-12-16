@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { buildSegments, finalizeClips } from './clips.ts'
 import { analyzeClips, autoClipCap, perWindowCount } from './clipsAnalyze.ts'
 import { userPrompt, systemPrompt } from './clipsPrompt.ts'
-import { clipsFromSource, clipsSource, sourceWords, toSource } from './clipsSource.ts'
+import { clipsFromSource, clipsSource, shownItems, sourceWords, toSource } from './clipsSource.ts'
 import { addClip, clipLengthIn, cropToFrame, fromCandidates, moveClipBy, openClipScene, placement, putClips, setClipEdge } from './cut.ts'
-import { addMedia, insertMedia, newProject } from './project.ts'
+import { addMedia, addTrackOf, insertMedia, newProject } from './project.ts'
 import { DEFAULT_FRAME, fitSize } from './frame.ts'
 
 const near = (a, b, eps = 1e-3) => Math.abs(a - b) <= eps
@@ -98,6 +98,23 @@ const [pod, other] = p.media.map((m) => m.id)
   assert.equal(clipsSource(moved, []).runs.length, 2, 'кусок, идущий по файлу назад, начинает новый участок')
   // выделен один кусок — только он
   assert.equal(clipsSource(cut, ['k2']).items.length, 1)
+  // копия куска поверх, на другой видеодорожке: субтитры и распознавание — только по одному из двух, иначе текст задвоится
+  {
+    const t = addTrackOf(cut, 'video')
+    const dup = { ...t.p, items: [...t.p.items, { ...it, id: 'copy', trackId: t.id, start: 100, in: 110, out: 200 }] }
+    const s2 = clipsSource(dup, [])
+    assert.equal(s2.items.length, 4)
+    assert.equal(shownItems(s2).length, 3, 'копия поверх в субтитры не идёт')
+    assert.ok(near(s2.duration, 570), 'длина не выросла от копии')
+    // копия ровно поверх (те же края): субтитры — к основному куску внизу, а не к копии
+    const top = { ...it, id: 'top', trackId: t.id, start: 100, in: 110, out: 200 }
+    for (const items of [[...t.p.items, top], [top, ...t.p.items]]) {
+      const exact = { ...t.p, items }
+      const ids = shownItems(clipsSource(exact, [])).map((i) => i.id)
+      assert.ok(ids.includes('k2') && !ids.includes('top'), `основной кусок, а не копия: ${ids}`)
+    }
+  }
+  assert.equal(perWindowCount(20, 1, 12), 12, 'у Groq — не больше 12 за окно, чтобы ответ влез в лимит')
   // на нижней дорожке берётся файл, который занимает её больше всех
   const mix = insertMedia(insertMedia(p, other, 0).p, pod, 30)
   assert.equal(clipsSource(mix.p, []).mediaId, pod)

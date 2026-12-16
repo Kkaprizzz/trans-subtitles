@@ -28,6 +28,8 @@ export interface AnalyzeOpts extends Partial<FinalizeOpts> {
   windows?: Partial<WindowOpts>
   /** сколько клипов просить у ИИ на окно; по умолчанию считается от maxClips */
   perWindow?: number
+  /** потолок числа клипов на одно окно: ответ должен влезть в лимит токенов ответа (у Groq он маленький) */
+  maxPerWindow?: number
   /** после поиска проверить каждый клип «холодным зрителем» (ещё один запрос) */
   coldViewer?: boolean
   /** ИИ сам решает, сколько клипов: maxClips — потолок, берутся только сильные (minScore) */
@@ -42,8 +44,8 @@ export const AUTO_MIN_SCORE = 7
 /** Потолок числа клипов в режиме «Авто»: примерно один на 4 минуты, но не меньше 3. */
 export const autoClipCap = (seconds: number): number => Math.max(3, Math.floor(seconds / 240))
 
-/** Сколько клипов просить у ИИ на одно окно: с запасом на отсев, без искусственного потолка (раньше был 12). */
-export const perWindowCount = (maxClips: number, windows: number): number => Math.min(40, Math.max(3, Math.ceil((maxClips * 1.5) / Math.max(1, windows))))
+/** Сколько клипов просить у ИИ на одно окно: с запасом на отсев. cap — сколько влезет в ответ (40 при большом лимите, 12 у Groq). */
+export const perWindowCount = (maxClips: number, windows: number, cap = 40): number => Math.min(cap, Math.max(3, Math.ceil((maxClips * 1.5) / Math.max(1, windows))))
 
 export interface AnalyzeProgress {
   done: number
@@ -104,7 +106,7 @@ export async function analyzeClips(
   const fin = { ...FINALIZE_DEFAULTS, ...opts }
   const segments = buildSegments(words, undefined, fin.runs)
   const windows = buildWindows(segments, { ...WINDOW_DEFAULTS, ...opts.windows })
-  const perWindow = opts.perWindow ?? perWindowCount(fin.maxClips, windows.length)
+  const perWindow = opts.perWindow ?? perWindowCount(fin.maxClips, windows.length, opts.maxPerWindow)
   if (opts.auto && fin.minScore === undefined) fin.minScore = AUTO_MIN_SCORE
   const promptOpts = { minDur: fin.minDur, maxDur: fin.maxDur, freeLength: opts.freeLength }
   const usage = { prompt: 0, completion: 0 }

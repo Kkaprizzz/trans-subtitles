@@ -1,7 +1,7 @@
 /** Окошко «Нарезка»: сколько клипов и какой длины, оценка расхода, ход работы и ошибки. */
 import { useEffect, useMemo, useState } from 'react'
 import { AUTO_MIN_SCORE, autoClipCap, estimateRun } from '../../../shared/clipsAnalyze'
-import { sourceWords, type ClipsSource } from '../../../shared/clipsSource'
+import { shownItems, sourceWords, type ClipsSource } from '../../../shared/clipsSource'
 import { mediaOf, neededRanges, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
@@ -73,12 +73,13 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
   }, [p.settingsOpen])
 
   const media = mediaOf(p.project, p.source.mediaId)
-  const jobs = useMemo(() => neededRanges(p.project, p.source.items), [p.project, p.source])
+  const shown = useMemo(() => shownItems(p.source), [p.source])
+  const jobs = useMemo(() => neededRanges(p.project, shown), [p.project, shown])
   const recognized = jobs.length === 0
   const words = useMemo(() => sourceWords(p.project, p.source), [p.project, p.source])
   const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { runs: p.source.runs, windows: { maxChars: 400_000, overlapChars: 4000 } }) : null), [recognized, words, p.source.runs])
   const cap = autoClipCap(p.source.duration)
-  const pieces = p.source.items.length
+  const pieces = shown.length
 
   const minDur = clamp(s.minDur, 10, 170)
   const maxDur = clamp(s.maxDur, minDur + 5, 180)

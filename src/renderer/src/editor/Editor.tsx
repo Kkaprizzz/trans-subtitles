@@ -14,7 +14,7 @@ import type { DlTask } from '../../../shared/download'
 import type { BannerEntry } from '../../../shared/types'
 import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
-import { clipsFromSource, clipsSource, sourceWords } from '../../../shared/clipsSource'
+import { clipsFromSource, clipsSource, shownItems, sourceWords } from '../../../shared/clipsSource'
 import { AUTO_MIN_SCORE } from '../../../shared/clipsAnalyze'
 import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
@@ -550,6 +550,8 @@ export default function Editor(p: Props): React.JSX.Element {
   const previewPlay = useMemo(() => (preview ? resolveTransitions(preview.project) : null), [preview])
   const previewLayers = useMemo(() => (preview ? subtitleLayers(preview.project) : null), [preview])
   const previewView = useMemo(() => (preview && previewClip ? { look: previewClip.look ?? null, start: preview.start, end: preview.end } : null), [preview, previewClip])
+  // кадр клипа — только пока курсор внутри рамки; за её пределами плеер показывает общий таймлайн, как обычно
+  const inPreview = !!preview && time >= preview.start - 1e-3 && time < preview.end
   // включили предпросмотр — курсор встаёт на начало клипа, если стоял вне его
   const previewKey = previewClip?.id ?? null
   useEffect(() => {
@@ -1420,7 +1422,7 @@ export default function Editor(p: Props): React.JSX.Element {
     try {
       if (!(await ensureModel())) return
       const pr = mainRef.current
-      const jobs = neededRanges(pr, src0.items)
+      const jobs = neededRanges(pr, shownItems(src0))
       results = await recognize(pr, jobs, 'Распознаю речь для нарезки')
       if (cancelledRef.current) throw new Error('Отменено')
       const withWords = applyAll(mainRef.current, results)
@@ -1440,12 +1442,12 @@ export default function Editor(p: Props): React.JSX.Element {
         saved = true
         const why =
           o.count === null && res.weak > 0
-            ? `ИИ не нашёл сильных моментов: из ${res.proposed} предложенных все слабее ${AUTO_MIN_SCORE} из 10. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
+            ? `ИИ не нашёл сильных моментов: ${res.weak >= res.proposed ? `все ${res.proposed} предложенных` : `${res.weak} из ${res.proposed} предложенных`} слабее ${AUTO_MIN_SCORE} из 10${res.weak < res.proposed ? ', остальные не подошли по длине или границам' : ''}. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
             : `ИИ не нашёл подходящих моментов${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину или число клипов`
         throw new Error(why)
       }
       // субтитры нужны, чтобы вшить их в ролики; кусок мог исчезнуть за время работы
-      next = addSubtitles(next, now.items.map((i) => i.id).filter((id) => next.items.some((i) => i.id === id)))
+      next = addSubtitles(next, shownItems(now).map((i) => i.id).filter((id) => next.items.some((i) => i.id === id)))
       next = putClips(next, now.mediaId, found, o.replace)
       commitMain(next)
       saved = true
@@ -1926,25 +1928,25 @@ export default function Editor(p: Props): React.JSX.Element {
         </div>
         <div style={{ display: viewing ? 'none' : 'contents' }}>
         <Player
-          project={previewPlay ?? playProject}
+          project={(inPreview && previewPlay) || playProject}
           time={time}
           playing={playing}
           previews={previews}
           fontTick={fontTick}
-          layers={previewLayers ?? layers}
+          layers={(inPreview && previewLayers) || layers}
           masterVolume={master.level}
-          editWord={preview ? null : editWord}
-          onWordClick={preview ? () => {} : onWordClick}
+          editWord={inPreview ? null : editWord}
+          onWordClick={inPreview ? () => {} : onWordClick}
           onEditCommit={commitEdit}
           onEditCancel={() => setEditWord(null)}
-          clipView={previewView ?? clipPlayer}
+          clipView={(inPreview && previewView) || clipPlayer}
           safeZone={SAFE_ZONE_UI && safeZone}
           onBuffering={(b) => {
             bufferingRef.current = b
           }}
-          frameItemId={preview ? null : frameItemId}
-          plateItemId={preview ? null : plateItemId}
-          shapeItemId={preview ? null : shapeItemId}
+          frameItemId={inPreview ? null : frameItemId}
+          plateItemId={inPreview ? null : plateItemId}
+          shapeItemId={inPreview ? null : shapeItemId}
           onShapeMove={onShapeMove}
           onShapeEdit={onShapeEdit}
           onPlateMove={onPlateMove}

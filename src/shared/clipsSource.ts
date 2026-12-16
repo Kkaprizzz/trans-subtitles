@@ -55,7 +55,9 @@ export function clipsSource(p: Project, selected: string[]): ClipsSource | null 
   // стоп-кадры этого файла на тех же дорожках: стоят между кусками и не рвут участок
   const tracks = new Set(items.map((i) => i.trackId))
   const freezes = p.items.filter((i) => i.kind === 'freeze' && i.mediaId === mediaId && tracks.has(i.trackId))
-  const all = [...items.flatMap(unloop), ...freezes].sort((a, b) => a.start - b.start || itemEnd(a) - itemEnd(b))
+  // при равных краях первым идёт кусок с нижней дорожки (основное видео), копия поверх — пропускается
+  const depth = new Map(p.tracks.map((t, i) => [t.id, i]))
+  const all = [...items.flatMap(unloop), ...freezes].sort((a, b) => a.start - b.start || itemEnd(a) - itemEnd(b) || (depth.get(b.trackId) ?? 0) - (depth.get(a.trackId) ?? 0))
   // один и тот же момент может лежать на двух дорожках (например, копия поверх): берём то, что раньше, наложение пропускаем
   const pieces: Item[] = []
   for (const it of all) {
@@ -80,17 +82,36 @@ export function clipsSource(p: Project, selected: string[]): ClipsSource | null 
   return { mediaId, items, pieces, runs: withMedia, duration: r3(withMedia.reduce((n, r) => n + r.end - r.start, 0)) }
 }
 
+/**
+ * Куски, по которым «Нарезка» распознаёт речь и ставит субтитры: те, что попали в pieces. Копия того же места на другой
+ * дорожке (наложение) сюда не входит — иначе субтитры встали бы дважды и текст на экране задвоился.
+ */
+export function shownItems(src: ClipsSource): Item[] {
+  const ids = new Set(src.pieces.filter((i) => i.kind === 'media').map((i) => i.id))
+  return src.items.filter((i) => ids.has(i.id))
+}
+
 /** Слова файла во времени таймлайна: только те, что видны в кусках (середина слова внутри куска). */
 export function sourceWords(p: Project, src: ClipsSource): Word[] {
-  const all = p.words[src.mediaId] ?? []
+  // слова по середине, по возрастанию: для каждого куска — двоичный поиск первого (после «Пауз» кусков бывает под тысячу)
+  const all = (p.words[src.mediaId] ?? []).map((w) => ({ w, mid: (w.start + w.end) / 2 })).sort((x, y) => x.mid - y.mid)
+  const firstFrom = (t: number): number => {
+    let lo = 0
+    let hi = all.length
+    while (lo < hi) {
+      const m = (lo + hi) >> 1
+      if (all[m].mid < t) lo = m + 1
+      else hi = m
+    }
+    return lo
+  }
   const out: Word[] = []
   for (const it of src.pieces) {
     if (it.kind !== 'media') continue
     const a = it.start
     const b = itemEnd(it)
-    for (const w of all) {
-      const mid = (w.start + w.end) / 2
-      if (mid < it.in || mid >= it.out) continue
+    for (let k = firstFrom(it.in); k < all.length && all[k].mid < it.out; k++) {
+      const w = all[k].w
       const s = Math.min(b, Math.max(a, srcToTl(it, w.start)))
       const e = Math.min(b, Math.max(a, srcToTl(it, w.end)))
       if (e > s) out.push({ id: 0, text: w.text, start: r3(s), end: r3(e) })

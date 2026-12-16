@@ -661,7 +661,7 @@ function registerIpc(): void {
       const res = await analyzeClips(
         req.words,
         (m) => chat(ai.cfg, m, { signal, maxTokens, extra: ai.extra, retries: 6 }),
-        { windows, minDur, maxDur, maxClips: count, runs, auto, freeLength: req.freeLength === true, mediaDuration: runs ? undefined : Number(req.mediaDuration) || undefined, coldViewer: true },
+        { windows, minDur, maxDur, maxClips: count, maxPerWindow: ai.tpm ? 12 : 40, runs, auto, freeLength: req.freeLength === true, mediaDuration: runs ? undefined : Number(req.mediaDuration) || undefined, coldViewer: true },
         (p) =>
           send({
             stage: 'ai',
