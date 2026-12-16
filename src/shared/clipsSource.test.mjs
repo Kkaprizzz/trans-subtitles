@@ -193,4 +193,22 @@ const [pod, other] = p.media.map((m) => m.id)
   }
 }
 
+// --- «наезд»: та же съёмка поверх основной на коротком отрезке — рамка не обрезается по концу копии ---
+{
+  let p = newProject('t')
+  const m = addMedia(p, V('/a.mp4', 1000))
+  p = m.p
+  const a = insertMedia(p, m.id, 0)
+  p = a.p
+  const t2 = addTrackOf(p, 'video')
+  p = t2.p
+  const b = insertMedia(p, m.id, 0, t2.id)
+  p = { ...b.p, items: b.p.items.map((i) => (i.id === b.id ? { ...i, start: 500, in: 500, out: 510 } : i)) }
+  const at = placement(p, { ...fromCandidates(m.id, [{ id: 1, start: 495, end: 520, score: 8, title: 'x', reason: '', description: '', hashtags: [], approx: false, overlayAt: null }])[0] })
+  assert.ok(at && near(at.start, 495) && near(at.end, 520), `рамка 495–520 целиком: ${JSON.stringify(at)}`)
+  const src = clipsSource(p, [])
+  const r = clipsFromSource(p, src, [{ id: 1, start: 495, end: 520, score: 8, title: 'x', reason: '', description: '', hashtags: [], approx: false, overlayAt: null }])
+  assert.equal(r.clips.length, 1, 'клип через «наезд» встал на таймлайн')
+}
+
 console.log('clipsSource.ts, режим «Авто», клипы: все проверки прошли')

@@ -94,7 +94,8 @@ export function placement(p: Project, c: Clip): Placement | null {
   }
   const best = chains.reduce((a, b) => (b.reduce((n, i) => n + overlap(i), 0) > a.reduce((n, i) => n + overlap(i), 0) ? b : a))
   const first = best[0]
-  const last = best[best.length - 1]
+  // конец — по куску, который кончается последним, а не начинается: копия поверх («наезд» на V2) короче основного куска
+  const last = best.reduce((a, b) => (itemEnd(b) > itemEnd(a) ? b : a))
   const start = first.kind === 'freeze' ? first.start : srcToTl(first, Math.max(first.in, c.start))
   const end = last.kind === 'freeze' ? itemEnd(last) : srcToTl(last, Math.min(last.out, c.end))
   const main = best.reduce((a, b) => (overlap(b) > overlap(a) ? b : a))
