@@ -1,7 +1,7 @@
 /** Диалог экспорта таймлайна одним файлом. */
 import { errorText as clean } from '../../../shared/errors'
 import { useEffect, useMemo, useState } from 'react'
-import { clipCanvas, clipLength, clipSpeech, clipView, orderedClips } from '../../../shared/cut'
+import { clipCanvas, clipLengthIn, clipSpeech, clipView, orderedClips } from '../../../shared/cut'
 import { mediaOf, projectDuration, timelineWords, type Project } from '../../../shared/project'
 import { isAudioFormat, MP3_KBPS, type ClipsExportResult, type ExportRequest, type ExportResult, type H264Quality, type ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
@@ -222,7 +222,7 @@ export default function ExportDialog(p: Props): React.JSX.Element {
                         {String(i + 1).padStart(2, '0')} · {clip.title || 'Без названия'}
                       </span>
                     </label>
-                    <span className="mono dim">{at || clip.seq ? `${clipLength(clip).toFixed(0)} с` : mediaOf(p.project, clip.mediaId) ? `${(clip.end - clip.start).toFixed(0)} с · из файла` : 'файла нет'}</span>
+                    <span className="mono dim">{at || clip.seq ? `${clipLengthIn(p.project, clip).toFixed(0)} с` : mediaOf(p.project, clip.mediaId) ? `${(clip.end - clip.start).toFixed(0)} с · из файла` : 'файла нет'}</span>
                   </li>
                 ))}
               </ul>

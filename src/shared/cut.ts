@@ -4,7 +4,7 @@
  * (cropProject), и дальше работает обычный экспорт таймлайна.
  */
 import { shiftAll, cleanLook, removeMedia, projectDuration, type ClipLook, type ClipScene } from './project.ts'
-import { DEFAULT_FRAME, fitSize, isDefaultFrame, patchFrameValues, type Frame as ItemFrame } from './frame.ts'
+import { DEFAULT_FRAME, fitSize, patchFrameValues, type Frame as ItemFrame } from './frame.ts'
 import { newEffect, type Effect } from './effects.ts'
 import { evalKeys, noKeys, sliceEffects } from './anim.ts'
 import { applyFaceTrack } from './mix.ts'
@@ -180,19 +180,19 @@ export function addClip(p: Project, mediaId: string, start: number, len = DEFAUL
   return { p: { ...p, clips: [...p.clips, c] }, id: c.id }
 }
 
-/** Края: не заходят за файл, длина не меньше MIN_CLIP. С другими рамками можно пересекаться. */
+/** Края: не заходят за файл, длина не меньше MIN_CLIP. С другими рамками можно пересекаться. Рамка открывавшегося клипа заморожена. */
 export function setClipEdge(p: Project, id: string, edge: 'start' | 'end', t: number): Project {
   const c = p.clips.find((x) => x.id === id)
-  if (!c) return p
+  if (!c || c.seq) return p
   const dur = fileDuration(p, c.mediaId)
   const next = edge === 'start' ? { ...c, start: r3(clamp(t, 0, c.end - MIN_CLIP)) } : { ...c, end: r3(clamp(t, c.start + MIN_CLIP, dur)) }
   return { ...p, clips: p.clips.map((x) => (x.id === id ? next : x)) }
 }
 
-/** Сдвиг всей рамки: длина та же, упирается в начало и конец файла. */
+/** Сдвиг всей рамки (delta — секунды файла): длина та же, упирается в начало и конец файла. Рамка открывавшегося клипа заморожена. */
 export function moveClipBy(p: Project, id: string, delta: number): Project {
   const c = p.clips.find((x) => x.id === id)
-  if (!c) return p
+  if (!c || c.seq) return p
   const len = c.end - c.start
   const start = clamp(c.start + delta, 0, Math.max(0, fileDuration(p, c.mediaId) - len))
   return { ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, start: r3(start), end: r3(start + len) } : x)) }
@@ -280,12 +280,14 @@ export function deleteClip(p: Project, id: string): Project {
 
 /**
  * Рамки от ИИ в проект. replace — сперва убрать все рамки этого файла; иначе добавить к текущим,
- * пропуская те, что пересекаются с уже стоящими (чтобы не плодить дубли).
+ * пропуская те, что пересекаются с уже стоящими (чтобы не плодить дубли). Новые между собой не сравниваются:
+ * наложения среди них уже убрал отбор (clips.ts), а соседние клипы касаются краями с запасом.
  */
 export function putClips(p: Project, mediaId: string, add: Clip[], replace: boolean): Project {
   const base = replace ? p.clips.filter((c) => c.mediaId !== mediaId) : p.clips
   const kept = [...base]
-  for (const c of add) if (!kept.some((k) => sameFile(k, c) && c.start < k.end - 1e-6 && k.start < c.end - 1e-6)) kept.push(c)
+  const NEAR = 0.1
+  for (const c of add) if (!base.some((k) => sameFile(k, c) && c.start < k.end - NEAR && k.start < c.end - NEAR)) kept.push(c)
   return { ...p, clips: kept.sort((a, b) => (a.mediaId === b.mediaId ? a.start - b.start : 0)) }
 }
 
@@ -469,8 +471,61 @@ export function clipLength(c: Pick<Clip, 'start' | 'end' | 'seq'>): number {
   return c.seq ? projectDuration({ items: c.seq.items } as Project) : c.end - c.start
 }
 
-/** Кусок картинки без своего кадрирования: стоит по умолчанию и без ключей. */
-const plainFrame = (it: Pick<Item, 'frame' | 'keys'>): boolean => isDefaultFrame(it.frame) && it.keys.x.length === 0 && it.keys.y.length === 0 && it.keys.scale.length === 0
+/** Длина клипа, какой он выйдет: без вырезанного внутри рамки и с учётом скорости (рамка на таймлайне), иначе как clipLength. */
+export function clipLengthIn(p: Project, c: Clip): number {
+  if (c.seq) return clipLength(c)
+  const at = placement(p, c)
+  return at ? at.end - at.start : c.end - c.start
+}
+
+/** Своя геометрия куска: масштаб, сдвиг, кроп или ключи положения и масштаба (зеркало и прозрачность — не геометрия). */
+const ownGeometry = (it: Pick<Item, 'frame' | 'keys'>): boolean => {
+  const f = it.frame
+  return f.scale !== 100 || f.x !== 0 || f.y !== 0 || f.cl !== 0 || f.cr !== 0 || f.ct !== 0 || f.cb !== 0 || it.keys.x.length > 0 || it.keys.y.length > 0 || it.keys.scale.length > 0
+}
+
+/**
+ * Старый «Кроп» клипа как «Кадр» куска. Раньше экспорт сначала вырезал из картинки окно кадра клипа (по сдвигу offsetX,
+ * с заполнением), а уже на него клал свой «Кадр» куска (масштаб, сдвиг, кроп, зеркало, прозрачность). Здесь то же самое
+ * собирается в один «Кадр» относительно вписанной картинки: масштаб умножается на заполнение, сдвиг окна добавляется к X,
+ * а при своей геометрии всё за окном срезается кропом. Зеркало — до кропа, поэтому окно у отзеркаленного куска с другой стороны.
+ */
+export function cropToFrame(it: Item, mw: number, mh: number, cv: { w: number; h: number }, offsetX: number): Item {
+  const fit = fitSize(mw, mh, cv.w, cv.h)
+  const k = Math.max(cv.w / fit.w, cv.h / fit.h)
+  if (!(k > 1.0005)) return it
+  const f = it.frame
+  const off = f.flipH ? 1 - clamp(offsetX, 0, 1) : clamp(offsetX, 0, 1)
+  const pw = fit.w * k
+  const ph = fit.h * k
+  const exX = pw - cv.w
+  const exY = ph - cv.h
+  // сдвиг, ставящий окно в центр кадра, при масштабе куска s (доля)
+  const shift = (s: number): number => ((0.5 - off) * exX * s * 100) / cv.w
+  const geo = ownGeometry(it)
+  const patch: Partial<ItemFrame> = { scale: f.scale * k, x: f.x + shift(f.scale / 100) }
+  if (geo) {
+    const ww = cv.w / pw
+    const wh = cv.h / ph
+    patch.cl = ((exX * off) / pw + (ww * f.cl) / 100) * 100
+    patch.cr = ((exX * (1 - off)) / pw + (ww * f.cr) / 100) * 100
+    patch.ct = (exY / 2 / ph + (wh * f.ct) / 100) * 100
+    patch.cb = (exY / 2 / ph + (wh * f.cb) / 100) * 100
+  }
+  const frame = patchFrameValues(f, patch)
+  let keys = it.keys
+  if (keys.scale.length > 0 || keys.x.length > 0) {
+    const sAt = (t: number): number => evalKeys(it.keys.scale, f.scale, t)
+    const times = [...new Set([...keys.scale.map((q) => q.t), ...keys.x.map((q) => q.t)])].sort((a, b) => a - b)
+    const easeAt = (t: number): boolean => (keys.x.find((q) => q.t === t) ?? keys.scale.find((q) => q.t === t))?.ease ?? true
+    keys = {
+      ...keys,
+      scale: keys.scale.map((q) => ({ ...q, v: q.v * k })),
+      x: times.map((t) => ({ t, v: evalKeys(it.keys.x, f.x, t) + shift(sAt(t) / 100), ease: easeAt(t) }))
+    }
+  }
+  return { ...it, frame, keys }
+}
 
 /** Кадр, который заполняет холст W×H без полос; окно кропа по горизонтали стоит по offsetX (0 — левый край, 1 — правый), как «Кроп» старых клипов. null — и так заполняет. */
 export function fillFrame(mw: number, mh: number, W: number, H: number, offsetX: number): ItemFrame | null {
@@ -513,16 +568,19 @@ export function sceneFromMain(p: Project, c: Clip): ClipScene | null {
     const mw = media.width ?? cv.w
     const mh = media.height ?? cv.h
     for (const it of base.items) {
-      if (it.mediaId !== c.mediaId || (it.kind !== 'media' && it.kind !== 'freeze') || !plainFrame(it)) continue
-      if (it.kind === 'media' && it.face && it.face.length > 0) {
+      // кусок, скадрированный вручную под вертикальный проект, старый экспорт не трогал (ownFraming) — и здесь не трогаем
+      if (!clipFrames(p, it, c.mediaId) || (it.kind !== 'media' && it.kind !== 'freeze')) continue
+      if (it.kind === 'media' && it.face && it.face.length > 0 && !ownGeometry(it)) {
         const r = applyFaceTrack(work, it.id, it.face, cv)
         if (r.keyed) {
-          work = { ...r.p, items: r.p.items.map((x) => (x.id === it.id ? shiftByOffset(x, mw, mh, cv, c.offsetX) : x)) }
+          // у отзеркаленного куска лицо на экране с другой стороны: сдвиги по X меняют знак
+          const mirror = (x: Item): Item => (x.frame.flipH ? { ...x, keys: { ...x.keys, x: x.keys.x.map((q) => ({ ...q, v: -q.v })) }, frame: { ...x.frame, x: -x.frame.x } } : x)
+          work = { ...r.p, items: r.p.items.map((x) => (x.id === it.id ? shiftByOffset(mirror(x), mw, mh, cv, x.frame.flipH ? 1 - c.offsetX : c.offsetX) : x)) }
           continue
         }
       }
-      const f = fillFrame(mw, mh, cv.w, cv.h, c.offsetX)
-      if (f) work = { ...work, items: work.items.map((x) => (x.id === it.id ? { ...x, frame: f } : x)) }
+      const cur = work.items.find((x) => x.id === it.id)
+      if (cur) work = { ...work, items: work.items.map((x) => (x.id === it.id ? cropToFrame(cur, mw, mh, cv, c.offsetX) : x)) }
     }
   }
   return { tracks: work.tracks, items: work.items, markers: [] }
@@ -560,6 +618,26 @@ export function withClipBackground(p: Project, bgBlur: number | undefined): Proj
   const lastVideo = p.tracks.map((t) => t.kind).lastIndexOf('video')
   const tracks = [...p.tracks.slice(0, lastVideo + 1), bg, ...p.tracks.slice(lastVideo + 1)]
   return { ...p, tracks, items: [...p.items, ...copies] }
+}
+
+/**
+ * Предпросмотр клипа, который ещё не открывали (или открывали, но сейчас открыт общий таймлайн): проект клипа, сдвинутый
+ * во время общего таймлайна — туда, где стоит рамка. Плеер показывает его на месте курсора: кадр клипа, кроп/блюр, стиль.
+ * start/end — где клип на общем таймлайне. null — клип не показать (файла нет).
+ */
+export function clipPreview(p: Project, c: Clip): { project: Project; start: number; end: number } | null {
+  const at = placement(p, c)
+  const shift = at?.start ?? c.lastAt?.start ?? 0
+  let scene = c.seq ?? null
+  let look = c.look ?? null
+  if (!scene) {
+    scene = sceneFromMain(p, c)
+    if (!scene) return null
+    if (c.framing === 'fit-blur' && look?.bgBlur === undefined) look = cleanLook({ ...(look ?? {}), bgBlur: LEGACY_BG_BLUR })
+  }
+  const moved: ClipScene = { ...scene, items: scene.items.map((i) => ({ ...i, start: r3(i.start + shift) })) }
+  const view = clipView(p, { ...c, look }, moved)
+  return { project: withClipBackground(view, look?.bgBlur), start: shift, end: r3(Math.max(shift, projectDuration(view))) }
 }
 
 /** Проект, каким его видят таймлайн, плеер и инспектор, пока открыт клип: кадр и куски клипа, файлы, слова и стиль — общие. */

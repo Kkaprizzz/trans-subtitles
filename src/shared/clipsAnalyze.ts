@@ -2,6 +2,7 @@
 import {
   buildSegments,
   buildWindows,
+  emptyStats,
   estimateTokens,
   finalizeClips,
   parseClips,
@@ -29,7 +30,20 @@ export interface AnalyzeOpts extends Partial<FinalizeOpts> {
   perWindow?: number
   /** после поиска проверить каждый клип «холодным зрителем» (ещё один запрос) */
   coldViewer?: boolean
+  /** ИИ сам решает, сколько клипов: maxClips — потолок, берутся только сильные (minScore) */
+  auto?: boolean
+  /** длину клипа выбирает ИИ в пределах minDur–maxDur */
+  freeLength?: boolean
 }
+
+/** Оценка, начиная с которой момент считается сильным (режим «Авто»). */
+export const AUTO_MIN_SCORE = 7
+
+/** Потолок числа клипов в режиме «Авто»: примерно один на 4 минуты, но не меньше 3. */
+export const autoClipCap = (seconds: number): number => Math.max(3, Math.floor(seconds / 240))
+
+/** Сколько клипов просить у ИИ на одно окно: с запасом на отсев, без искусственного потолка (раньше был 12). */
+export const perWindowCount = (maxClips: number, windows: number): number => Math.min(40, Math.max(3, Math.ceil((maxClips * 1.5) / Math.max(1, windows))))
 
 export interface AnalyzeProgress {
   done: number
@@ -73,7 +87,7 @@ export function windowCharsForTpm(tpm: number, outputReserve: number, charsPerTo
 
 /** Оценка объёма до запуска, чтобы показать пользователю расход. */
 export function estimateRun(words: Word[], opts: AnalyzeOpts = {}): Estimate {
-  const windows = buildWindows(buildSegments(words), { ...WINDOW_DEFAULTS, ...opts.windows })
+  const windows = buildWindows(buildSegments(words, undefined, opts.runs), { ...WINDOW_DEFAULTS, ...opts.windows })
   const sys = estimateTokens(systemPrompt({ minDur: 15, maxDur: 60 }).length)
   const input = windows.reduce((n, w) => n + estimateTokens(w.chars) + sys + 60, 0)
   return { requests: windows.length, inputTokens: input, outputTokens: windows.length * OUTPUT_PER_WINDOW }
@@ -88,9 +102,11 @@ export async function analyzeClips(
 ): Promise<AnalyzeResult> {
   if (words.length === 0) throw new Error('Нет слов: сначала распознай речь')
   const fin = { ...FINALIZE_DEFAULTS, ...opts }
-  const segments = buildSegments(words)
+  const segments = buildSegments(words, undefined, fin.runs)
   const windows = buildWindows(segments, { ...WINDOW_DEFAULTS, ...opts.windows })
-  const perWindow = opts.perWindow ?? Math.min(12, Math.max(3, Math.ceil((fin.maxClips * 1.5) / windows.length)))
+  const perWindow = opts.perWindow ?? perWindowCount(fin.maxClips, windows.length)
+  if (opts.auto && fin.minScore === undefined) fin.minScore = AUTO_MIN_SCORE
+  const promptOpts = { minDur: fin.minDur, maxDur: fin.maxDur, freeLength: opts.freeLength }
   const usage = { prompt: 0, completion: 0 }
   const warnings: string[] = []
   const raws: RawClip[] = []
@@ -98,8 +114,8 @@ export async function analyzeClips(
   for (const w of windows) {
     if (isCancelled()) throw new Error('Отменено')
     const messages: ChatMessage[] = [
-      { role: 'system', content: systemPrompt(fin) },
-      { role: 'user', content: userPrompt(w, windows.length, perWindow) }
+      { role: 'system', content: systemPrompt(promptOpts) },
+      { role: 'user', content: userPrompt(w, windows.length, perWindow, opts.auto) }
     ]
     let parsed: RawClip[] | null = null
     let lastError = ''
@@ -120,7 +136,7 @@ export async function analyzeClips(
   }
 
   if (warnings.length === windows.length) throw new Error(`ИИ ни разу не вернул разбираемый ответ. ${warnings[0]}`)
-  const stats: FinalizeStats = { tooLong: 0, tooShort: 0, broken: 0, overlap: 0, approx: 0 }
+  const stats: FinalizeStats = emptyStats()
   const clips = finalizeClips(words, segments, raws, fin, stats)
   let notes: Record<number, string> = {}
   if (opts.coldViewer && clips.length > 0) {

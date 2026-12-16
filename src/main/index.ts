@@ -8,7 +8,7 @@ import { Readable } from 'node:stream'
 // «Trans Subtitles»: Electron берёт папку от productName. Чужой --user-data-dir (тесты) не трогаем.
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'Trans Subtitles'))
 import { CUSTOM_EXT } from '../shared/fonts'
-import { analyzeClips, windowCharsForTpm } from '../shared/clipsAnalyze'
+import { analyzeClips, autoClipCap, windowCharsForTpm } from '../shared/clipsAnalyze'
 import { slug } from '../shared/cut'
 import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExportRequest, type ExportRequest, type MediaInfo, type ModelId, type ProgressEvent } from '../shared/types'
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
@@ -640,7 +640,13 @@ function registerIpc(): void {
     }
     const minDur = num(req.minDur, 5, 600, 'Минимальная длина клипа')
     const maxDur = num(req.maxDur, minDur + 1, 900, 'Максимальная длина клипа')
-    const count = Math.round(num(req.count, 1, 50, 'Число клипов'))
+    const runs = Array.isArray(req.runs)
+      ? req.runs.filter((r) => r && Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start).map((r) => ({ start: Number(r.start), end: Number(r.end) }))
+      : undefined
+    const auto = req.count === null
+    // «Авто»: потолок по длине того, что видит ИИ (без вырезанного), не меньше трёх
+    const span = runs && runs.length > 0 ? runs.reduce((n, r) => n + r.end - r.start, 0) : req.words[req.words.length - 1].end - req.words[0].start
+    const count = auto ? autoClipCap(span) : Math.round(num(req.count, 1, 50, 'Число клипов'))
     const ai = await resolveAi()
     analyzeAbort = new AbortController()
     const signal = analyzeAbort.signal
@@ -655,7 +661,7 @@ function registerIpc(): void {
       const res = await analyzeClips(
         req.words,
         (m) => chat(ai.cfg, m, { signal, maxTokens, extra: ai.extra, retries: 6 }),
-        { windows, minDur, maxDur, maxClips: count, mediaDuration: Number(req.mediaDuration) || undefined, coldViewer: true },
+        { windows, minDur, maxDur, maxClips: count, runs, auto, freeLength: req.freeLength === true, mediaDuration: runs ? undefined : Number(req.mediaDuration) || undefined, coldViewer: true },
         (p) =>
           send({
             stage: 'ai',
@@ -664,7 +670,7 @@ function registerIpc(): void {
           }),
         () => signal.aborted
       )
-      return { clips: res.clips, warnings: res.warnings, proposed: res.proposed, notes: res.notes, usage: res.usage, seconds: (Date.now() - started) / 1000 }
+      return { clips: res.clips, warnings: res.warnings, proposed: res.proposed, weak: res.stats.weak, cap: count, notes: res.notes, usage: res.usage, seconds: (Date.now() - started) / 1000 }
     } finally {
       analyzeAbort = null
     }

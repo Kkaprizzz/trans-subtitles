@@ -352,7 +352,10 @@ export async function exportClips(
   cancel: CancelToken
 ): Promise<ClipsExportResult> {
   const started = Date.now()
-  const chosen = orderedClips(p).filter((c) => req.clipIds.includes(c.clip.id))
+  const order = orderedClips(p)
+  const chosen = order.filter((c) => req.clipIds.includes(c.clip.id))
+  // имя файла несёт номер клипа в общем списке (как в панели «Клипы»), а не номер среди отмеченных
+  const numberOf = new Map(order.map((c, i) => [c.clip.id, i]))
   if (chosen.length === 0) throw new Error('Не выбрано ни одного клипа')
   // клип без видео на таймлайне режется из своего файла; ошибка — только если и файла в проекте уже нет
   const missing = chosen.find((c) => !c.at && !mediaOf(p, c.clip.mediaId))
@@ -383,7 +386,7 @@ export async function exportClips(
 
   const one = async (k: number): Promise<void> => {
     const { clip, at } = chosen[k]
-    const base = clipFileBase(k, clip)
+    const base = clipFileBase(numberOf.get(clip.id) ?? k, clip)
     const out = join(dir, `${base}.mp4`)
     fraction.set(k, 0)
     report()

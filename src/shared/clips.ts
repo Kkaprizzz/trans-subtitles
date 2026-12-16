@@ -29,8 +29,24 @@ export const SEG_DEFAULTS: SegmentOpts = { gap: 0.9, sentenceGap: 0.1, maxWords:
 
 const SENT_END = /[.!?…]["»”)\]]*$/
 
-export function buildSegments(words: Word[], o: SegmentOpts = SEG_DEFAULTS): Segment[] {
+/** Участок таймлайна, внутри которого может стоять клип (куски впритык, идущие по файлу вперёд). */
+export interface Run {
+  start: number
+  end: number
+}
+
+/** Номер участка для каждого слова (по середине слова); -1 — вне участков. */
+export function runIndexOf(words: Word[], runs: Run[]): number[] {
+  return words.map((w) => {
+    const mid = (w.start + w.end) / 2
+    return runs.findIndex((r) => mid >= r.start - 1e-6 && mid <= r.end + 1e-6)
+  })
+}
+
+/** runs — реплика никогда не переходит с одного участка таймлайна на другой. */
+export function buildSegments(words: Word[], o: SegmentOpts = SEG_DEFAULTS, runs?: Run[]): Segment[] {
   const segs: Segment[] = []
+  const runOf = runs && runs.length > 0 ? runIndexOf(words, runs) : null
   const push = (first: number, last: number): void => {
     segs.push({
       id: segs.length,
@@ -49,7 +65,7 @@ export function buildSegments(words: Word[], o: SegmentOpts = SEG_DEFAULTS): Seg
   let first = 0
   for (let i = 0; i < words.length; i++) {
     const gap = gapAfter(i)
-    let cut = gap >= o.gap || (SENT_END.test(words[i].text) && gap >= o.sentenceGap)
+    let cut = gap >= o.gap || (SENT_END.test(words[i].text) && gap >= o.sentenceGap) || (!!runOf && i + 1 < words.length && runOf[i] !== runOf[i + 1])
     if (!cut && i - first + 1 >= o.maxWords) {
       // принудительный разрез по самой длинной паузе во второй половине набранного
       let best = i
@@ -317,6 +333,10 @@ export interface FinalizeOpts {
   maxOverlap: number
   /** длина файла: конец клипа не выйдет за неё */
   mediaDuration?: number
+  /** участки таймлайна (время слов — таймлайн): клип целиком внутри одного, края не выходят за него */
+  runs?: Run[]
+  /** клипы с оценкой ИИ ниже — выбрасываются (режим «Авто»: только сильные) */
+  minScore?: number
 }
 
 export const FINALIZE_DEFAULTS: FinalizeOpts = {
@@ -336,7 +356,13 @@ export interface FinalizeStats {
   broken: number
   overlap: number
   approx: number
+  /** оценка ниже minScore */
+  weak: number
+  /** начинается на одном участке таймлайна, а кончается на другом (перескочил бы через дыру или переставленный кусок) */
+  split: number
 }
+
+export const emptyStats = (): FinalizeStats => ({ tooLong: 0, tooShort: 0, broken: 0, overlap: 0, approx: 0, weak: 0, split: 0 })
 
 /**
  * Превращает ответ ИИ в клипы с точными границами: находит процитированные первые и последние слова,
@@ -351,8 +377,10 @@ export function finalizeClips(
   stats?: FinalizeStats
 ): ClipCandidate[] {
   const o = { ...FINALIZE_DEFAULTS, ...opts }
-  const st: FinalizeStats = stats ?? { tooLong: 0, tooShort: 0, broken: 0, overlap: 0, approx: 0 }
+  const st: FinalizeStats = stats ?? emptyStats()
   const norm = words.map((w) => normWord(w.text))
+  const runs = o.runs && o.runs.length > 0 ? o.runs : null
+  const runOf = runs ? runIndexOf(words, runs) : null
   const near = (seg: number): [number, number] => [segs[Math.max(0, seg - 1)].first, segs[Math.min(segs.length - 1, seg + 1)].last]
   const built: Omit<ClipCandidate, 'id'>[] = []
 
@@ -361,12 +389,21 @@ export function finalizeClips(
       st.broken++
       continue
     }
+    if (o.minScore !== undefined && r.score < o.minScore) {
+      st.weak++
+      continue
+    }
     const s = r.startWords ? findQuote(norm, ...near(r.startSeg), r.startWords) : null
     const e = r.endWords ? findQuote(norm, ...near(r.endSeg), r.endWords) : null
     const firstWord = s ? s.first : segs[r.startSeg].first
     const lastWord = e ? e.last : segs[r.endSeg].last
     if (lastWord <= firstWord) {
       st.broken++
+      continue
+    }
+    const run = runOf && runs ? runs[runOf[firstWord]] : null
+    if (runOf && (runOf[firstWord] < 0 || runOf[firstWord] !== runOf[lastWord])) {
+      st.split++
       continue
     }
     const dur = words[lastWord].end - words[firstWord].start
@@ -381,10 +418,11 @@ export function finalizeClips(
 
     const prev = words[firstWord - 1]
     const next = words[lastWord + 1]
-    const start = round3(Math.max(prev ? prev.end + 0.02 : 0, words[firstWord].start - o.leadPad))
+    const start = round3(Math.max(prev ? prev.end + 0.02 : 0, run ? run.start : 0, words[firstWord].start - o.leadPad))
     let end = words[lastWord].end + o.tailPad
     if (next) end = Math.min(end, next.start - 0.02)
     if (o.mediaDuration !== undefined) end = Math.min(end, o.mediaDuration)
+    if (run) end = Math.min(end, run.end)
     end = round3(Math.max(end, words[lastWord].end))
 
     // вставка только по найденной цитате: по краю реплики она легла бы посреди фразы

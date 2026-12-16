@@ -1722,6 +1722,9 @@ textarea {
   opacity: 0.45;
 }
 /* видео убрано с таймлайна: рамка серая, на запомненном месте, не двигается */
+.tr-clip.frozen {
+  cursor: default;
+}
 .tr-clip.away {
   cursor: default;
   background: var(--panel-3);
@@ -3520,6 +3523,19 @@ textarea {
   flex: none;
   font-size: 11px;
   color: var(--ink-2);
+}
+/* оценка ИИ: просто число; сильные (7+) — ярче, без цвета и рамок */
+.cl-score {
+  flex: none;
+  min-width: 14px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--ink-3, var(--ink-2));
+  opacity: 0.7;
+}
+.cl-score.hi {
+  color: var(--ink);
+  opacity: 1;
 }
 .cl-dot {
   flex: none;

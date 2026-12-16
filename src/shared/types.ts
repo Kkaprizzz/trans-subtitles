@@ -211,10 +211,16 @@ export interface AiSettingsPatch {
 }
 
 export interface AnalyzeRequest {
+  /** слова во времени таймлайна (см. clipsSource.ts) */
   words: Word[]
+  /** участки таймлайна, внутри которых может стоять клип */
+  runs?: Array<{ start: number; end: number }>
   minDur: number
   maxDur: number
-  count: number
+  /** сколько клипов; null — «Авто»: ИИ сам решает, берёт только сильные */
+  count: number | null
+  /** длину клипа выбирает ИИ (minDur–maxDur — только пределы) */
+  freeLength?: boolean
   mediaDuration: number
 }
 
@@ -222,6 +228,10 @@ export interface AnalyzeResponse {
   clips: ClipCandidate[]
   warnings: string[]
   proposed: number
+  /** сколько из предложенного отсеяно как слабое (режим «Авто») */
+  weak: number
+  /** потолок числа клипов, который был у ИИ */
+  cap: number
   /** подсказки «холодного зрителя» по id клипа */
   notes: Record<number, string>
   usage: { prompt: number; completion: number }

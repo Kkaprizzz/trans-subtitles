@@ -1,16 +1,19 @@
 /** Окошко «Нарезка»: сколько клипов и какой длины, оценка расхода, ход работы и ошибки. */
 import { useEffect, useMemo, useState } from 'react'
-import { estimateRun } from '../../../shared/clipsAnalyze'
-import { itemDur, mediaOf, neededRanges, type Item, type Project } from '../../../shared/project'
-import { fileSpan } from '../../../shared/loop'
+import { AUTO_MIN_SCORE, autoClipCap, estimateRun } from '../../../shared/clipsAnalyze'
+import { sourceWords, type ClipsSource } from '../../../shared/clipsSource'
+import { mediaOf, neededRanges, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
 import { CANVASES } from './Inspector'
 
 export interface ClipsParams {
-  count: number
+  /** null — «Авто»: ИИ сам решает, сколько (только сильные) */
+  count: number | null
   minDur: number
   maxDur: number
+  /** длину выбирает ИИ (minDur–maxDur — пределы 15 с … 3 мин) */
+  freeLength: boolean
   /** убрать старые рамки этого файла (иначе новые добавятся к ним) */
   replace: boolean
   /** кадр новых клипов */
@@ -19,7 +22,8 @@ export interface ClipsParams {
 
 interface Props {
   project: Project
-  target: Item
+  /** куски видео, по которым ищем (все куски файла или выделенные) */
+  source: ClipsSource
   /** у этого файла уже есть рамки */
   hasClips: boolean
   busy: boolean
@@ -40,8 +44,15 @@ interface Saved {
   maxDur: number
   /** формат клипов: «ширинаxвысота»; запоминается последний выбор */
   canvas: string
+  /** «Авто» — ИИ сам решает, сколько клипов */
+  auto: boolean
+  /** длину выбирает ИИ */
+  freeLength: boolean
 }
-const DEFAULT: Saved = { count: 8, minDur: 30, maxDur: 60, canvas: '1080x1920' }
+const DEFAULT: Saved = { count: 8, minDur: 30, maxDur: 60, canvas: '1080x1920', auto: true, freeLength: false }
+/** пределы длины, когда её выбирает ИИ */
+export const FREE_MIN = 15
+export const FREE_MAX = 180
 function load(): Saved {
   try {
     const raw = localStorage.getItem(KEY)
@@ -61,17 +72,13 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
     if (!p.settingsOpen) void window.api.getAi().then(setAi, () => {})
   }, [p.settingsOpen])
 
-  const media = mediaOf(p.project, p.target.mediaId)
-  const jobs = useMemo(() => neededRanges(p.project, [p.target]), [p.project, p.target])
+  const media = mediaOf(p.project, p.source.mediaId)
+  const jobs = useMemo(() => neededRanges(p.project, p.source.items), [p.project, p.source])
   const recognized = jobs.length === 0
-  const words = useMemo(
-    () => {
-      const span = fileSpan(p.target)
-      return (p.project.words[p.target.mediaId] ?? []).filter((w) => w.start >= span.from && w.end <= span.to)
-    },
-    [p.project.words, p.target]
-  )
-  const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { windows: { maxChars: 400_000, overlapChars: 4000 } }) : null), [recognized, words])
+  const words = useMemo(() => sourceWords(p.project, p.source), [p.project, p.source])
+  const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { runs: p.source.runs, windows: { maxChars: 400_000, overlapChars: 4000 } }) : null), [recognized, words, p.source.runs])
+  const cap = autoClipCap(p.source.duration)
+  const pieces = p.source.items.length
 
   const minDur = clamp(s.minDur, 10, 170)
   const maxDur = clamp(s.maxDur, minDur + 5, 180)
@@ -82,12 +89,19 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
 
   const run = (): void => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ count, minDur, maxDur, canvas: s.canvas }))
+      localStorage.setItem(KEY, JSON.stringify({ count, minDur, maxDur, canvas: s.canvas, auto: s.auto, freeLength: s.freeLength }))
     } catch {
       /* не критично */
     }
     const [w, h] = (CANVASES.some((c) => c.id === s.canvas) ? s.canvas : DEFAULT.canvas).split('x').map(Number)
-    p.onRun({ count, minDur, maxDur, replace: p.hasClips && replace, canvas: { w, h } })
+    p.onRun({
+      count: s.auto ? null : count,
+      minDur: s.freeLength ? FREE_MIN : minDur,
+      maxDur: s.freeLength ? FREE_MAX : maxDur,
+      freeLength: s.freeLength,
+      replace: p.hasClips && replace,
+      canvas: { w, h }
+    })
   }
 
   return (
@@ -101,20 +115,52 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
         </div>
         <div className="modal-body">
           <p>
-            ИИ найдёт в видео «{media?.name ?? '—'}» ({fmtTime(itemDur(p.target))}) самые цельные моменты и поставит рамки на строку «Клипы». Границы встанут по словам, края можно поправить.
+            ИИ найдёт в видео «{media?.name ?? '—'}» ({fmtTime(p.source.duration)}{pieces > 1 ? `, кусков: ${pieces}` : ''}) самые цельные моменты и поставит рамки на строку «Клипы». Вырезанное ИИ не видит. Границы встанут по словам, края можно поправить.
           </p>
-          <label className="insp-row">
+          <div className="insp-row">
             <span>Сколько клипов</span>
-            <input type="number" min={1} max={20} value={s.count} onChange={(e) => setS({ ...s, count: Number(e.target.value) })} disabled={p.busy} />
-          </label>
-          <label className="insp-row">
-            <span>Длина от, с</span>
-            <input type="number" min={10} max={170} value={s.minDur} onChange={(e) => setS({ ...s, minDur: Number(e.target.value) })} disabled={p.busy} />
-          </label>
-          <label className="insp-row">
-            <span>Длина до, с</span>
-            <input type="number" min={15} max={180} value={s.maxDur} onChange={(e) => setS({ ...s, maxDur: Number(e.target.value) })} disabled={p.busy} />
-          </label>
+            <div className="seg" role="radiogroup" aria-label="Сколько клипов">
+              <button role="radio" aria-checked={s.auto} className={s.auto ? 'on' : ''} onClick={() => setS({ ...s, auto: true })} disabled={p.busy}>
+                Авто
+              </button>
+              <button role="radio" aria-checked={!s.auto} className={s.auto ? '' : 'on'} onClick={() => setS({ ...s, auto: false })} disabled={p.busy}>
+                Своё число
+              </button>
+            </div>
+          </div>
+          {s.auto ? (
+            <p className="hint">ИИ сам решит, сколько: только сильные моменты (оценка {AUTO_MIN_SCORE}+ из 10), не больше {cap}. Слабых не добавит — если сильных нет, скажет.</p>
+          ) : (
+            <label className="insp-row">
+              <span>Число клипов</span>
+              <input type="number" min={1} max={20} value={s.count} onChange={(e) => setS({ ...s, count: Number(e.target.value) })} disabled={p.busy} />
+            </label>
+          )}
+          <div className="insp-row">
+            <span>Длина</span>
+            <div className="seg" role="radiogroup" aria-label="Длина клипов">
+              <button role="radio" aria-checked={!s.freeLength} className={s.freeLength ? '' : 'on'} onClick={() => setS({ ...s, freeLength: false })} disabled={p.busy}>
+                Свои рамки
+              </button>
+              <button role="radio" aria-checked={s.freeLength} className={s.freeLength ? 'on' : ''} onClick={() => setS({ ...s, freeLength: true })} disabled={p.busy}>
+                ИИ решает
+              </button>
+            </div>
+          </div>
+          {s.freeLength ? (
+            <p className="hint">Клип длится, сколько длится мысль: от {FREE_MIN} с до {FREE_MAX / 60} мин.</p>
+          ) : (
+            <>
+              <label className="insp-row">
+                <span>Длина от, с</span>
+                <input type="number" min={10} max={170} value={s.minDur} onChange={(e) => setS({ ...s, minDur: Number(e.target.value) })} disabled={p.busy} />
+              </label>
+              <label className="insp-row">
+                <span>Длина до, с</span>
+                <input type="number" min={15} max={180} value={s.maxDur} onChange={(e) => setS({ ...s, maxDur: Number(e.target.value) })} disabled={p.busy} />
+              </label>
+            </>
+          )}
           <label className="insp-row">
             <span>Формат клипов</span>
             <select value={CANVASES.some((c) => c.id === s.canvas) ? s.canvas : DEFAULT.canvas} onChange={(e) => setS({ ...s, canvas: e.target.value })} disabled={p.busy}>

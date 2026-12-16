@@ -14,7 +14,9 @@ import type { DlTask } from '../../../shared/download'
 import type { BannerEntry } from '../../../shared/types'
 import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
-import { fromCandidates, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
+import { clipsFromSource, clipsSource, sourceWords } from '../../../shared/clipsSource'
+import { AUTO_MIN_SCORE } from '../../../shared/clipsAnalyze'
+import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
   addMarker,
@@ -61,7 +63,7 @@ import ExportDialog from './ExportDialog'
 import PausesDialog from './PausesDialog'
 import { before, halfOf, joins, resolveTransitions, setTransition, TRANSITION_DUR, type TransitionType } from '../../../shared/transitions'
 import { duckLine, levelLine, speechCandidates, speechSpans, unrolledSound } from '../../../shared/autoGain'
-import { fileSpan, fileTime } from '../../../shared/loop'
+import { fileTime } from '../../../shared/loop'
 import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector, { RightTabCtx, type RightTab } from './Inspector'
 import ClipsPanel from './ClipsPanel'
@@ -488,6 +490,11 @@ export default function Editor(p: Props): React.JSX.Element {
   const commitMain = useCallback((next: Project, key?: string) => {
     dispatch({ type: 'commit', words: rememberPlaces(mainRef.current, next), key, now: Date.now() })
   }, [])
+  /** Правка общего проекта по его последнему состоянию (ответ ИИ пришёл позже, а проект успели поправить). */
+  const updateMain = useCallback((fn: (p: Project) => Project | null) => {
+    const next = fn(mainRef.current)
+    if (next && next !== mainRef.current) dispatch({ type: 'commit', words: rememberPlaces(mainRef.current, next), now: Date.now() })
+  }, [])
   const duration = projectDuration(project)
   const tlWords = useMemo<TlWord[]>(() => timelineWordRefs(project), [project.items, project.words, project.tracks]) // eslint-disable-line react-hooks/exhaustive-deps
   const layers = useMemo(() => subtitleLayers(project), [project.items, project.words, project.tracks]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -536,6 +543,19 @@ export default function Editor(p: Props): React.JSX.Element {
   }, [selected, project])
   const flipSel = (axis: 'h' | 'v'): void => commit(toggleFlip(projectRef.current, selected, axis).p)
   const chosenClip = selectedClip ? (project.clips.find((c) => c.id === selectedClip) ?? null) : null
+  // предпросмотр неоткрытого клипа: пока в инспекторе его «Вид»/«Субтитры» или тронули «Кроп/Сдвиг», плеер показывает клип в его кадре
+  const [clipPreviewOn, setClipPreviewOn] = useState(false)
+  const previewClip = !openClip && chosenClip && clipPreviewOn ? chosenClip : null
+  const preview = useMemo(() => (previewClip ? clipPreview(mainProject, previewClip) : null), [previewClip, mainProject])
+  const previewPlay = useMemo(() => (preview ? resolveTransitions(preview.project) : null), [preview])
+  const previewLayers = useMemo(() => (preview ? subtitleLayers(preview.project) : null), [preview])
+  const previewView = useMemo(() => (preview && previewClip ? { look: previewClip.look ?? null, start: preview.start, end: preview.end } : null), [preview, previewClip])
+  // включили предпросмотр — курсор встаёт на начало клипа, если стоял вне его
+  const previewKey = previewClip?.id ?? null
+  useEffect(() => {
+    if (!preview) return
+    if (timeRef.current < preview.start || timeRef.current >= preview.end) seek(preview.start)
+  }, [previewKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const selectedWordRef = wordSel >= 0 && tlWords[wordSel] ? { itemId: tlWords[wordSel].itemId, idx: tlWords[wordSel].idx } : null
   // панель слов и стиля: после щелчка по слову или когда выделен кусок субтитров
   const subsSelected = selected.some((id) => project.items.find((i) => i.id === id)?.kind === 'subs')
@@ -1114,6 +1134,27 @@ export default function Editor(p: Props): React.JSX.Element {
     return results
   }
   const applyAll = (pr: Project, results: Recognized[]): Project => results.reduce((acc, r) => applyRecognized(acc, r.mediaId, r.from, r.to, r.words), pr)
+  /**
+   * Правка там, где её начали: ctx — id открытого клипа или null (общий таймлайн). Пока шла долгая работа, могли войти в клип
+   * или выйти из него — тогда правка всё равно ложится в своё место, а не в то, что открыто сейчас. false — клипа уже нет.
+   */
+  const updateIn = (ctx: string | null, fn: (p: Project) => Project): boolean => {
+    const open = openRef.current
+    if ((open?.id ?? null) === ctx) {
+      commit(fn(projectRef.current))
+      return true
+    }
+    const m = mainRef.current
+    if (ctx === null) {
+      commitMain(fn(m))
+      return true
+    }
+    const c = m.clips.find((x) => x.id === ctx)
+    if (!c?.seq) return false
+    const view = clipView(m, c, c.seq)
+    commitMain(writeClipView(m, ctx, fn(view), view))
+    return true
+  }
 
   // --- субтитры ---
   const subtitles = async (): Promise<void> => {
@@ -1126,6 +1167,7 @@ export default function Editor(p: Props): React.JSX.Element {
     }
     if (!(await ensureModel())) return
     const jobs = neededRanges(pr, targets)
+    const ctx = openRef.current?.id ?? null
     cancelledRef.current = false
     setAsrBusy(true)
     setProgress(null)
@@ -1134,18 +1176,20 @@ export default function Editor(p: Props): React.JSX.Element {
       const results = await recognize(pr, jobs, 'Субтитры')
       if (!mounted.current) return
       if (cancelledRef.current) throw new Error('Отменено')
-      let next = applyAll(projectRef.current, results)
-      next = addSubtitles(next, targets.map((i) => i.id))
-      commit(next)
-      // выделяем созданные куски субтитров: справа сразу панель слов и стиля
-      {
-        const carriers = new Set(targets.map((t) => subsCarrier(next, t).id))
-        setSelected(next.items.filter((i) => i.kind === 'subs' && i.link && carriers.has(i.link)).map((i) => i.id))
+      let next: Project | null = null
+      const placed = updateIn(ctx, (pr) => (next = addSubtitles(applyAll(pr, results), targets.map((i) => i.id))))
+      // клип, где запускали, удалили: слова файла всё равно сохраняем (они общие)
+      if (!placed) commitMain(applyAll(mainRef.current, results))
+      // выделяем созданные куски субтитров (если остались там же): справа сразу панель слов и стиля
+      if (placed && next && (openRef.current?.id ?? null) === ctx) {
+        const done: Project = next
+        const carriers = new Set(targets.map((t) => subsCarrier(done, t).id))
+        setSelected(done.items.filter((i) => i.kind === 'subs' && i.link && carriers.has(i.link)).map((i) => i.id))
+        setSelectedClip(null)
+        setSubsSel(false)
+        setSubsTab('words')
+        setWordSel(-1)
       }
-      setSelectedClip(null)
-      setSubsSel(false)
-      setSubsTab('words')
-      setWordSel(-1)
       flash(jobs.length === 0 ? 'Слова уже были распознаны — субтитры включены' : `Субтитры готовы: ${results.reduce((n, r) => n + r.words.length, 0)} слов`)
     } catch (e) {
       // отмена — не ошибка: проект остался как был
@@ -1341,11 +1385,13 @@ export default function Editor(p: Props): React.JSX.Element {
   }
 
   // --- «Нарезка» ---
-  /** Видео, над которым работает «Нарезка»: выделенное, иначе на самой нижней дорожке (как у субтитров). */
+  /** Видео под «+ Клип», когда курсор не на видео: выделенное, иначе на самой нижней дорожке (как у субтитров). */
   const clipsTarget = useMemo(() => {
     const t = subsTargets(project, selected).filter((i) => mediaOf(project, i.mediaId)?.hasVideo)
     return t[0] ?? null
   }, [project, selected, faceItemId])
+  /** Что берёт «Нарезка»: все куски файла (выделено — только выделенные); внутри клипа «Нарезки» нет */
+  const clipsSrc = useMemo(() => (openClip ? null : clipsSource(project, selected)), [project, selected, openClip])
   /** Отмена распознавания и поиска моментов: процессы прерываются, проект остаётся как был. */
   const cancelWork = (): void => {
     cancelledRef.current = true
@@ -1353,7 +1399,7 @@ export default function Editor(p: Props): React.JSX.Element {
     void window.api.cancelAnalyze()
   }
   const openClips = (): void => {
-    if (!clipsTarget) {
+    if (!clipsSrc) {
       p.onError('Положи на таймлайн видео со звуком и нажми «Нарезка»')
       return
     }
@@ -1362,46 +1408,69 @@ export default function Editor(p: Props): React.JSX.Element {
     setClipsOpen(true)
   }
   const runClips = async (o: ClipsParams): Promise<void> => {
-    const target = clipsTarget
-    if (!target || clipsBusy) return
+    const src0 = clipsSrc
+    if (!src0 || clipsBusy) return
     setClipsError(null)
     cancelledRef.current = false
     setClipsBusy(true)
     setProgress(null)
+    // «Нарезка» всегда пишет в общий таймлайн (mainRef), даже если за время работы открыли клип
+    let results: Recognized[] = []
+    let saved = false
     try {
       if (!(await ensureModel())) return
-      const pr = projectRef.current
-      const jobs = neededRanges(pr, [target])
-      const results = await recognize(pr, jobs, 'Распознаю речь для нарезки')
+      const pr = mainRef.current
+      const jobs = neededRanges(pr, src0.items)
+      results = await recognize(pr, jobs, 'Распознаю речь для нарезки')
       if (cancelledRef.current) throw new Error('Отменено')
-      const withWords = applyAll(projectRef.current, results)
-      const media = mediaOf(withWords, target.mediaId)
-      const span = fileSpan(target)
-      const words = (withWords.words[target.mediaId] ?? []).filter((w) => w.start >= span.from && w.end <= span.to)
-      if (!media || words.length === 0) throw new Error('В этом отрезке нет речи: клипы искать негде')
-      const res = await window.api.analyzeClips({ words, minDur: o.minDur, maxDur: o.maxDur, count: o.count, mediaDuration: media.duration })
+      const withWords = applyAll(mainRef.current, results)
+      // куски могли подвинуть, пока шло распознавание: берём их заново по тем же id
+      const src = clipsSource(withWords, src0.items.map((i) => i.id)) ?? src0
+      const words = sourceWords(withWords, src)
+      if (words.length === 0) throw new Error('В этом видео нет речи: клипы искать негде')
+      const media = mediaOf(withWords, src.mediaId)
+      const res = await window.api.analyzeClips({ words, runs: src.runs, minDur: o.minDur, maxDur: o.maxDur, count: o.count, freeLength: o.freeLength, mediaDuration: media?.duration ?? 0 })
       if (!mounted.current) return
-      if (res.clips.length === 0) {
+      let next = applyAll(mainRef.current, results)
+      const now = clipsSource(next, src.items.map((i) => i.id)) ?? src
+      const { clips: found, dropped } = clipsFromSource(next, now, res.clips, res.notes, o.canvas)
+      if (found.length === 0) {
         // распознанные слова всё равно сохраняем: второй раз распознавать не придётся
-        if (results.length > 0) commit(withWords)
-        throw new Error(`ИИ не нашёл подходящих моментов${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину или число клипов`)
+        if (results.length > 0) commitMain(next)
+        saved = true
+        const why =
+          o.count === null && res.weak > 0
+            ? `ИИ не нашёл сильных моментов: из ${res.proposed} предложенных все слабее ${AUTO_MIN_SCORE} из 10. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
+            : `ИИ не нашёл подходящих моментов${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину или число клипов`
+        throw new Error(why)
       }
-      let next = applyAll(projectRef.current, results)
       // субтитры нужны, чтобы вшить их в ролики; кусок мог исчезнуть за время работы
-      if (next.items.some((i) => i.id === target.id)) next = addSubtitles(next, [target.id])
-      const found = fromCandidates(target.mediaId, res.clips, res.notes, o.canvas)
-      next = putClips(next, target.mediaId, found, o.replace)
-      commit(next)
+      next = addSubtitles(next, now.items.map((i) => i.id).filter((id) => next.items.some((i) => i.id === id)))
+      next = putClips(next, now.mediaId, found, o.replace)
+      commitMain(next)
+      saved = true
       const added = found.filter((c) => next.clips.some((k) => k.id === c.id))
-      setSelected([])
-      setSelectedClip(added[0]?.id ?? null)
+      if (!openRef.current) {
+        setSelected([])
+        setSelectedClip(added[0]?.id ?? null)
+      }
       setClipsOpen(false)
-      flash(`Найдено рамок: ${added.length}${res.warnings.length ? ' (часть ответов ИИ не разобрана)' : ''}`)
+      const extra = [
+        o.count === null ? `сильных из ${res.proposed} предложенных` : '',
+        added.length < found.length ? `пересеклись со старыми: ${found.length - added.length}` : '',
+        dropped ? `не встали на таймлайн: ${dropped}` : '',
+        res.warnings.length ? 'часть ответов ИИ не разобрана' : ''
+      ].filter(Boolean)
+      flash(`Найдено рамок: ${added.length}${extra.length ? ` (${extra.join(', ')})` : ''}`)
     } catch (e) {
       const msg = clean(e)
       if (mounted.current) {
         if (msg === 'Отменено') flash('Отменено')
-        else setClipsError(msg)
+        else {
+          // ИИ не ответил (сеть, ключ, баланс) — распознанное не пропадает; при отмене, как и раньше, всё отбрасывается
+          if (!saved && results.length > 0 && !cancelledRef.current) commitMain(applyAll(mainRef.current, results))
+          setClipsError(msg)
+        }
       }
     } finally {
       if (mounted.current) {
@@ -1857,25 +1926,25 @@ export default function Editor(p: Props): React.JSX.Element {
         </div>
         <div style={{ display: viewing ? 'none' : 'contents' }}>
         <Player
-          project={playProject}
+          project={previewPlay ?? playProject}
           time={time}
           playing={playing}
           previews={previews}
           fontTick={fontTick}
-          layers={layers}
+          layers={previewLayers ?? layers}
           masterVolume={master.level}
-          editWord={editWord}
-          onWordClick={onWordClick}
+          editWord={preview ? null : editWord}
+          onWordClick={preview ? () => {} : onWordClick}
           onEditCommit={commitEdit}
           onEditCancel={() => setEditWord(null)}
-          clipView={clipPlayer}
+          clipView={previewView ?? clipPlayer}
           safeZone={SAFE_ZONE_UI && safeZone}
           onBuffering={(b) => {
             bufferingRef.current = b
           }}
-          frameItemId={frameItemId}
-          plateItemId={plateItemId}
-          shapeItemId={shapeItemId}
+          frameItemId={preview ? null : frameItemId}
+          plateItemId={preview ? null : plateItemId}
+          shapeItemId={preview ? null : shapeItemId}
           onShapeMove={onShapeMove}
           onShapeEdit={onShapeEdit}
           onPlateMove={onPlateMove}
@@ -1931,9 +2000,9 @@ export default function Editor(p: Props): React.JSX.Element {
       ) : (
         <RightTabCtx.Provider value={{ tab: rightTab, set: setRightTab, clips: project.clips.length }}>
           {rightTab === 'clips' ? (
-            <ClipsPanel project={mainProject} selectedClip={openClip?.id ?? selectedClip} onPick={pickClip} onOpen={enterClip} onProps={() => setRightTab('insp')} onCommit={commitMain} />
+            <ClipsPanel project={mainProject} selectedClip={openClip?.id ?? selectedClip} onPick={pickClip} onOpen={enterClip} onProps={() => setRightTab('insp')} onCommit={commitMain} updateMain={updateMain} />
           ) : (
-            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} clipEdit={openedClip ? { project: mainProject, clip: openedClip, onCommit: commitMain } : null} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} updateMain={updateMain} onClipPreview={setClipPreviewOn} clipEdit={openedClip ? { project: mainProject, clip: openedClip, onCommit: commitMain } : null} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
           )}
         </RightTabCtx.Provider>
       )}
@@ -2077,11 +2146,11 @@ export default function Editor(p: Props): React.JSX.Element {
           onClose={() => setPauseIds(null)}
         />
       )}
-      {clipsOpen && clipsTarget && (
+      {clipsOpen && clipsSrc && (
         <ClipsDialog
           project={project}
-          target={clipsTarget}
-          hasClips={project.clips.some((c) => c.mediaId === clipsTarget.mediaId)}
+          source={clipsSrc}
+          hasClips={project.clips.some((c) => c.mediaId === clipsSrc.mediaId)}
           busy={clipsBusy}
           progress={progress}
           error={clipsError}

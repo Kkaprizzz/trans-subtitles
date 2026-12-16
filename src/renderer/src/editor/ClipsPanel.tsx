@@ -1,8 +1,8 @@
 /** Панель «Клипы»: список всех рамок; выбранная раскрывается, и название, описание и хэштеги правятся прямо в списке. */
 import { useEffect, useMemo, useRef } from 'react'
-import { clipHasText, clipLength, orderedClips, patchClip } from '../../../shared/cut'
+import { clipHasText, clipLengthIn, orderedClips, patchClip } from '../../../shared/cut'
 import type { Project } from '../../../shared/project'
-import { ClipTextFields, RightSwitch } from './Inspector'
+import { ClipTextFields, RightSwitch, type UpdateMain } from './Inspector'
 
 interface Props {
   project: Project
@@ -14,6 +14,7 @@ interface Props {
   /** перейти на вкладку «Инспектор»: вид, субтитры, кадр */
   onProps(): void
   onCommit(next: Project, key?: string): void
+  updateMain?: UpdateMain
 }
 
 const fmtLen = (s: number): string => {
@@ -52,12 +53,17 @@ export default function ClipsPanel(p: Props): React.JSX.Element {
                 />
                 <span className="cl-n mono">{String(i + 1).padStart(2, '0')}</span>
                 <span className={`cl-title${clip.title ? '' : ' empty'}`}>{clip.title || 'Без названия'}</span>
-                <span className="cl-len mono">{fmtLen(clipLength(clip))}</span>
+                {clip.score !== null && (
+                  <span className={`cl-score mono${clip.score >= 7 ? ' hi' : ''}`} title={`Оценка ИИ: ${clip.score} из 10 — насколько момент зацепит зрителя`}>
+                    {Math.round(clip.score)}
+                  </span>
+                )}
+                <span className="cl-len mono">{fmtLen(clipLengthIn(p.project, clip))}</span>
                 <i className={`cl-dot${clipHasText(clip) ? ' has' : ''}`} title={clipHasText(clip) ? 'Есть текст для .txt' : 'Нет ни названия, ни описания, ни хэштегов'} />
               </div>
               {sel && (
                 <div className="cl-body">
-                  <ClipTextFields key={clip.id} project={p.project} clip={clip} onCommit={p.onCommit} />
+                  <ClipTextFields key={clip.id} project={p.project} clip={clip} onCommit={p.onCommit} updateMain={p.updateMain} />
                   <div className="insp-link">
                     <button className="btn small" onClick={() => p.onOpen(clip.id)}>
                       Открыть клип

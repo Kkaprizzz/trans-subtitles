@@ -18,7 +18,7 @@ import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
 import { shapeLabel } from '../../../shared/shape'
 import { itemGainAt, addGainPoint, addKeysAtTime, attachAudio, canHaveEffects, canJoin, deleteGainPoint, deleteKeysAtTime, detachAudio, hasSound, joinWithNeighbor, keyTimes, moveGainPoint, moveKeysAtTime, setBaseVolume, setEaseAtTime, setFreezeLength, toggleFlip } from '../../../shared/mix'
-import { clipLength, deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
+import { clipLengthIn, deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
 import {
   MARKER_COLORS,
   NEW_TRACK,
@@ -1055,8 +1055,14 @@ function Tracks(p: Props): React.JSX.Element {
     }
     if (d.kind === 'clip-move') {
       if (!d.moved && Math.abs(x - d.x0) < 3) return
+      const c = d.p0.clips.find((k) => k.id === d.id)
+      // рамка открывавшегося клипа заморожена: его содержимое живёт в самом клипе
+      if (!c || c.seq) return
       d.moved = true
-      p.onCommit(moveClipBy(d.p0, d.id, (x - d.x0) / view.pps), `clip-${d.id}`)
+      // мышь едет по таймлайну, а рамка хранит секунды файла: на ускоренном куске секунда таймлайна — это speed секунд файла
+      const under = p.clips.find((k) => k.clip.id === d.id)?.at
+      const speed = (under && d.p0.items.find((i) => i.id === under.itemId)?.speed) || 1
+      p.onCommit(moveClipBy(d.p0, d.id, ((x - d.x0) / view.pps) * speed), `clip-${d.id}`)
       return
     }
     if (d.kind === 'clip-trim') {
@@ -1370,7 +1376,10 @@ function Tracks(p: Props): React.JSX.Element {
             const width = Math.max(4, (visTo - visFrom) * view.pps)
             const sel = p.selectedClip === clip.id
             const top = clipsTop + (clipLane.lane.get(clip.id) ?? 0) * (H_CLIPS + CLIP_LANE_GAP)
-            const cls = `tr-clip${sel ? ' sel' : ''}${clip.enabled ? '' : ' off'}${clip.note ? ' note' : ''}${clip.approx ? ' approx' : ''}${away ? ' away' : ''}`
+            // открывавшийся клип живёт своим мини-таймлайном: его рамку на общем таймлайне не двигают и не тянут
+            const frozen = away || !!clip.seq
+            const len = clipLengthIn(p.project, clip)
+            const cls = `tr-clip${sel ? ' sel' : ''}${clip.enabled ? '' : ' off'}${clip.note ? ' note' : ''}${clip.approx ? ' approx' : ''}${away ? ' away' : ''}${clip.seq && !away ? ' frozen' : ''}`
             return (
               <div
                 key={clip.id}
@@ -1393,15 +1402,15 @@ function Tracks(p: Props): React.JSX.Element {
                   p.onSelectClip(clip.id)
                 }}
                 onDoubleClick={() => p.onClipOpen(clip.id)}
-                title={`${clip.title || 'Клип'} · ${clipLength(clip).toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, клип открывается и экспортируется из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}\nДвойной щелчок — открыть клип · правая кнопка — меню`}`}
+                title={`${clip.title || 'Клип'} · ${len.toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, клип открывается и экспортируется из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}${clip.seq ? '\nКлип уже открывали: рамка здесь заморожена, правь его внутри (двойной щелчок)' : ''}\nДвойной щелчок — открыть клип · правая кнопка — меню`}`}
               >
-                {!away && visFrom === at.start && <span className="tr-edge l" onPointerDown={(e) => startClip(e, clip, 'start')} />}
+                {!frozen && visFrom === at.start && <span className="tr-edge l" onPointerDown={(e) => startClip(e, clip, 'start')} />}
                 {width > 40 && (
                   <span className="tr-clip-label">
-                    {clip.title || 'Клип'} <span className="mono">{clipLength(clip).toFixed(1).replace(/\.0$/, '')} с{away ? ' · видео не на таймлайне' : ''}</span>
+                    {clip.title || 'Клип'} <span className="mono">{len.toFixed(1).replace(/\.0$/, '')} с{away ? ' · видео не на таймлайне' : ''}</span>
                   </span>
                 )}
-                {!away && visTo === at.end && <span className="tr-edge r" onPointerDown={(e) => startClip(e, clip, 'end')} />}
+                {!frozen && visTo === at.end && <span className="tr-edge r" onPointerDown={(e) => startClip(e, clip, 'end')} />}
               </div>
             )
           })}

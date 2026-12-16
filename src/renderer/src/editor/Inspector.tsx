@@ -1,6 +1,6 @@
 /** Инспектор: свойства выделенного куска или, если ничего не выделено, — проекта. */
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
-import { clipSpeech, clipCanvas, clipLength, clipStyleFor, deleteClip, patchClip, patchLook, placement } from '../../../shared/cut'
+import { clipSpeech, clipCanvas, clipLengthIn, clipStyleFor, deleteClip, isPortrait, patchClip, patchLook, placement } from '../../../shared/cut'
 import { errorText } from '../../../shared/errors'
 import { hasKeys, KEY_PROPS, type KeyProp } from '../../../shared/anim'
 import { EFFECTS, type Effect } from '../../../shared/effects'
@@ -33,6 +33,10 @@ interface Props {
   /** открыть окно «Следить за лицом» для куска */
   onFace(itemId: string): void
   clip: Clip | null
+  /** правка общего проекта по его последнему состоянию (ответ ИИ пришёл позже, а проект за это время правили) */
+  updateMain?: UpdateMain
+  /** у неоткрытого клипа открыта вкладка «Вид»/«Субтитры» или тронули «Кроп/Сдвиг»: плеер показывает кадр клипа */
+  onClipPreview?(on: boolean): void
   /** открыт мини-таймлайн клипа: «проект» здесь — сам клип (название, кадр, вид), частота кадров общая и не меняется. project — общий проект, onCommit правит его */
   clipEdit?: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void } | null
   onFocusClip(id: string): void
@@ -47,6 +51,9 @@ interface Props {
   onDuck(itemId: string, level: number, smooth: number): void
   audioBusy: boolean
 }
+
+/** Правка общего проекта по его последнему состоянию: fn получает проект, null — ничего не менять. */
+export type UpdateMain = (fn: (p: Project) => Project | null) => void
 
 export const CANVASES = [
   { id: '1920x1080', label: '16:9 · 1920×1080' },
@@ -80,7 +87,7 @@ const parseTags = (text: string): string[] =>
   [...new Set(text.split(/[\s,]+/).map((x) => x.replace(/^#+/, '').slice(0, 30)).filter(Boolean))].slice(0, 12).map((x) => `#${x}`)
 
 /** Название, описание и хэштеги клипа, кнопка «ИИ предложит». Общие для инспектора и панели «Клипы». */
-export function ClipTextFields(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void }): React.JSX.Element {
+export function ClipTextFields(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void; updateMain?: UpdateMain }): React.JSX.Element {
   const c = p.clip
   const pr = p.project
   const [tags, setTags] = useState(c.hashtags.join(' '))
@@ -100,14 +107,27 @@ export function ClipTextFields(p: { project: Project; clip: Clip; onCommit(next:
     setSuggesting(true)
     try {
       const r = await window.api.suggestMeta(speech)
-      const now = latest.current.project.clips.find((x) => x.id === c.id)
-      if (!now) return
-      const next: Parameters<typeof patchClip>[2] = {}
-      if (!now.title.trim()) next.title = r.title.slice(0, 120)
-      if (!now.description.trim()) next.description = r.description.slice(0, 1000)
-      if (now.hashtags.length === 0) next.hashtags = parseTags(r.hashtags.map((t) => `#${t}`).join(' '))
-      if (Object.keys(next).length === 0) setAiMsg('Все поля уже заполнены: ИИ не перезаписывает твой текст. Очисти то, что надо заменить')
-      else latest.current.onCommit(patchClip(latest.current.project, c.id, next))
+      // ответ ложится на проект, каким он стал за время ожидания (могли уйти на другой клип и что-то поправить)
+      let full = false
+      const apply = (m: Project): Project | null => {
+        const now = m.clips.find((x) => x.id === c.id)
+        if (!now) return null
+        const next: Parameters<typeof patchClip>[2] = {}
+        if (!now.title.trim()) next.title = r.title.slice(0, 120)
+        if (!now.description.trim()) next.description = r.description.slice(0, 1000)
+        if (now.hashtags.length === 0) next.hashtags = parseTags(r.hashtags.map((t) => `#${t}`).join(' '))
+        if (Object.keys(next).length === 0) {
+          full = true
+          return null
+        }
+        return patchClip(m, c.id, next)
+      }
+      if (latest.current.updateMain) latest.current.updateMain(apply)
+      else {
+        const next = apply(latest.current.project)
+        if (next) latest.current.onCommit(next)
+      }
+      if (full) setAiMsg('Все поля уже заполнены: ИИ не перезаписывает твой текст. Очисти то, что надо заменить')
     } catch (e) {
       setAiMsg(errorText(e))
     } finally {
@@ -147,13 +167,25 @@ export function ClipTextFields(p: { project: Project; clip: Clip; onCommit(next:
 }
 
 /** Свойства рамки: тексты для публикации, способ кадрирования в 9:16, участие в экспорте. */
-function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void; onSeek(t: number): void; onFocus(id: string): void; onGone(): void }): React.JSX.Element {
+function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void; onSeek(t: number): void; onFocus(id: string): void; onGone(): void; updateMain?: UpdateMain; onPreview?(on: boolean): void }): React.JSX.Element {
   const c = p.clip
   const pr = p.project
   const at = placement(pr, c)
   const media = mediaOf(pr, c.mediaId)
-  const patch = (x: Parameters<typeof patchClip>[2], key?: string): void => p.onCommit(patchClip(pr, c.id, x), key)
   const [tab, setTab] = useTab('clip', ['clip', 'look', 'subs'])
+  // плеер показывает кадр клипа, пока настраиваешь то, что в нём видно: «Вид», «Субтитры», «Кроп/Сдвиг»
+  const [touched, setTouched] = useState(false)
+  useEffect(() => setTouched(false), [tab])
+  const previewOn = tab === 'look' || tab === 'subs' || touched
+  const onPreview = useRef(p.onPreview)
+  onPreview.current = p.onPreview
+  useEffect(() => onPreview.current?.(previewOn), [previewOn])
+  useEffect(() => () => onPreview.current?.(false), [])
+  const patch = (x: Parameters<typeof patchClip>[2], key?: string): void => {
+    if (x.framing !== undefined || x.offsetX !== undefined) setTouched(true)
+    p.onCommit(patchClip(pr, c.id, x), key)
+  }
+  const portraitClip = isPortrait(clipCanvas(c))
   return (
     <Shell
       name={c.title || 'Клип'}
@@ -168,15 +200,15 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
       {tab === 'look' && <ClipLookTab project={pr} clip={c} onCommit={p.onCommit} />}
       {tab === 'subs' && (
         <StylePanel
-          style={clipStyleFor(pr.style, c.look)}
+          style={clipStyleFor(pr.style, c.look, portraitClip)}
           onChange={(x) => p.onCommit(patchLook(pr, c.id, { style: { ...(c.look?.style ?? {}), ...x } }), `cs-${c.id}-${Object.keys(x).join(',')}`)}
           onReset={() => p.onCommit(patchLook(pr, c.id, { style: null }))}
-          portrait
+          portrait={portraitClip}
         />
       )}
       {tab === 'clip' && (
       <>
-        <ClipTextFields project={pr} clip={c} onCommit={p.onCommit} />
+        <ClipTextFields project={pr} clip={c} onCommit={p.onCommit} updateMain={p.updateMain} />
         <label className="insp-row">
           <span>Формат</span>
           <select
@@ -197,7 +229,7 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
         {!c.seq && (
           <>
             <div className="insp-col">
-              <span>Кадр 9:16</span>
+              <span>Кадр клипа</span>
               <div className="seg" role="radiogroup" aria-label="Способ кадрирования">
                 <button role="radio" aria-checked={c.framing === 'crop'} className={c.framing === 'crop' ? 'on' : ''} onClick={() => patch({ framing: 'crop' })}>
                   Кроп
@@ -225,7 +257,7 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
         {c.reason && <p className="hint">Почему выбран: {c.reason}</p>}
         <dl className="insp-grid mono">
           <dt>Длина</dt>
-          <dd>{clipLength(c).toFixed(1)} с</dd>
+          <dd>{clipLengthIn(pr, c).toFixed(1)} с</dd>
           <dt>Из файла</dt>
           <dd>
             {fmtTime(c.start)} – {fmtTime(c.end)}
@@ -1022,7 +1054,7 @@ function JoinPanel(p: { join: Join; onType(t: TransitionType): void; onDuration(
 function Inspector(p: Props): React.JSX.Element {
   const pr = p.project
   if (p.join && p.selected.length === 0 && !p.clip) return <JoinPanel join={p.join} onType={p.onJoinType} onDuration={p.onJoinDuration} onRemove={p.onJoinRemove} />
-  if (p.clip) return <ClipPanel key={p.clip.id} project={pr} clip={p.clip} onCommit={p.onCommit} onSeek={p.onSeek} onFocus={p.onFocusClip} onGone={p.onClipGone} />
+  if (p.clip) return <ClipPanel key={p.clip.id} project={pr} clip={p.clip} onCommit={p.onCommit} onSeek={p.onSeek} onFocus={p.onFocusClip} onGone={p.onClipGone} updateMain={p.updateMain} onPreview={p.onClipPreview} />
   const one = p.selected.length === 1 ? pr.items.find((i) => i.id === p.selected[0]) : undefined
   const m = one ? mediaOf(pr, one.mediaId) : undefined
   if (one && one.kind === 'shape') return <ShapePanel key={one.id} project={pr} item={one} time={p.time} getTime={p.getTime} onCommit={p.onCommit} />
