@@ -221,6 +221,8 @@ export interface AnalyzeRequest {
   count: number | null
   /** длину клипа выбирает ИИ (minDur–maxDur — только пределы) */
   freeLength?: boolean
+  /** режим «Серии»: цепочки роликов подряд, каждый кончается на крючке; count — число цепочек, minDur/maxDur — длина части */
+  series?: boolean
   mediaDuration: number
 }
 
@@ -236,6 +238,8 @@ export interface AnalyzeResponse {
   notes: Record<number, string>
   usage: { prompt: number; completion: number }
   seconds: number
+  /** режим «Серии»: сколько цепочек нашлось и как они оценены (иначе поля нет) */
+  series?: { chains: number; weak: number; proposed: number }
 }
 
 export interface UpdateEvent {

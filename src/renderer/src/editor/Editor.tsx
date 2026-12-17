@@ -16,6 +16,7 @@ import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
 import { clipsFromSource, clipsSource, shownItems, sourceWords } from '../../../shared/clipsSource'
 import { AUTO_MIN_SCORE } from '../../../shared/clipsAnalyze'
+import { SERIES_AUTO_SCORE } from '../../../shared/clipsSeries'
 import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
@@ -1431,7 +1432,7 @@ export default function Editor(p: Props): React.JSX.Element {
       const words = sourceWords(withWords, src)
       if (words.length === 0) throw new Error('В этом видео нет речи: клипы искать негде')
       const media = mediaOf(withWords, src.mediaId)
-      const res = await window.api.analyzeClips({ words, runs: src.runs, minDur: o.minDur, maxDur: o.maxDur, count: o.count, freeLength: o.freeLength, mediaDuration: media?.duration ?? 0 })
+      const res = await window.api.analyzeClips({ words, runs: src.runs, minDur: o.minDur, maxDur: o.maxDur, count: o.count, freeLength: o.freeLength, series: o.series, mediaDuration: media?.duration ?? 0 })
       if (!mounted.current) return
       let next = applyAll(mainRef.current, results)
       const now = clipsSource(next, src.items.map((i) => i.id)) ?? src
@@ -1440,8 +1441,11 @@ export default function Editor(p: Props): React.JSX.Element {
         // распознанные слова всё равно сохраняем: второй раз распознавать не придётся
         if (results.length > 0) commitMain(next)
         saved = true
-        const why =
-          o.count === null && res.weak > 0
+        const why = o.series
+          ? o.count === null && res.series && res.series.weak > 0
+            ? `ИИ не нашёл сильных серий: ${res.series.weak} из ${res.series.proposed} предложенных слабее ${SERIES_AUTO_SCORE} из 10. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
+            : `ИИ не нашёл подходящих серий${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину части или режим`
+          : o.count === null && res.weak > 0
             ? `ИИ не нашёл сильных моментов: ${res.weak >= res.proposed ? `все ${res.proposed} предложенных` : `${res.weak} из ${res.proposed} предложенных`} слабее ${AUTO_MIN_SCORE} из 10${res.weak < res.proposed ? ', остальные не подошли по длине или границам' : ''}. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
             : `ИИ не нашёл подходящих моментов${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину или число клипов`
         throw new Error(why)
@@ -1458,12 +1462,12 @@ export default function Editor(p: Props): React.JSX.Element {
       }
       setClipsOpen(false)
       const extra = [
-        o.count === null ? `сильных из ${res.proposed} предложенных` : '',
+        o.count === null && !o.series ? `сильных из ${res.proposed} предложенных` : '',
         added.length < found.length ? `пересеклись со старыми: ${found.length - added.length}` : '',
         dropped ? `не встали на таймлайн: ${dropped}` : '',
         res.warnings.length ? 'часть ответов ИИ не разобрана' : ''
       ].filter(Boolean)
-      flash(`Найдено рамок: ${added.length}${extra.length ? ` (${extra.join(', ')})` : ''}`)
+      flash(`${o.series && res.series ? `Найдено серий: ${res.series.chains}, рамок` : 'Найдено рамок'}: ${added.length}${extra.length ? ` (${extra.join(', ')})` : ''}`)
     } catch (e) {
       const msg = clean(e)
       if (mounted.current) {

@@ -1,6 +1,7 @@
 /** Окошко «Нарезка»: сколько клипов и какой длины, оценка расхода, ход работы и ошибки. */
 import { useEffect, useMemo, useState } from 'react'
 import { AUTO_MIN_SCORE, autoClipCap, CLOUD_WINDOWS, estimateRun } from '../../../shared/clipsAnalyze'
+import { autoSeriesCap, SERIES_AUTO_SCORE, SERIES_MAX, SERIES_MAX_PARTS, SERIES_MIN, SERIES_MIN_PARTS } from '../../../shared/clipsSeries'
 import { shownItems, sourceWords, type ClipsSource } from '../../../shared/clipsSource'
 import { mediaOf, neededRanges, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
@@ -19,6 +20,8 @@ export interface ClipsParams {
   replace: boolean
   /** кадр новых клипов */
   canvas: { w: number; h: number }
+  /** режим «Серии»: цепочки роликов подряд, каждый кончается на крючке (count — число цепочек, minDur/maxDur — длина части) */
+  series: boolean
 }
 
 interface Props {
@@ -49,8 +52,23 @@ interface Saved {
   auto: boolean
   /** длину выбирает ИИ */
   freeLength: boolean
+  /** «Серии» вместо законченных мини-сюжетов */
+  series: boolean
+  /** длина одной части серии */
+  sMin: number
+  sMax: number
 }
-const DEFAULT: Saved = { count: 8, minDur: 30, maxDur: 60, canvas: '1080x1920', auto: true, freeLength: false }
+const DEFAULT: Saved = {
+  count: 8,
+  minDur: 30,
+  maxDur: 60,
+  canvas: '1080x1920',
+  auto: true,
+  freeLength: false,
+  series: false,
+  sMin: SERIES_MIN,
+  sMax: SERIES_MAX
+}
 /** пределы длины, когда её выбирает ИИ */
 export const FREE_MIN = 15
 export const FREE_MAX = 180
@@ -79,28 +97,45 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
   const recognized = jobs.length === 0
   const words = useMemo(() => sourceWords(p.project, p.source), [p.project, p.source])
   const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { runs: p.source.runs, windows: CLOUD_WINDOWS }) : null), [recognized, words, p.source.runs])
-  const cap = autoClipCap(p.source.duration)
+  const series = s.series
+  const cap = series ? autoSeriesCap(p.source.duration) : autoClipCap(p.source.duration)
   const pieces = shown.length
 
   const minDur = clamp(s.minDur, 10, 170)
   const maxDur = clamp(s.maxDur, minDur + 5, 180)
-  const count = Math.round(clamp(s.count, 1, 20))
+  const count = Math.round(clamp(s.count, 1, series ? 10 : 20))
+  const sMin = clamp(s.sMin, 20, 170)
+  const sMax = clamp(s.sMax, sMin + 5, 180)
   const noKey = ai !== null && !ai.hasKey
   const stage = p.progress?.stage
   const pct = p.progress ? Math.round(p.progress.value * 100) : 0
 
   const run = (): void => {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ count, minDur, maxDur, canvas: s.canvas, auto: s.auto, freeLength: s.freeLength }))
+      localStorage.setItem(
+        KEY,
+        JSON.stringify({
+          count,
+          minDur,
+          maxDur,
+          canvas: s.canvas,
+          auto: s.auto,
+          freeLength: s.freeLength,
+          series,
+          sMin,
+          sMax
+        })
+      )
     } catch {
       /* не критично */
     }
     const [w, h] = (CANVASES.some((c) => c.id === s.canvas) ? s.canvas : DEFAULT.canvas).split('x').map(Number)
     p.onRun({
       count: s.auto ? null : count,
-      minDur: s.freeLength ? FREE_MIN : minDur,
-      maxDur: s.freeLength ? FREE_MAX : maxDur,
-      freeLength: s.freeLength,
+      minDur: series ? sMin : s.freeLength ? FREE_MIN : minDur,
+      maxDur: series ? sMax : s.freeLength ? FREE_MAX : maxDur,
+      freeLength: !series && s.freeLength,
+      series,
       replace: p.hasClips && replace,
       canvas: { w, h }
     })
@@ -126,12 +161,32 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
           </p>
           <div className="insp-row">
             <span>
-              Сколько клипов
+              Режим
               <InfoTip
-                text={`Авто: ИИ сам решит, сколько. Берёт только сильные моменты (оценка ${AUTO_MIN_SCORE}+ из 10), не больше ${cap}. Слабых не добавит: если сильных нет, скажет. Своё число: возьмутся лучшие из найденных, столько, сколько попросишь.`}
+                text={`Мини-сюжеты: ИИ ищет законченные моменты, каждый клип сам по себе от завязки до развязки. Серии: одна история режется на ${SERIES_MIN_PARTS}–${SERIES_MAX_PARTS} клипов подряд, каждый кончается на самом интересном, до ответа, чтобы зритель пошёл искать продолжение у тебя в профиле. Серии идут без пропусков: следующий клип начинается там, где кончился предыдущий. Работает по расшифровке речи: картинку ИИ не видит.`}
               />
             </span>
-            <div className="seg" role="radiogroup" aria-label="Сколько клипов">
+            <div className="seg" role="radiogroup" aria-label="Режим нарезки">
+              <button role="radio" aria-checked={!series} className={series ? '' : 'on'} onClick={() => setS({ ...s, series: false })} disabled={p.busy}>
+                Мини-сюжеты
+              </button>
+              <button role="radio" aria-checked={series} className={series ? 'on' : ''} onClick={() => setS({ ...s, series: true })} disabled={p.busy}>
+                Серии
+              </button>
+            </div>
+          </div>
+          <div className="insp-row">
+            <span>
+              {series ? 'Сколько серий' : 'Сколько клипов'}
+              <InfoTip
+                text={
+                  series
+                    ? `Серия — цепочка из ${SERIES_MIN_PARTS}–${SERIES_MAX_PARTS} клипов одной истории. Авто: ИИ сам решит, сколько серий. Берёт только сильные (оценка ${SERIES_AUTO_SCORE}+ из 10), не больше ${cap}. Своё число: возьмутся лучшие, столько, сколько попросишь.`
+                    : `Авто: ИИ сам решит, сколько. Берёт только сильные моменты (оценка ${AUTO_MIN_SCORE}+ из 10), не больше ${cap}. Слабых не добавит: если сильных нет, скажет. Своё число: возьмутся лучшие из найденных, столько, сколько попросишь.`
+                }
+              />
+            </span>
+            <div className="seg" role="radiogroup" aria-label={series ? 'Сколько серий' : 'Сколько клипов'}>
               <button role="radio" aria-checked={s.auto} className={s.auto ? 'on' : ''} onClick={() => setS({ ...s, auto: true })} disabled={p.busy}>
                 Авто
               </button>
@@ -142,25 +197,42 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
           </div>
           {!s.auto && (
             <label className="insp-row">
-              <span>Число клипов</span>
-              <input type="number" min={1} max={20} value={s.count} onChange={(e) => setS({ ...s, count: Number(e.target.value) })} disabled={p.busy} />
+              <span>{series ? 'Число серий' : 'Число клипов'}</span>
+              <input type="number" min={1} max={series ? 10 : 20} value={s.count} onChange={(e) => setS({ ...s, count: Number(e.target.value) })} disabled={p.busy} />
             </label>
           )}
-          <div className="insp-row">
-            <span>
-              Длина
-              <InfoTip text={`Свои рамки: клип длится от и до заданных секунд. ИИ решает: клип длится, сколько длится мысль, от ${FREE_MIN} с до ${FREE_MAX / 60} мин.`} />
-            </span>
-            <div className="seg" role="radiogroup" aria-label="Длина клипов">
-              <button role="radio" aria-checked={!s.freeLength} className={s.freeLength ? '' : 'on'} onClick={() => setS({ ...s, freeLength: false })} disabled={p.busy}>
-                Свои рамки
-              </button>
-              <button role="radio" aria-checked={s.freeLength} className={s.freeLength ? 'on' : ''} onClick={() => setS({ ...s, freeLength: true })} disabled={p.busy}>
-                ИИ решает
-              </button>
+          {series && (
+            <>
+              <label className="insp-row">
+                <span>
+                  Часть от, с
+                  <InfoTip text="Длина одного клипа серии. ИИ может выйти за пределы на несколько секунд, но клип сильно длиннее или короче отбрасывается, и серия обрывается на нём." />
+                </span>
+                <input type="number" min={20} max={170} value={s.sMin} onChange={(e) => setS({ ...s, sMin: Number(e.target.value) })} disabled={p.busy} />
+              </label>
+              <label className="insp-row">
+                <span>Часть до, с</span>
+                <input type="number" min={25} max={180} value={s.sMax} onChange={(e) => setS({ ...s, sMax: Number(e.target.value) })} disabled={p.busy} />
+              </label>
+            </>
+          )}
+          {!series && (
+            <div className="insp-row">
+              <span>
+                Длина
+                <InfoTip text={`Свои рамки: клип длится от и до заданных секунд. ИИ решает: клип длится, сколько длится мысль, от ${FREE_MIN} с до ${FREE_MAX / 60} мин.`} />
+              </span>
+              <div className="seg" role="radiogroup" aria-label="Длина клипов">
+                <button role="radio" aria-checked={!s.freeLength} className={s.freeLength ? '' : 'on'} onClick={() => setS({ ...s, freeLength: false })} disabled={p.busy}>
+                  Свои рамки
+                </button>
+                <button role="radio" aria-checked={s.freeLength} className={s.freeLength ? 'on' : ''} onClick={() => setS({ ...s, freeLength: true })} disabled={p.busy}>
+                  ИИ решает
+                </button>
+              </div>
             </div>
-          </div>
-          {!s.freeLength && (
+          )}
+          {!series && !s.freeLength && (
             <>
               <label className="insp-row">
                 <span>Длина от, с</span>
@@ -228,7 +300,7 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
             </button>
           ) : (
             <button className="btn primary" onClick={run} disabled={noKey || (recognized && words.length === 0)}>
-              Найти моменты
+              {series ? 'Найти серии' : 'Найти моменты'}
             </button>
           )}
         </div>

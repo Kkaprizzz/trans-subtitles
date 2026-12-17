@@ -17,6 +17,7 @@ import {
 } from './clips.ts'
 import { coldViewerSystem, coldViewerUser, retryPrompt, systemPrompt, userPrompt, type ChatMessage } from './clipsPrompt.ts'
 import { askJson, dropOverlaps, genreSample, genreSystem, mergeNeighbours, packBatches, parseGenre, rankCandidates, repairClips, type Genre } from './clipsJudge.ts'
+import { runSeries, type SeriesInfo } from './clipsSeries.ts'
 import type { Word } from './types.ts'
 
 export interface ChatReply {
@@ -45,6 +46,8 @@ export interface AnalyzeOpts extends Partial<FinalizeOpts> {
   judgeChars?: number
   /** жанр известен заранее (тесты); иначе его определит ИИ */
   genre?: Genre
+  /** режим «Серии»: цепочки роликов подряд, каждый кончается на крючке (см. clipsSeries.ts); maxClips — число цепочек */
+  series?: boolean
 }
 
 /** Окна для моделей без лимита токенов в минуту: около получаса речи на запрос, чтобы ИИ читал внимательно. */
@@ -84,6 +87,8 @@ export interface AnalyzeResult {
   notes: Record<number, string>
   /** что сделал строгий отбор (только при judge) */
   judge?: JudgeInfo
+  /** что нашёл режим «Серии» (только при series) */
+  series?: SeriesInfo
 }
 
 export interface JudgeInfo {
@@ -139,6 +144,35 @@ export async function analyzeClips(
   const fin = { ...FINALIZE_DEFAULTS, ...opts }
   const segments = buildSegments(words, undefined, fin.runs)
   const windows = buildWindows(segments, { ...WINDOW_DEFAULTS, ...opts.windows })
+  if (opts.series) {
+    const usage = { prompt: 0, completion: 0 }
+    const warnings: string[] = []
+    const stats: FinalizeStats = emptyStats()
+    const r = await runSeries({
+      words,
+      segments,
+      windows,
+      chat,
+      strongChat: opts.strongChat,
+      minDur: fin.minDur,
+      maxDur: fin.maxDur,
+      maxChains: fin.maxClips,
+      auto: opts.auto === true,
+      maxPerWindow: opts.maxPerWindow,
+      judgeChars: opts.judgeChars ?? JUDGE_CHARS,
+      leadPad: fin.leadPad,
+      tailPad: fin.tailPad,
+      maxOverlap: fin.maxOverlap,
+      mediaDuration: fin.mediaDuration,
+      runs: fin.runs,
+      usage,
+      warnings,
+      stats,
+      onProgress,
+      isCancelled
+    })
+    return { clips: r.clips, segments, windows: windows.length, usage, warnings, proposed: r.proposed, stats, notes: {}, series: r.info }
+  }
   const judge = opts.judge === true
   // строгий отбор: сперва щедрый список кандидатов (втрое больше нужного), потом сравнение и сокращение
   const pool = judge ? Math.min(POOL_MAX, fin.maxClips * 3) : fin.maxClips

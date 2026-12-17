@@ -8,6 +8,7 @@ import { Readable } from 'node:stream'
 // «Trans Subtitles»: Electron берёт папку от productName. Чужой --user-data-dir (тесты) не трогаем.
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'Trans Subtitles'))
 import { CUSTOM_EXT } from '../shared/fonts'
+import { autoSeriesCap } from '../shared/clipsSeries'
 import { analyzeClips, autoClipCap, CLOUD_WINDOWS, JUDGE_CHARS, windowCharsForTpm } from '../shared/clipsAnalyze'
 import { slug } from '../shared/cut'
 import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExportRequest, type ExportRequest, type MediaInfo, type ModelId, type ProgressEvent } from '../shared/types'
@@ -646,7 +647,8 @@ function registerIpc(): void {
     const auto = req.count === null
     // «Авто»: потолок по длине того, что видит ИИ (без вырезанного), не меньше трёх
     const span = runs && runs.length > 0 ? runs.reduce((n, r) => n + r.end - r.start, 0) : req.words[req.words.length - 1].end - req.words[0].start
-    const count = auto ? autoClipCap(span) : Math.round(num(req.count, 1, 50, 'Число клипов'))
+    const series = req.series === true
+    const count = auto ? (series ? autoSeriesCap(span) : autoClipCap(span)) : Math.round(num(req.count, 1, series ? 10 : 50, series ? 'Число цепочек' : 'Число клипов'))
     const ai = await resolveAi()
     analyzeAbort = new AbortController()
     const signal = analyzeAbort.signal
@@ -671,11 +673,12 @@ function registerIpc(): void {
           maxPerWindow: ai.tpm ? 12 : 40,
           runs,
           auto,
-          freeLength: req.freeLength === true,
+          freeLength: !series && req.freeLength === true,
+          series,
           mediaDuration: runs ? undefined : Number(req.mediaDuration) || undefined,
-          coldViewer: true,
+          coldViewer: !series,
           // строгий отбор: сравнение кандидатов, склейка соседних клипов, починка краёв; модель думает дольше
-          judge: true,
+          judge: !series,
           judgeChars: ai.tpm ? windowCharsForTpm(ai.tpm, maxTokens) : JUDGE_CHARS,
           strongChat: (m) => chat(ai.cfg, m, { signal, maxTokens, extra: strongExtra, retries: 6, timeoutMs: 600_000 })
         },
@@ -685,16 +688,19 @@ function registerIpc(): void {
             value: p.done / p.total,
             label:
               p.stage === 'judge'
-                ? 'ИИ сравнивает моменты между собой'
+                ? series ? 'ИИ сравнивает серии между собой' : 'ИИ сравнивает моменты между собой'
                 : p.stage === 'check'
                   ? 'ИИ проверяет, понятны ли клипы без контекста'
                   : p.stage === 'fix'
                     ? 'ИИ поправляет начало и конец клипов'
-                    : `ИИ ищет моменты: часть ${p.done} из ${p.total}`
+                    : series
+                      ? `ИИ ищет серии: часть ${p.done} из ${p.total}`
+                      : `ИИ ищет моменты: часть ${p.done} из ${p.total}`
           }),
         () => signal.aborted
       )
-      return { clips: res.clips, warnings: res.warnings, proposed: res.proposed, weak: res.stats.weak, cap: count, notes: res.notes, usage: res.usage, seconds: (Date.now() - started) / 1000 }
+      const seriesOut = res.series ? { chains: res.series.kept, weak: res.series.weak, proposed: res.series.proposed } : undefined
+      return { clips: res.clips, warnings: res.warnings, proposed: res.proposed, weak: res.stats.weak, cap: count, notes: res.notes, usage: res.usage, seconds: (Date.now() - started) / 1000, series: seriesOut }
     } finally {
       analyzeAbort = null
     }
