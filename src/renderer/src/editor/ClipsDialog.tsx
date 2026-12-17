@@ -6,6 +6,7 @@ import { mediaOf, neededRanges, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
 import { fmtTime } from '../format'
 import { CANVASES } from './Inspector'
+import InfoTip from './InfoTip'
 
 export interface ClipsParams {
   /** null — «Авто»: ИИ сам решает, сколько (только сильные) */
@@ -107,7 +108,7 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
 
   return (
     <div className="modal-back" onPointerDown={(e) => e.target === e.currentTarget && !p.busy && p.onClose()}>
-      <div className="modal" role="dialog" aria-label="Нарезка">
+      <div className="modal clips-dialog" role="dialog" aria-label="Нарезка">
         <div className="pane-head">
           <span>Нарезка</span>
           <button className="btn icon small" onClick={p.onClose} disabled={p.busy} aria-label="Закрыть">
@@ -115,11 +116,21 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
           </button>
         </div>
         <div className="modal-body">
-          <p>
-            ИИ найдёт в видео «{media?.name ?? '—'}» ({fmtTime(p.source.duration)}{pieces > 1 ? `, кусков: ${pieces}` : ''}) самые цельные моменты и поставит рамки на строку «Клипы». Вырезанное ИИ не видит. Границы встанут по словам, края можно поправить.
+          <p className="clips-title">
+            <span>«{media?.name ?? '—'}»</span>
+            <span className="keep">
+              · {fmtTime(p.source.duration)}
+              {pieces > 1 ? ` · кусков: ${pieces}` : ''}
+            </span>
+            <InfoTip text="ИИ найдёт в видео самые цельные моменты и поставит рамки на строку «Клипы». Вырезанное ИИ не видит. Границы встанут по словам, края можно поправить." />
           </p>
           <div className="insp-row">
-            <span>Сколько клипов</span>
+            <span>
+              Сколько клипов
+              <InfoTip
+                text={`Авто: ИИ сам решит, сколько. Берёт только сильные моменты (оценка ${AUTO_MIN_SCORE}+ из 10), не больше ${cap}. Слабых не добавит: если сильных нет, скажет. Своё число: возьмутся лучшие из найденных, столько, сколько попросишь.`}
+              />
+            </span>
             <div className="seg" role="radiogroup" aria-label="Сколько клипов">
               <button role="radio" aria-checked={s.auto} className={s.auto ? 'on' : ''} onClick={() => setS({ ...s, auto: true })} disabled={p.busy}>
                 Авто
@@ -129,16 +140,17 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
               </button>
             </div>
           </div>
-          {s.auto ? (
-            <p className="hint">ИИ сам решит, сколько: только сильные моменты (оценка {AUTO_MIN_SCORE}+ из 10), не больше {cap}. Слабых не добавит — если сильных нет, скажет.</p>
-          ) : (
+          {!s.auto && (
             <label className="insp-row">
               <span>Число клипов</span>
               <input type="number" min={1} max={20} value={s.count} onChange={(e) => setS({ ...s, count: Number(e.target.value) })} disabled={p.busy} />
             </label>
           )}
           <div className="insp-row">
-            <span>Длина</span>
+            <span>
+              Длина
+              <InfoTip text={`Свои рамки: клип длится от и до заданных секунд. ИИ решает: клип длится, сколько длится мысль, от ${FREE_MIN} с до ${FREE_MAX / 60} мин.`} />
+            </span>
             <div className="seg" role="radiogroup" aria-label="Длина клипов">
               <button role="radio" aria-checked={!s.freeLength} className={s.freeLength ? '' : 'on'} onClick={() => setS({ ...s, freeLength: false })} disabled={p.busy}>
                 Свои рамки
@@ -148,9 +160,7 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
               </button>
             </div>
           </div>
-          {s.freeLength ? (
-            <p className="hint">Клип длится, сколько длится мысль: от {FREE_MIN} с до {FREE_MAX / 60} мин.</p>
-          ) : (
+          {!s.freeLength && (
             <>
               <label className="insp-row">
                 <span>Длина от, с</span>
@@ -176,11 +186,13 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
             <div className="clips-mode" role="radiogroup" aria-label="Что делать со старыми рамками">
               <label className="check">
                 <input type="radio" name="cm" checked={!replace} onChange={() => setReplace(false)} disabled={p.busy} />
-                <span>Добавить к текущим (пересекающиеся пропущу)</span>
+                <span>Добавить</span>
+                <InfoTip text="Новые рамки добавятся к текущим. Те, что пересекаются со старыми, будут пропущены." />
               </label>
               <label className="check">
                 <input type="radio" name="cm" checked={replace} onChange={() => setReplace(true)} disabled={p.busy} />
-                <span>Заменить: старые рамки этого видео удалятся вместе с правками</span>
+                <span>Заменить</span>
+                <InfoTip text="Старые рамки этого видео удалятся вместе с правками, на их место встанут новые." />
               </label>
             </div>
           )}

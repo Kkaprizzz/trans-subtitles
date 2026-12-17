@@ -3611,3 +3611,81 @@ textarea {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* --- значок «i» с подсказкой --- */
+.info-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0 0 0 4px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+  vertical-align: middle;
+  cursor: help;
+  transition: color var(--t-fast) var(--ease);
+}
+.info-btn:hover,
+.info-btn:focus-visible {
+  color: var(--ink);
+}
+.info-tip {
+  position: fixed;
+  z-index: 200;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--panel-3);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+  pointer-events: none;
+  visibility: hidden;
+}
+.info-tip[data-ready] {
+  visibility: visible;
+  animation: info-tip-in var(--t-fast) var(--ease);
+}
+@keyframes info-tip-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .info-tip[data-ready] {
+    animation: none;
+  }
+}
+
+/* окно «Нарезка»: подпись строки с «i» не переносится */
+.modal.clips-dialog .insp-row {
+  grid-template-columns: 140px minmax(0, 1fr) auto;
+}
+.modal.clips-dialog .insp-row > span:first-child {
+  white-space: nowrap;
+}
+.clips-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--ink-2);
+}
+.clips-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clips-title > span.keep {
+  flex: none;
+  margin-left: 6px;
+}
+.clips-mode .check {
+  align-items: center;
+}
