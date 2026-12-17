@@ -349,6 +349,28 @@ export const FINALIZE_DEFAULTS: FinalizeOpts = {
   maxOverlap: 0.3
 }
 
+/**
+ * Границы клипа по его первому и последнему слову: запас до первого слова и после последнего, не заходя на соседние слова,
+ * за край участка таймлайна и за длину файла.
+ */
+export function padBounds(
+  words: Word[],
+  firstWord: number,
+  lastWord: number,
+  o: Pick<FinalizeOpts, 'leadPad' | 'tailPad' | 'mediaDuration'>,
+  run: Run | null
+): { start: number; end: number } {
+  const prev = words[firstWord - 1]
+  const next = words[lastWord + 1]
+  const start = round3(Math.max(prev ? prev.end + 0.02 : 0, run ? run.start : 0, words[firstWord].start - o.leadPad))
+  let end = words[lastWord].end + o.tailPad
+  if (next) end = Math.min(end, next.start - 0.02)
+  if (o.mediaDuration !== undefined) end = Math.min(end, o.mediaDuration)
+  if (run) end = Math.min(end, run.end)
+  end = round3(Math.max(end, words[lastWord].end))
+  return { start, end }
+}
+
 /** Сколько кандидатов отсеяно и почему — для отладки промпта и сравнения моделей. */
 export interface FinalizeStats {
   tooLong: number
@@ -416,14 +438,7 @@ export function finalizeClips(
       continue
     }
 
-    const prev = words[firstWord - 1]
-    const next = words[lastWord + 1]
-    const start = round3(Math.max(prev ? prev.end + 0.02 : 0, run ? run.start : 0, words[firstWord].start - o.leadPad))
-    let end = words[lastWord].end + o.tailPad
-    if (next) end = Math.min(end, next.start - 0.02)
-    if (o.mediaDuration !== undefined) end = Math.min(end, o.mediaDuration)
-    if (run) end = Math.min(end, run.end)
-    end = round3(Math.max(end, words[lastWord].end))
+    const { start, end } = padBounds(words, firstWord, lastWord, o, run)
 
     // вставка только по найденной цитате: по краю реплики она легла бы посреди фразы
     let overlayAt: number | null = null

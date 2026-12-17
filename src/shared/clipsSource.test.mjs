@@ -33,7 +33,7 @@ const V = (path, duration) => ({ path, name: path, duration, hasVideo: true, has
 
 // --- «Авто»: потолок, просьба к ИИ, отсев слабых ---
 {
-  assert.equal(autoClipCap(85 * 60), 21)
+  assert.equal(autoClipCap(85 * 60), 15, 'не больше 15')
   assert.equal(autoClipCap(5 * 60), 3, 'не меньше трёх')
   assert.equal(perWindowCount(20, 1), 30, 'больше 12 на одно окно')
   assert.ok(/score 7 и выше/.test(userPrompt({ index: 0, firstSeg: 0, lastSeg: 1, text: 'x', chars: 1 }, 1, 21, true)))

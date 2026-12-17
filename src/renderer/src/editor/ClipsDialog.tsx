@@ -1,6 +1,6 @@
 /** Окошко «Нарезка»: сколько клипов и какой длины, оценка расхода, ход работы и ошибки. */
 import { useEffect, useMemo, useState } from 'react'
-import { AUTO_MIN_SCORE, autoClipCap, estimateRun } from '../../../shared/clipsAnalyze'
+import { AUTO_MIN_SCORE, autoClipCap, CLOUD_WINDOWS, estimateRun } from '../../../shared/clipsAnalyze'
 import { shownItems, sourceWords, type ClipsSource } from '../../../shared/clipsSource'
 import { mediaOf, neededRanges, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
@@ -77,7 +77,7 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
   const jobs = useMemo(() => neededRanges(p.project, shown), [p.project, shown])
   const recognized = jobs.length === 0
   const words = useMemo(() => sourceWords(p.project, p.source), [p.project, p.source])
-  const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { runs: p.source.runs, windows: { maxChars: 400_000, overlapChars: 4000 } }) : null), [recognized, words, p.source.runs])
+  const est = useMemo(() => (recognized && words.length > 0 ? estimateRun(words, { runs: p.source.runs, windows: CLOUD_WINDOWS }) : null), [recognized, words, p.source.runs])
   const cap = autoClipCap(p.source.duration)
   const pieces = shown.length
 

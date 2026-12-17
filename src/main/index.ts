@@ -8,7 +8,7 @@ import { Readable } from 'node:stream'
 // «Trans Subtitles»: Electron берёт папку от productName. Чужой --user-data-dir (тесты) не трогаем.
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', join(app.getPath('appData'), 'Trans Subtitles'))
 import { CUSTOM_EXT } from '../shared/fonts'
-import { analyzeClips, autoClipCap, windowCharsForTpm } from '../shared/clipsAnalyze'
+import { analyzeClips, autoClipCap, CLOUD_WINDOWS, JUDGE_CHARS, windowCharsForTpm } from '../shared/clipsAnalyze'
 import { slug } from '../shared/cut'
 import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExportRequest, type ExportRequest, type MediaInfo, type ModelId, type ProgressEvent } from '../shared/types'
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
@@ -654,19 +654,43 @@ function registerIpc(): void {
     const maxTokens = ai.tpm ? 2500 : 32_000
     const windows = ai.tpm
       ? { maxChars: windowCharsForTpm(ai.tpm, maxTokens), overlapChars: 1500 }
-      : { maxChars: 400_000, overlapChars: 4000 }
+      : CLOUD_WINDOWS
+    // у сравнения и починки модель думает дольше, чем при поиске (если провайдер это умеет)
+    const strongExtra = ai.extra && 'reasoning_effort' in ai.extra ? { ...ai.extra, reasoning_effort: 'high' } : ai.extra
     const started = Date.now()
     send({ stage: 'ai', value: 0.02, label: 'ИИ читает расшифровку…' })
     try {
       const res = await analyzeClips(
         req.words,
         (m) => chat(ai.cfg, m, { signal, maxTokens, extra: ai.extra, retries: 6 }),
-        { windows, minDur, maxDur, maxClips: count, maxPerWindow: ai.tpm ? 12 : 40, runs, auto, freeLength: req.freeLength === true, mediaDuration: runs ? undefined : Number(req.mediaDuration) || undefined, coldViewer: true },
+        {
+          windows,
+          minDur,
+          maxDur,
+          maxClips: count,
+          maxPerWindow: ai.tpm ? 12 : 40,
+          runs,
+          auto,
+          freeLength: req.freeLength === true,
+          mediaDuration: runs ? undefined : Number(req.mediaDuration) || undefined,
+          coldViewer: true,
+          // строгий отбор: сравнение кандидатов, склейка соседних клипов, починка краёв; модель думает дольше
+          judge: true,
+          judgeChars: ai.tpm ? windowCharsForTpm(ai.tpm, maxTokens) : JUDGE_CHARS,
+          strongChat: (m) => chat(ai.cfg, m, { signal, maxTokens, extra: strongExtra, retries: 6, timeoutMs: 600_000 })
+        },
         (p) =>
           send({
             stage: 'ai',
-            value: p.stage === 'check' ? 1 : p.done / p.total,
-            label: p.stage === 'check' ? 'ИИ проверяет, понятны ли клипы без контекста' : `ИИ ищет моменты: часть ${p.done} из ${p.total}`
+            value: p.done / p.total,
+            label:
+              p.stage === 'judge'
+                ? 'ИИ сравнивает моменты между собой'
+                : p.stage === 'check'
+                  ? 'ИИ проверяет, понятны ли клипы без контекста'
+                  : p.stage === 'fix'
+                    ? 'ИИ поправляет начало и конец клипов'
+                    : `ИИ ищет моменты: часть ${p.done} из ${p.total}`
           }),
         () => signal.aborted
       )
