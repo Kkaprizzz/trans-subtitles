@@ -147,15 +147,18 @@ export function clipsFromSource(
   cands: ClipCandidate[],
   notes: Record<number, string> = {},
   canvas: { w: number; h: number } | null = null
-): { clips: Clip[]; dropped: number } {
+): { clips: Clip[]; dropped: number; chainOf: number[] } {
   const mapped: ClipCandidate[] = []
   const wanted = new Map<number, { start: number; end: number }>()
+  /** цепочки («Серии»), у которых хоть одна часть не встала: остальные части без неё не нужны */
+  const broken = new Set<number>()
   let dropped = 0
   for (const c of cands) {
     const s = toSource(src, c.start, 'start')
     const e = toSource(src, c.end, 'end')
     if (s === null || e === null || e - s < 1) {
       dropped++
+      if (c.chain !== undefined) broken.add(c.chain)
       continue
     }
     mapped.push({ ...c, start: s, end: e })
@@ -163,11 +166,20 @@ export function clipsFromSource(
   }
   const built = fromCandidates(src.mediaId, mapped, notes, canvas)
   const clips: Clip[] = []
+  const chainOf: number[] = []
   built.forEach((clip, k) => {
     const want = wanted.get(mapped[k].id)
     const at = placement(p, clip)
-    if (!want || !at || Math.abs(at.start - want.start) > 0.3 || Math.abs(at.end - want.end) > 0.3) dropped++
-    else clips.push(clip)
+    if (!want || !at || Math.abs(at.start - want.start) > 0.3 || Math.abs(at.end - want.end) > 0.3) {
+      dropped++
+      if (mapped[k].chain !== undefined) broken.add(mapped[k].chain as number)
+    } else {
+      clips.push(clip)
+      chainOf.push(mapped[k].chain ?? -1)
+    }
   })
-  return { clips, dropped }
+  if (broken.size === 0) return { clips, dropped, chainOf }
+  // серия с дырой хуже её отсутствия: оставшиеся части выбрасываем вместе с упавшими
+  const whole = clips.filter((_, k) => !broken.has(chainOf[k]))
+  return { clips: whole, dropped: dropped + clips.length - whole.length, chainOf: chainOf.filter((ch) => !broken.has(ch)) }
 }

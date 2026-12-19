@@ -433,11 +433,11 @@ export async function runSeries(c: SeriesCtx): Promise<SeriesOut> {
   const kept = strong.slice(0, c.maxChains).sort((a, b) => a.start - b.start)
   info.kept = kept.length
   const clips: ClipCandidate[] = []
-  for (const ch of kept) {
+  for (const [n, ch] of kept.entries()) {
     for (const p of ch.parts) {
       const { cliff, ...clipFields } = p
       void cliff
-      clips.push({ ...clipFields, score: ch.score, id: clips.length })
+      clips.push({ ...clipFields, score: ch.score, id: clips.length, chain: n })
     }
   }
   return { clips, proposed: raws.length, info }

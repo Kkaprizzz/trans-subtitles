@@ -318,6 +318,8 @@ export interface ClipCandidate {
   overlayAt: number | null
   /** цитату ИИ не нашли — граница взята по краю реплики и может резать фразу */
   approx: boolean
+  /** режим «Серии»: номер цепочки, в которую входит клип (части одной цепочки ставятся только вместе) */
+  chain?: number
 }
 
 export interface FinalizeOpts {

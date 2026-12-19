@@ -17,7 +17,7 @@ import type { EffectType } from '../../../shared/effects'
 import { clipsFromSource, clipsSource, shownItems, sourceWords } from '../../../shared/clipsSource'
 import { AUTO_MIN_SCORE } from '../../../shared/clipsAnalyze'
 import { SERIES_AUTO_SCORE } from '../../../shared/clipsSeries'
-import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
+import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, clashingClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
   addMarker,
@@ -1436,13 +1436,27 @@ export default function Editor(p: Props): React.JSX.Element {
       if (!mounted.current) return
       let next = applyAll(mainRef.current, results)
       const now = clipsSource(next, src.items.map((i) => i.id)) ?? src
-      const { clips: found, dropped } = clipsFromSource(next, now, res.clips, res.notes, o.canvas)
+      const built = clipsFromSource(next, now, res.clips, res.notes, o.canvas)
+      const dropped = built.dropped
+      let found = built.clips
+      let chainOf = built.chainOf
+      // «Серии» поверх старых рамок: серия встаёт целиком или не встаёт совсем, без дыры в нумерации
+      let skippedChains = 0
+      if (o.series && !o.replace) {
+        const clash = new Set(clashingClips(next, now.mediaId, found, false).map((c) => c.id))
+        const bad = new Set(built.chainOf.filter((_, k) => clash.has(found[k].id)))
+        skippedChains = bad.size
+        chainOf = chainOf.filter((ch) => !bad.has(ch))
+        found = found.filter((_, k) => !bad.has(built.chainOf[k]))
+      }
       if (found.length === 0) {
         // распознанные слова всё равно сохраняем: второй раз распознавать не придётся
         if (results.length > 0) commitMain(next)
         saved = true
         const why = o.series
-          ? o.count === null && res.series && res.series.weak > 0
+          ? skippedChains > 0
+            ? `Все найденные серии пересекаются со старыми рамками (${skippedChains}). Выбери «Заменить» или удали старые рамки`
+            : o.count === null && res.series && res.series.weak > 0
             ? `ИИ не нашёл сильных серий: ${res.series.weak} из ${res.series.proposed} предложенных слабее ${SERIES_AUTO_SCORE} из 10. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
             : `ИИ не нашёл подходящих серий${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину части или режим`
           : o.count === null && res.weak > 0
@@ -1464,10 +1478,11 @@ export default function Editor(p: Props): React.JSX.Element {
       const extra = [
         o.count === null && !o.series ? `сильных из ${res.proposed} предложенных` : '',
         added.length < found.length ? `пересеклись со старыми: ${found.length - added.length}` : '',
+        skippedChains > 0 ? `серий пропущено, пересеклись со старыми: ${skippedChains}` : '',
         dropped ? `не встали на таймлайн: ${dropped}` : '',
         res.warnings.length ? 'часть ответов ИИ не разобрана' : ''
       ].filter(Boolean)
-      flash(`${o.series && res.series ? `Найдено серий: ${res.series.chains}, рамок` : 'Найдено рамок'}: ${added.length}${extra.length ? ` (${extra.join(', ')})` : ''}`)
+      flash(`${o.series ? `Найдено серий: ${new Set(chainOf).size}, рамок` : 'Найдено рамок'}: ${added.length}${extra.length ? ` (${extra.join(', ')})` : ''}`)
     } catch (e) {
       const msg = clean(e)
       if (mounted.current) {

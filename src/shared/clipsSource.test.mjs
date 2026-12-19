@@ -4,7 +4,7 @@ import { buildSegments, finalizeClips } from './clips.ts'
 import { analyzeClips, autoClipCap, perWindowCount } from './clipsAnalyze.ts'
 import { userPrompt, systemPrompt } from './clipsPrompt.ts'
 import { clipsFromSource, clipsSource, shownItems, sourceWords, toSource } from './clipsSource.ts'
-import { addClip, clipLengthIn, cropToFrame, fromCandidates, moveClipBy, openClipScene, placement, putClips, setClipEdge } from './cut.ts'
+import { addClip, clashingClips, clipLengthIn, cropToFrame, fromCandidates, moveClipBy, openClipScene, placement, putClips, setClipEdge } from './cut.ts'
 import { addMedia, addTrackOf, insertMedia, newProject } from './project.ts'
 import { DEFAULT_FRAME, fitSize } from './frame.ts'
 
@@ -209,6 +209,25 @@ const [pod, other] = p.media.map((m) => m.id)
   const src = clipsSource(p, [])
   const r = clipsFromSource(p, src, [{ id: 1, start: 495, end: 520, score: 8, title: 'x', reason: '', description: '', hashtags: [], approx: false, overlayAt: null }])
   assert.equal(r.clips.length, 1, 'клип через «наезд» встал на таймлайн')
+}
+
+// --- «Серии»: цепочка встаёт целиком или не встаёт вовсе ---
+{
+  let p = newProject('t')
+  const m = addMedia(p, V('/a.mp4', 1000))
+  p = insertMedia(m.p, m.id, 0).p
+  const src = clipsSource(p, [])
+  const c = (id, start, end, chain) => ({ id, start, end, score: 8, title: `ч${id}`, reason: '', description: '', hashtags: [], approx: false, overlayAt: null, chain })
+  // цепочка 0 целиком на месте; у цепочки 1 вторая часть за концом файла, первая встаёт, но без неё не нужна
+  const r = clipsFromSource(p, src, [c(0, 10, 40, 0), c(1, 40, 70, 0), c(2, 100, 130, 1), c(3, 2000, 2030, 1), c(4, 300, 330)])
+  assert.deepEqual(r.clips.map((x) => x.title), ['ч0', 'ч1', 'ч4'], 'оборванная цепочка выброшена целиком, одиночный клип остался')
+  assert.deepEqual(r.chainOf, [0, 0, -1])
+  assert.equal(r.dropped, 2, 'упавшая часть и её соседка по цепочке')
+  // пересечение со старой рамкой: пропускаются именно те рамки, которые putClips не добавил бы
+  const old = putClips(p, m.id, r.clips.slice(0, 1), false)
+  const clash = clashingClips(old, m.id, r.clips, false)
+  assert.deepEqual(clash.map((x) => x.title), ['ч0'])
+  assert.equal(clashingClips(old, m.id, r.clips, true).length, 0, 'при замене старые рамки файла не в счёт')
 }
 
 console.log('clipsSource.ts, режим «Авто», клипы: все проверки прошли')

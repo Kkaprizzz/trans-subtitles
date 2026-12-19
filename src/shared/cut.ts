@@ -286,10 +286,16 @@ export function deleteClip(p: Project, id: string): Project {
  */
 export function putClips(p: Project, mediaId: string, add: Clip[], replace: boolean): Project {
   const base = replace ? p.clips.filter((c) => c.mediaId !== mediaId) : p.clips
-  const kept = [...base]
-  const NEAR = 0.1
-  for (const c of add) if (!base.some((k) => sameFile(k, c) && c.start < k.end - NEAR && k.start < c.end - NEAR)) kept.push(c)
+  const clash = new Set(clashingClips(p, mediaId, add, replace).map((c) => c.id))
+  const kept = [...base, ...add.filter((c) => !clash.has(c.id))]
   return { ...p, clips: kept.sort((a, b) => (a.mediaId === b.mediaId ? a.start - b.start : 0)) }
+}
+
+/** Какие из новых рамок putClips пропустит: они пересекаются с уже стоящими (при замене старые рамки файла не в счёт). */
+export function clashingClips(p: Project, mediaId: string, add: Clip[], replace: boolean): Clip[] {
+  const base = replace ? p.clips.filter((c) => c.mediaId !== mediaId) : p.clips
+  const NEAR = 0.1
+  return add.filter((c) => base.some((k) => sameFile(k, c) && c.start < k.end - NEAR && k.start < c.end - NEAR))
 }
 
 /**
