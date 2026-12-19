@@ -21,7 +21,7 @@ export const SERIES_MAX_PARTS = 5
 export const AUTO_MAX_SERIES = 6
 export const autoSeriesCap = (seconds: number): number => Math.min(AUTO_MAX_SERIES, Math.max(2, Math.floor(seconds / 1200)))
 /** Оценка, начиная с которой цепочка считается сильной («Авто»). */
-export const SERIES_AUTO_SCORE = 7
+export const SERIES_AUTO_SCORE = 6
 /** Насколько часть может выйти за лимиты длины, с. */
 const TOLERANCE = 8
 /** Общий список цепочек, из которого строгое сравнение выберет лучшие. */
@@ -41,6 +41,7 @@ export const seriesSystem = (minDur: number, maxDur: number): string => `Ты м
 - Не заканчивай часть на выводе, итоге, финальной шутке, благодарности, прощании или вялой фразе: там зрителю нечего искать дальше.
 - Каждая следующая часть должна начинаться интересно (ответ, поворот, новый удар), а не с болтовни: подбирай конец предыдущей так, чтобы после него шла сильная фраза.
 - Длина каждой части от ${minDur} до ${maxDur} секунд по таймкодам кусков. Частей от ${SERIES_MIN_PARTS} до ${SERIES_MAX_PARTS}; сначала реши, сколько частей даёт история, и не растягивай слабое.
+- Вся цепочка — ОДНА история, один спор или одна тема от начала до конца. Не склеивай в цепочку разные вопросы, разные шутки или номера, разные сюжеты: если часть начинается с нового вопроса, нового гостя или новой темы, это уже другая цепочка (или конец этой). Нет истории, которая тянется на несколько частей, — не предлагай цепочку.
 - Цепочки не пересекаются между собой.
 
 Не выбирай: представление гостей, рекламные интеграции, организационные фразы, подводки, пустую болтовню.
@@ -72,7 +73,7 @@ export const seriesRankSystem = (): string => `Ты строгий редакт�
 - начало первой части (первые две-три фразы): цепляет ли с первой секунды, ясно ли без контекста, о чём и о ком речь; пустые слова, приветствие или отсылка к неизвестному — слабо;
 - конец каждой части: остаётся ли вопрос, ответ на который очень хочется узнать; если часть кончается итогом, выводом, шуткой-развязкой, прощанием или просто вяло — слабо;
 - начало каждой следующей части: сразу сильное, а не болтовня;
-- сама история: стоит ли идти за продолжением.
+- сама история: стоит ли идти за продолжением; все части должны быть про одно и то же, а цепочка из разных вопросов, шуток или сюжетов подряд не получает больше 4.
 
 Шкала жёсткая, оценки ставь с разбросом:
 - 9–10: исключительное, смотрят всё подряд и идут искать продолжение; на десять цепочек не больше одной такой;
@@ -335,6 +336,145 @@ export async function rankChains(words: Word[], chains: Chain[], chat: Chat, bud
 
 // --- весь режим ---
 
+// --- начало первой части: «холодный зритель» и починка ---
+
+export const seriesStartSystem = (): string => `Ты зритель, который листает ленту коротких видео. Ты не слышал остального видео и не знаешь его участников. Тебе показывают первые фразы первого ролика каждой серии (машинная расшифровка, без знаков препинания). Для каждой серии реши, зацепит ли такое начало с первой секунды и понятно ли оно без контекста.
+
+Проблемы, которые нужно ловить: из начала не ясно, о чём и о ком речь; фраза ссылается на то, чего не было в ролике («она говорит», «этот человек», «как я уже сказал») без пояснения, кто это; в начале пустые слова («ну», «так вот», приветствие, благодарность); начало — середина чужой реплики. Конец ролика не оценивай: он нарочно обрывается.
+
+Ответ — только JSON: {"verdicts":[{"id":3,"ok":false,"issue":"не ясно, кто «она» и о чём спор","fix":"начать раньше, с фразы, где называется тема"}]}. id — номер серии из запроса. ok=true, если начало цепляет и понятно; тогда issue и fix пустые. issue — одна короткая фраза по-русски; fix — один совет, как поправить начало.`
+
+const CTX_BEFORE = 120
+const START_WORDS = 70
+const MARK = /⟦[^⟧]*⟧/g
+
+/** Слова вокруг начала с метками времени ⟦мм:сс⟧ через каждые 10 слов. */
+function context(words: Word[], from: number, to: number): string {
+  const out: string[] = []
+  for (let i = from; i <= to; i++) {
+    if ((i - from) % 10 === 0) out.push(`⟦${mmss(words[i].start)}⟧`)
+    out.push(words[i].text)
+  }
+  return out.join(' ')
+}
+
+/** Подсказки зрителя по серии: только у тех, чьё начало он забраковал. */
+export function parseStartVerdicts(text: string, ids: number[]): Map<number, string> {
+  const root = jsonObject(text) as { verdicts?: unknown }
+  if (!Array.isArray(root.verdicts)) throw new Error('в JSON нет списка verdicts')
+  const known = new Set(ids)
+  const out = new Map<number, string>()
+  for (const v of root.verdicts) {
+    if (!v || typeof v !== 'object') continue
+    const r = v as Record<string, unknown>
+    const id = asInt(r.id)
+    if (id === null || !known.has(id) || r.ok === true) continue
+    const issue = clip(r.issue, 200)
+    if (!issue) continue
+    const fix = clip(r.fix, 200)
+    out.set(id, fix ? `${issue}. ${fix}` : issue)
+  }
+  return out
+}
+
+async function checkStarts(words: Word[], chains: Chain[], chat: Chat, budget: number, usage: Usage): Promise<Map<number, string>> {
+  const items = chains.map((c) => {
+    const p = c.parts[0]
+    const text = words.slice(p.firstWord, Math.min(p.lastWord, p.firstWord + START_WORDS - 1) + 1).map((w) => w.text).join(' ')
+    return { c, text: `[Серия ${c.id}]\n${text}`, chars: text.length + 20 }
+  })
+  const notes = new Map<number, string>()
+  for (const batch of packBatches(items, budget)) {
+    const r = await askJson(
+      chat,
+      [
+        { role: 'system', content: seriesStartSystem() },
+        { role: 'user', content: batch.map((b) => b.text).join('\n\n') }
+      ],
+      (t) => parseStartVerdicts(t, batch.map((b) => b.c.id)),
+      usage
+    )
+    for (const [id, note] of r) notes.set(id, note)
+  }
+  return notes
+}
+
+export const seriesRepairSystem = (minDur: number, maxDur: number): string => `Ты монтажёр сериальных нарезок. Первый ролик серии вырезан из длинного видео, и его начало не цепляет или непонятно без контекста. Передвинь ТОЛЬКО НАЧАЛО ролика: конец менять нельзя. Тебе дан текст вокруг начала до конца ролика (машинная расшифровка без знаков препинания); метки ⟦мм:сс⟧ показывают время, в ответе их не повторяй.
+
+Верни start_words — первые 4–6 слов нового начала, ДОСЛОВНО из текста. Новое начало — сильная фраза, из которой незнакомому зрителю сразу ясно, о чём и о ком речь: тезис, вопрос, конфликт, признание; не «ну», не «так вот», не ответ на вопрос, которого зритель не слышал. Начало может быть раньше или позже нынешнего. Длина ролика после правки (до его прежнего конца) — от ${minDur} до ${maxDur} секунд по меткам. Если нормально поправить нельзя, верни "drop":true.
+
+Ответ — только JSON: {"fixes":[{"id":3,"start_words":"...","drop":false}]}.`
+
+export interface StartFix {
+  id: number
+  startWords: string
+  drop: boolean
+}
+
+export function parseStartFixes(text: string, ids: number[]): StartFix[] {
+  const root = jsonObject(text) as { fixes?: unknown }
+  if (!Array.isArray(root.fixes)) throw new Error('в JSON нет списка fixes')
+  const known = new Set(ids)
+  const out: StartFix[] = []
+  for (const f of root.fixes) {
+    if (!f || typeof f !== 'object') continue
+    const r = f as Record<string, unknown>
+    const id = asInt(r.id)
+    if (id === null || !known.has(id)) continue
+    out.push({ id, startWords: clip(r.start_words, 200).replace(MARK, '').trim(), drop: r.drop === true })
+  }
+  return out
+}
+
+/** Новое начало первой части по цитате ИИ; конец остаётся. null — отказ, цитата не нашлась или длина вне лимита. */
+export function applyStartFix(words: Word[], norm: string[], c: Chain, fix: StartFix, o: ResolveOpts): Chain | null {
+  if (fix.drop || !fix.startWords) return null
+  const part = c.parts[0]
+  const from = Math.max(0, part.firstWord - CTX_BEFORE)
+  const q = findQuote(norm, from, part.lastWord, fix.startWords)
+  if (!q || q.first >= part.lastWord) return null
+  const dur = words[part.lastWord].end - words[q.first].start
+  if (dur > o.maxDur + TOLERANCE || dur < o.minDur - TOLERANCE) return null
+  const runs = o.runs && o.runs.length > 0 ? o.runs : null
+  const runOf = runs ? runIndexOf(words, runs) : null
+  if (runOf && (runOf[q.first] < 0 || runOf[q.first] !== runOf[part.lastWord])) return null
+  const b = padBounds(words, q.first, part.lastWord, o, runs && runOf ? runs[runOf[q.first]] : null)
+  const first = { ...part, firstWord: q.first, start: b.start, end: part.end, approx: false }
+  return { ...c, start: b.start, parts: [first, ...c.parts.slice(1)] }
+}
+
+async function repairStarts(words: Word[], flagged: Array<{ chain: Chain; note: string }>, chat: Chat, budget: number, o: ResolveOpts, usage: Usage): Promise<Map<number, Chain>> {
+  const norm = words.map((w) => normWord(w.text))
+  const items = flagged.map((f) => {
+    const p = f.chain.parts[0]
+    const body = words.slice(p.firstWord, p.lastWord + 1).map((w) => w.text)
+    const from = Math.max(0, p.firstWord - CTX_BEFORE)
+    const text = `[Серия ${f.chain.id}] первый ролик сейчас ${mmss(p.start)}–${mmss(p.end)}. Замечание зрителя: ${f.note}
+Сейчас начинается словами: «${body.slice(0, 6).join(' ')}», кончается словами: «${body.slice(-6).join(' ')}».
+Текст вокруг:
+${context(words, from, p.lastWord)}`
+    return { ...f, text, chars: text.length }
+  })
+  const fixed = new Map<number, Chain>()
+  for (const batch of packBatches(items, budget)) {
+    const fixes = await askJson(
+      chat,
+      [
+        { role: 'system', content: seriesRepairSystem(o.minDur, o.maxDur) },
+        { role: 'user', content: batch.map((b) => b.text).join('\n\n') }
+      ],
+      (t) => parseStartFixes(t, batch.map((b) => b.chain.id)),
+      usage
+    )
+    for (const fix of fixes) {
+      const src = batch.find((b) => b.chain.id === fix.id)
+      const next = src ? applyStartFix(words, norm, src.chain, fix, o) : null
+      if (next) fixed.set(fix.id, next)
+    }
+  }
+  return fixed
+}
+
 export interface SeriesInfo {
   /** сколько цепочек вышло из поиска и сколько из них прошли разбор границ */
   proposed: number
@@ -343,6 +483,10 @@ export interface SeriesInfo {
   kept: number
   /** с оценкой ниже порога «Авто» */
   weak: number
+  /** у скольких серий «холодный зритель» забраковал начало, сколько починено и сколько убрано */
+  flagged: number
+  fixed: number
+  removed: number
   /** строгое сравнение прошло (иначе остались оценки первого поиска) */
   ranked: boolean
 }
@@ -371,7 +515,7 @@ export interface SeriesCtx {
   usage: Usage
   warnings: string[]
   stats: FinalizeStats
-  onProgress?: (p: { done: number; total: number; stage: 'find' | 'judge' }) => void
+  onProgress?: (p: { done: number; total: number; stage: 'find' | 'judge' | 'check' | 'fix' }) => void
   isCancelled: () => boolean
 }
 
@@ -410,7 +554,7 @@ export async function runSeries(c: SeriesCtx): Promise<SeriesOut> {
   chains.sort((a, b) => b.score - a.score || a.start - b.start)
   chains = dropOverlappingChains(chains, c.maxOverlap).slice(0, pool)
   const found = chains.length
-  const info: SeriesInfo = { proposed: raws.length, found, kept: 0, weak: 0, ranked: false }
+  const info: SeriesInfo = { proposed: raws.length, found, kept: 0, weak: 0, flagged: 0, fixed: 0, removed: 0, ranked: false }
 
   if (chains.length > 0) {
     cancelled()
@@ -430,7 +574,51 @@ export async function runSeries(c: SeriesCtx): Promise<SeriesOut> {
   info.weak = chains.length - strong.length
   c.stats.weak += info.weak
 
-  const kept = strong.slice(0, c.maxChains).sort((a, b) => a.start - b.start)
+  // начало первой части: «холодный зритель» с запасом на выбывших; забракованные чинятся, потом проверяются ещё раз
+  const strongChat = c.strongChat ?? c.chat
+  let alive = strong.slice(0, Math.ceil(c.maxChains * 1.5))
+  const fail = (what: string, e: unknown): void => {
+    cancelled()
+    c.warnings.push(`${what}: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  if (alive.length > 0) {
+    cancelled()
+    c.onProgress?.({ done: 0, total: 1, stage: 'check' })
+    try {
+      const first = await checkStarts(c.words, alive, strongChat, c.judgeChars, c.usage)
+      const flagged = alive.filter((x) => first.has(x.id))
+      info.flagged = flagged.length
+      if (flagged.length > 0) {
+        cancelled()
+        c.onProgress?.({ done: 0, total: 1, stage: 'fix' })
+        try {
+          const fixed = await repairStarts(c.words, flagged.map((x) => ({ chain: x, note: first.get(x.id) ?? '' })), strongChat, c.judgeChars, c, c.usage)
+          cancelled()
+          const again = fixed.size > 0 ? await checkStarts(c.words, [...fixed.values()], strongChat, c.judgeChars, c.usage) : new Map<number, string>()
+          const next: Chain[] = []
+          for (const x of alive) {
+            if (!first.has(x.id)) next.push(x)
+            else {
+              const f = fixed.get(x.id)
+              if (f && !again.has(f.id)) {
+                next.push(f)
+                info.fixed++
+              } else info.removed++
+            }
+          }
+          alive = dropOverlappingChains(next, c.maxOverlap)
+        } catch (e) {
+          // починить не вышло: серии остаются как были
+          fail('Починить начала серий не удалось', e)
+        }
+      }
+    } catch (e) {
+      fail('Проверка начал серий не удалась', e)
+    }
+    c.onProgress?.({ done: 1, total: 1, stage: 'check' })
+  }
+
+  const kept = alive.slice(0, c.maxChains).sort((a, b) => a.start - b.start)
   info.kept = kept.length
   const clips: ClipCandidate[] = []
   for (const [n, ch] of kept.entries()) {
