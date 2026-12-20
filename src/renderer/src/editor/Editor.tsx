@@ -16,7 +16,7 @@ import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
 import { clipsFromSource, clipsSource, shownItems, sourceWords } from '../../../shared/clipsSource'
 import { AUTO_MIN_SCORE } from '../../../shared/clipsAnalyze'
-import { SERIES_AUTO_SCORE } from '../../../shared/clipsSeries'
+import { SERIES_MIN_SCORE } from '../../../shared/clipsSeries'
 import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, clashingClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
@@ -1457,7 +1457,7 @@ export default function Editor(p: Props): React.JSX.Element {
           ? skippedChains > 0
             ? `Все найденные серии пересекаются со старыми рамками (${skippedChains}). Выбери «Заменить» или удали старые рамки`
             : o.count === null && res.series && res.series.weak > 0
-            ? `ИИ не нашёл сильных серий: ${res.series.weak} из ${res.series.proposed} предложенных слабее ${SERIES_AUTO_SCORE} из 10. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
+            ? `ИИ не нашёл подходящих серий: ${res.series.weak} из ${res.series.proposed} предложенных оценены ниже ${SERIES_MIN_SCORE} из 10. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`
             : `ИИ не нашёл подходящих серий${res.warnings.length ? `. ${res.warnings[0]}` : ''}. Попробуй изменить длину части или режим`
           : o.count === null && res.weak > 0
             ? `ИИ не нашёл сильных моментов: ${res.weak >= res.proposed ? `все ${res.proposed} предложенных` : `${res.weak} из ${res.proposed} предложенных`} слабее ${AUTO_MIN_SCORE} из 10${res.weak < res.proposed ? ', остальные не подошли по длине или границам' : ''}. Попробуй «Своё число» — тогда возьмутся лучшие из того, что есть`

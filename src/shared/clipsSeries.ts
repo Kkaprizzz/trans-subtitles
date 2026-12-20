@@ -17,15 +17,15 @@ export const SERIES_MAX = 90
 /** Частей в цепочке. */
 export const SERIES_MIN_PARTS = 2
 export const SERIES_MAX_PARTS = 5
-/** Больше стольких цепочек «Авто» не отдаёт: примерно одна на 20 минут видео, от 2 до 6. */
-export const AUTO_MAX_SERIES = 6
-export const autoSeriesCap = (seconds: number): number => Math.min(AUTO_MAX_SERIES, Math.max(2, Math.floor(seconds / 1200)))
-/** Оценка, начиная с которой цепочка считается сильной («Авто»). */
-export const SERIES_AUTO_SCORE = 6
+/** Больше стольких цепочек «Авто» не отдаёт: не больше одной на 10 минут видео, от 2 до 12. */
+export const AUTO_MAX_SERIES = 12
+export const autoSeriesCap = (seconds: number): number => Math.min(AUTO_MAX_SERIES, Math.max(2, Math.floor(seconds / 600)))
+/** «Авто» отбрасывает только цепочки с оценкой ниже этой: это явный мусор (порога «сильных» у серий нет). */
+export const SERIES_MIN_SCORE = 3
 /** Насколько часть может выйти за лимиты длины, с. */
 const TOLERANCE = 8
 /** Общий список цепочек, из которого строгое сравнение выберет лучшие. */
-const POOL_MAX = 18
+const POOL_MAX = 36
 
 // --- промпты ---
 
@@ -569,7 +569,8 @@ export async function runSeries(c: SeriesCtx): Promise<SeriesOut> {
     c.onProgress?.({ done: 1, total: 1, stage: 'judge' })
   }
   chains = dropOverlappingChains(chains, c.maxOverlap)
-  const floor = c.auto ? SERIES_AUTO_SCORE : -1
+  // «Авто» берёт все найденные серии: подкаст выбрал сам пользователь, качество материала от нас не зависит; отсекается только явный мусор
+  const floor = c.auto ? SERIES_MIN_SCORE : -1
   const strong = chains.filter((x) => x.score >= floor)
   info.weak = chains.length - strong.length
   c.stats.weak += info.weak

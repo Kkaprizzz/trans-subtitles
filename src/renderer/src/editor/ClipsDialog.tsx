@@ -1,7 +1,7 @@
 /** Окошко «Нарезка»: сколько клипов и какой длины, оценка расхода, ход работы и ошибки. */
 import { useEffect, useMemo, useState } from 'react'
 import { AUTO_MIN_SCORE, autoClipCap, CLOUD_WINDOWS, estimateRun } from '../../../shared/clipsAnalyze'
-import { autoSeriesCap, SERIES_AUTO_SCORE, SERIES_MAX, SERIES_MAX_PARTS, SERIES_MIN, SERIES_MIN_PARTS } from '../../../shared/clipsSeries'
+import { autoSeriesCap, SERIES_MAX, SERIES_MAX_PARTS, SERIES_MIN, SERIES_MIN_PARTS } from '../../../shared/clipsSeries'
 import { shownItems, sourceWords, type ClipsSource } from '../../../shared/clipsSource'
 import { mediaOf, neededRanges, type Project } from '../../../shared/project'
 import type { AiSettings, ProgressEvent } from '../../../shared/types'
@@ -181,7 +181,7 @@ export default function ClipsDialog(p: Props): React.JSX.Element {
               <InfoTip
                 text={
                   series
-                    ? `Серия — цепочка из ${SERIES_MIN_PARTS}–${SERIES_MAX_PARTS} клипов одной истории. Авто: ИИ сам решит, сколько серий. Берёт только сильные (оценка ${SERIES_AUTO_SCORE}+ из 10), не больше ${cap}. Своё число: возьмутся лучшие, столько, сколько попросишь.`
+                    ? `Серия — цепочка из ${SERIES_MIN_PARTS}–${SERIES_MAX_PARTS} клипов одной истории. Авто: ИИ сам решит, сколько серий: берёт все, что нашёл, но не больше ${cap}; отбросит только явно слабые. Своё число: возьмутся лучшие, столько, сколько попросишь.`
                     : `Авто: ИИ сам решит, сколько. Берёт только сильные моменты (оценка ${AUTO_MIN_SCORE}+ из 10), не больше ${cap}. Слабых не добавит: если сильных нет, скажет. Своё число: возьмутся лучшие из найденных, столько, сколько попросишь.`
                 }
               />

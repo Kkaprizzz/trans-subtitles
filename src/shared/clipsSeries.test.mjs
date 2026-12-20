@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { buildSegments, emptyStats } from './clips.ts'
 import { analyzeClips } from './clipsAnalyze.ts'
-import { applyStartFix, autoSeriesCap, parseSeries, parseStartFixes, parseStartVerdicts, resolveSeries, seriesSystem, SERIES_AUTO_SCORE } from './clipsSeries.ts'
+import { applyStartFix, autoSeriesCap, parseSeries, parseStartFixes, parseStartVerdicts, resolveSeries, seriesSystem, SERIES_MIN_SCORE } from './clipsSeries.ts'
 import { normWord } from './clips.ts'
 
 const word = (i) => ({ id: i, text: `w${i}${i % 10 === 9 ? '.' : ''}`, start: i * 0.5, end: i * 0.5 + 0.4 })
@@ -40,9 +40,9 @@ const o = { minDur: 45, maxDur: 90, leadPad: 0.12, tailPad: 0.3 }
   assert.equal(parseSeries('```json\n{"series":[]}\n```', 0, 5).length, 0)
   assert.ok(seriesSystem(45, 90).includes('ДО развязки') && seriesSystem(45, 90).includes('от 45 до 90 секунд'))
   assert.ok(seriesSystem(45, 90).includes('ОДНА история'), 'в цепочке одна история, а не разные вопросы подряд')
-  assert.equal(SERIES_AUTO_SCORE, 6)
+  assert.equal(SERIES_MIN_SCORE, 3)
   assert.equal(autoSeriesCap(600), 2)
-  assert.equal(autoSeriesCap(4 * 3600), 6)
+  assert.equal(autoSeriesCap(4 * 3600), 12)
 }
 
 // --- начало первой части: разбор ответов и точная правка ---
@@ -117,7 +117,7 @@ const o = { minDur: 45, maxDur: 90, leadPad: 0.12, tailPad: 0.3 }
       if (sys.includes('строгий редактор')) {
         log.push('rank')
         const ids = [...user.matchAll(/\[Цепочка (\d+), (\d+):(\d+)/g)].map((x) => ({ id: Number(x[1]), t: Number(x[2]) * 60 + Number(x[3]) }))
-        const score = (t) => (t < 100 ? 9 : 5)
+        const score = (t) => (t < 100 ? 9 : over.junk ? 2 : 5)
         return { text: JSON.stringify({ verdicts: ids.sort((a, b) => score(b.t) - score(a.t)).map((x) => ({ id: x.id, score: score(x.t), why: 'x' })) }) }
       }
       if (sys.includes('ТОЛЬКО НАЧАЛО')) {
@@ -177,14 +177,24 @@ const o = { minDur: 45, maxDur: 90, leadPad: 0.12, tailPad: 0.3 }
     assert.equal(r.clips.length, 5)
     assert.ok(r.warnings.some((x) => x.includes('Проверка начал серий не удалась')))
   }
-  // «Авто»: слабая серия (5 < 6) не добивает число
+  // «Авто» без порога «сильных»: берёт все найденные серии, оценка 5 не мешает
   {
     const { chat } = make()
     const r = await analyzeClips(words, chat, { ...opts, auto: true })
+    assert.equal(r.clips.length, 5)
+    assert.equal(r.series.weak, 0)
+    assert.equal(r.series.kept, 2)
+  }
+  // отбрасывается только явный мусор (оценка ниже 3)
+  {
+    const { chat } = make({ junk: true })
+    const r = await analyzeClips(words, chat, { ...opts, auto: true })
     assert.equal(r.clips.length, 3)
     assert.equal(r.series.weak, 1)
-    assert.equal(r.series.kept, 1)
-    assert.ok(r.clips.every((c) => c.score >= 7))
+    assert.ok(r.clips.every((c) => c.title.startsWith('сильная')))
+    // а при «Своём числе» берутся и они
+    const own = await analyzeClips(words, make({ junk: true }).chat, opts)
+    assert.equal(own.clips.length, 5)
   }
   // «Своё число» 1: берётся лучшая серия целиком, а не часть
   {
