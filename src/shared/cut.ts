@@ -385,7 +385,7 @@ export interface ClipMaster {
 export function clipMaster(look: ClipLook | null | undefined): ClipMaster | undefined {
   if (!look) return undefined
   const m = { volume: (look.volume ?? 100) / 100, fadeIn: look.fadeIn ?? 0, fadeOut: look.fadeOut ?? 0 }
-  return m.volume < 1 || m.fadeIn > 0 || m.fadeOut > 0 ? m : undefined
+  return m.volume !== 1 || m.fadeIn > 0 || m.fadeOut > 0 ? m : undefined
 }
 
 /** Множитель появления/исчезновения в момент t (секунды таймлайна) для клипа на отрезке start–end: 0 — чёрный, 1 — как есть. */

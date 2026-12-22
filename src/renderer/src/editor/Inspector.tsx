@@ -8,10 +8,11 @@ import { FONTS, fontById } from '../../../shared/fonts'
 import { FRAME_LIMITS, isDefaultFrame, type FrameKey } from '../../../shared/frame'
 import { MAX_PLATE_TEXT, PLATE_LIMITS, plateLabel, type Plate } from '../../../shared/plate'
 import { SHAPE_LIMITS, shapeLabel } from '../../../shared/shape'
-import { canHaveEffects, canLoop, setLoop, MAX_FREEZE, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
+import { canHaveEffects, canLoop, setLoop, MAX_FREEZE, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, hasSound, setBaseVolume, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
 import { itemDur, itemEnd, LOOK_RANGES, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type ClipLook, type Item, type Project } from '../../../shared/project'
 import StylePanel from '../StylePanel'
 import AudioRows from './AudioRows'
+import { MAX_GAIN } from '../../../shared/audio'
 import { TRANSITION_DUR, TRANSITIONS, type Join, type TransitionType } from '../../../shared/transitions'
 import { MARKER_PALETTE } from './Tracks'
 import { fmtTime } from '../format'
@@ -351,6 +352,38 @@ export function ClipLookTab(p: { project: Project; clip: Clip; onCommit(next: Pr
         </button>
       </div>
     </>
+  )
+}
+
+/** Громкость выделенных кусков, 0–200%. Кусок с точками на линии громкости ползунок не трогает: его уровень задают точки. */
+function VolumeRow(p: { project: Project; ids: string[]; onCommit(next: Project, key?: string): void }): React.JSX.Element | null {
+  const items = p.project.items.filter((i) => p.ids.includes(i.id) && hasSound(p.project, i))
+  if (items.length === 0) return null
+  const flat = items.filter((i) => i.gain.length === 0)
+  const levels = [...new Set(flat.map((i) => Math.round(i.volume * 100)))]
+  if (flat.length === 0)
+    return (
+      <div className="fx-param">
+        <span>Громкость</span>
+        <span className="dim">задана точками на линии</span>
+      </div>
+    )
+  return (
+    <label className="fx-param">
+      <span>Громкость</span>
+      <input
+        type="range"
+        min={0}
+        max={MAX_GAIN * 100}
+        step={1}
+        value={levels[0]}
+        onChange={(e) => p.onCommit(flat.reduce((acc, i) => setBaseVolume(acc, i.id, Number(e.target.value) / 100), p.project), `vol-${p.ids.join(',')}`)}
+        onDoubleClick={() => p.onCommit(flat.reduce((acc, i) => setBaseVolume(acc, i.id, 1), p.project))}
+        title="Двойной щелчок — вернуть 100%"
+        aria-label="Громкость"
+      />
+      <span className="mono fx-val">{levels.length > 1 ? 'разное' : `${levels[0]}%`}</span>
+    </label>
   )
 }
 
@@ -998,7 +1031,9 @@ function ItemPanel(p: { project: Project; item: Item; time: number; getTime(): n
           <LoopRow project={pr} ids={[one.id]} onCommit={p.onCommit} onMessage={p.onMessage} />
           {one.kind === 'freeze' && <FreezeRow key={one.id} project={pr} item={one} onCommit={p.onCommit} onMessage={p.onMessage} />}
           {one.kind === 'media' && m.hasAudio && (
-            <AudioRows busy={p.audioBusy} canDuck={pr.items.some((i) => i.kind === 'media' && i.id !== one.id && !!mediaOf(pr, i.mediaId)?.hasAudio)} onLevel={(s) => p.onAutoLevel(one.id, s)} onDuck={(l, sm) => p.onDuck(one.id, l, sm)} />
+            <AudioRows busy={p.audioBusy} canDuck={pr.items.some((i) => i.kind === 'media' && i.id !== one.id && !!mediaOf(pr, i.mediaId)?.hasAudio)} onLevel={(s) => p.onAutoLevel(one.id, s)} onDuck={(l, sm) => p.onDuck(one.id, l, sm)}>
+              <VolumeRow project={pr} ids={[one.id]} onCommit={p.onCommit} />
+            </AudioRows>
           )}
           {subsOf(pr, one.id).length > 0 && (
             <div className="insp-link">
@@ -1075,6 +1110,7 @@ function Inspector(p: Props): React.JSX.Element {
       </div>
       <div className="insp-body">
         {p.selected.length > 1 && <SpeedRow project={pr} ids={p.selected} onCommit={p.onCommit} onMessage={p.onMessage} />}
+        {p.selected.length > 1 && <VolumeRow project={pr} ids={p.selected} onCommit={p.onCommit} />}
         {p.selected.length > 1 && <LoopRow project={pr} ids={p.selected} onCommit={p.onCommit} onMessage={p.onMessage} />}
         <label className="insp-row">
           <span>Название</span>

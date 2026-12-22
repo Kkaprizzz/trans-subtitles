@@ -71,6 +71,7 @@ import DownloadDialog from './DownloadDialog'
 import FileView, { type FileViewHandle, type ViewFile } from './FileView'
 import Player, { type PlateStart, type ShapeEdit } from './Player'
 import type { Frame } from '../../../shared/frame'
+import { stepFrame } from '../../../shared/num'
 import Transport, { useMasterVolume } from './Transport'
 import { loadModelId, type SettingsSection } from './SettingsDialog'
 import SubsPanel, { type SubsTab } from './SubsPanel'
@@ -756,6 +757,11 @@ export default function Editor(p: Props): React.JSX.Element {
     clock.current = { t0: c, p0: performance.now() }
     setTime(c)
   }, [])
+  /** На кадр назад или вперёд: воспроизведение встаёт на паузу. */
+  const stepBy = (dir: 1 | -1): void => {
+    setPlaying(false)
+    seek(stepFrame(timeRef.current, projectRef.current.fps || 30, dir))
+  }
   // перетаскивание по полосе: на время — пауза, после отпускания играем дальше, если играло
   const master = useMasterVolume()
   const scrubResume = useRef(false)
@@ -1006,7 +1012,6 @@ export default function Editor(p: Props): React.JSX.Element {
         return
       }
       const ctrl = e.ctrlKey || e.metaKey
-      const frame = 1 / (project.fps || 30)
       if (ctrl && e.code === 'KeyS') {
         e.preventDefault()
         void (e.shiftKey ? cmds.saveToFile() : cmds.save())
@@ -1084,8 +1089,10 @@ export default function Editor(p: Props): React.JSX.Element {
         else setSelected([])
       } else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
         e.preventDefault()
-        const d = (e.shiftKey ? 1 : frame) * (e.code === 'ArrowLeft' ? -1 : 1)
-        seek(time + d)
+        const dir = e.code === 'ArrowLeft' ? -1 : 1
+        if (e.shiftKey) seek(time + dir)
+        else if (viewingRef.current) viewCtl.current?.step(dir)
+        else stepBy(dir)
       } else if (e.code === 'Home') seek(0)
       else if (e.code === 'End') seek(duration)
       else if (ctrl && (e.code === 'Equal' || e.code === 'NumpadAdd')) {
@@ -1972,6 +1979,7 @@ export default function Editor(p: Props): React.JSX.Element {
           playing={playing}
           onTogglePlay={togglePlay}
           onSeek={seek}
+          onStep={stepBy}
           onScrubStart={scrubStart}
           onScrubEnd={scrubEnd}
           level={master.level}

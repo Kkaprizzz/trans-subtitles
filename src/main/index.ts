@@ -44,7 +44,7 @@ import { parseSuggestion, suggestSystem, suggestUser, type PublishJob, type YtKe
 
 // Схема media:// отдаёт в <video> только те файлы, которые пользователь сам выбрал.
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
   { scheme: 'font', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
 ])
 
@@ -829,7 +829,8 @@ void app.whenReady().then(() => {
     // TS_MEDIA_DELAY=<мс> — для проверки: перемотка отдаёт данные с задержкой, как медленный диск (так видно сбои при подгрузке)
     const delay = Number(process.env['TS_MEDIA_DELAY'] ?? 0)
     if (delay > 0 && range && !/^bytes=0-/.test(range)) await new Promise((r) => setTimeout(r, delay))
-    return serveFile(file, range)
+    // заголовок нужен звуку, который плеер усиливает через Web Audio
+    return serveFile(file, range, { 'Access-Control-Allow-Origin': '*' })
   })
   protocol.handle('font', (req) => {
     const file = decodeURIComponent(new URL(req.url).pathname.slice(1))

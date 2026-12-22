@@ -709,6 +709,17 @@ textarea {
   border-radius: 50%;
 }
 
+/* кнопки кадра: тише, чем «Играть», и ближе к ней */
+.ed-transport .tp-step {
+  color: var(--ink-2);
+  margin: 0 -6px;
+}
+@container (max-width: 400px) {
+  .tp-step {
+    display: none;
+  }
+}
+
 /* --- полоса перемотки и громкость --- */
 .tp-time {
   white-space: nowrap;
@@ -1959,6 +1970,12 @@ textarea {
   stroke-width: 1.5;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+.tr-gain-mid {
+  stroke: #f2f2f4;
+  stroke-opacity: 0.28;
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
 }
 .tr-gain-hit {
   fill: none;

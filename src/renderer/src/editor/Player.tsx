@@ -10,7 +10,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { clipEffects, clipFade, clipMaster } from '../../../shared/cut'
 import { animAt, isAnimated, propAt, type Anim } from '../../../shared/anim'
 import { revealClip, visibleBox, type Box, type Place } from '../../../shared/reveal'
-import { gainAt } from '../../../shared/audio'
+import { gainAt, gainPeak } from '../../../shared/audio'
+import { dropBoost, setBoost, wireBoost } from './boost'
 import { BLUR_EDGE_FILTER_ID, blurActive, cssFilter } from '../../../shared/effects'
 import AssLayer, { type WordLocator } from './AssLayer'
 import { fitSize, frameRect, isDefaultFrame, type Frame } from '../../../shared/frame'
@@ -450,6 +451,14 @@ export default function Player(p: Props): React.JSX.Element {
       else rec.el.removeAttribute('src')
     }
 
+    /** Громче 100% элемент сам не умеет: такой кусок подключается к усилению (для этого файл загружается с crossOrigin заново). */
+    const boostIfLoud = (rec: Rec, whole: Item): void => {
+      if (rec.el.crossOrigin !== null || whole.kind !== 'media' || gainPeak(whole.gain, whole.volume, whole.in, whole.out) * (clipMst?.volume ?? 1) <= 1) return
+      rec.el.crossOrigin = 'anonymous'
+      rec.src = ''
+      wireBoost(rec.el)
+    }
+
     // ждём ли подгрузки: хоть один играющий сейчас кусок не готов (перематывается или мало данных)
     let stall = false
     for (const it of wanted.values()) {
@@ -458,8 +467,9 @@ export default function Player(p: Props): React.JSX.Element {
       const src = srcOf(it) ?? ''
       const rec = pool.current.get(it.id) ?? open(it)
       const whole = wholeOf(it)
-      setSrc(rec, src)
       const el = rec.el
+      boostIfLoud(rec, whole)
+      setSrc(rec, src)
       if (el instanceof HTMLVideoElement) {
         el.style.objectFit = 'contain'
         el.style.objectPosition = '50% 50%'
@@ -512,8 +522,9 @@ export default function Player(p: Props): React.JSX.Element {
         !el.seeking && el.readyState >= 2 && Math.abs(el.currentTime - it.in) < (PREROLL_SOUND + 0.05) * Math.max(1, it.speed)
       // громкость куска по его линии в этот момент × общая громкость предпросмотра
       const own = gainAt(whole.gain, whole.volume, sourceTime(whole, activeIds.has(it.id) ? t : it.start))
-      const volume = Math.min(1, Math.max(VOL_FLOOR, own * p.masterVolume * (clipMst?.volume ?? 1) * clipFade(clipMst, cv?.start ?? 0, cv?.end ?? 0, t)))
-      el.volume = preroll ? VOL_FLOOR : volume
+      const level = own * p.masterVolume * (clipMst?.volume ?? 1) * clipFade(clipMst, cv?.start ?? 0, cv?.end ?? 0, t)
+      el.volume = preroll ? VOL_FLOOR : Math.min(1, Math.max(VOL_FLOOR, level))
+      setBoost(el, Math.max(1, level))
       if (el instanceof HTMLVideoElement) {
         // скрытая дорожка картинки не даёт, а звук её куска продолжает играть
         el.style.visibility = isActive && !hidden.has(it.trackId) ? 'visible' : 'hidden'
@@ -551,7 +562,11 @@ export default function Player(p: Props): React.JSX.Element {
         if (el.paused) void el.play().catch(() => {})
       } else {
         if (!el.paused) el.pause()
-        if (Math.abs(el.currentTime - want) > (isActive && !freeze ? 0.02 : freeze ? 0.01 : 0.2)) el.currentTime = want
+        // на паузе курсор ходит по кадрам: допуск меньше кадра, иначе на 60 fps шаг не менял бы картинку. Кадр в файле начинается
+        // чуть позже n/fps (время в нём округлено), поэтому ставим на 2 мс дальше: ровно на границе виден прошлый кадр
+        const still = isActive && !freeze
+        const at = still || freeze ? want + 0.002 : want
+        if (Math.abs(el.currentTime - at) > (still ? Math.min(0.02, (0.4 * Math.min(1, it.speed)) / (p.project.fps || 30)) : freeze ? 0.01 : 0.2)) el.currentTime = at
       }
     }
     // кроме нужного сейчас держим соседей курсора и недавно показанные
@@ -608,6 +623,7 @@ export default function Player(p: Props): React.JSX.Element {
       if (keep.has(id)) continue
       el.removeAttribute('src')
       el.load()
+      dropBoost(el)
       el.remove()
       pool.current.delete(id)
     }
@@ -633,6 +649,7 @@ export default function Player(p: Props): React.JSX.Element {
       // на паузе дольше BUSY_MAX не ждём (вдруг какой-то файл так и не загрузится); в игре главная картинка важнее
       if (waited >= SETTLE_MS && (!loading || (!p.playing && waited >= BUSY_MAX))) {
         const rec = pool.current.get(n.item.id) ?? open(n.item)
+        boostIfLoud(rec, wholeOf(n.item))
         setSrc(rec, srcOf(n.item) ?? '')
         rec.el.muted = true
         if (Math.abs(rec.el.currentTime - n.want) > 0.02) {
@@ -703,6 +720,7 @@ export default function Player(p: Props): React.JSX.Element {
         rec.el.pause()
         rec.el.removeAttribute('src')
         rec.el.load()
+        dropBoost(rec.el)
         rec.el.remove()
       }
       map.clear()

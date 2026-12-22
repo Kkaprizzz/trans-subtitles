@@ -55,6 +55,8 @@ export function useMasterVolume(): { volume: number; muted: boolean; level: numb
 const ICON = {
   play: 'M8 5l11 7-11 7z',
   pause: 'M8 5v14M16 5v14',
+  back: 'M17.5 6v12M13.5 6v12l-8-6z',
+  next: 'M6.5 6v12M10.5 6v12l8-6z',
   off: 'M4 9h4l5-4v14l-5-4H4zM17 9l4 6M21 9l-4 6',
   low: 'M4 9h4l5-4v14l-5-4H4zM16.5 10.5a2.5 2.5 0 010 3',
   mid: 'M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 010 6',
@@ -74,6 +76,8 @@ interface Props {
   playing: boolean
   onTogglePlay(): void
   onSeek(t: number): void
+  /** на кадр назад / вперёд; нет — кнопок нет (у звука кадров нет) */
+  onStep?(dir: 1 | -1): void
   /** начало и конец перетаскивания по полосе: на время перетаскивания воспроизведение ставится на паузу */
   onScrubStart(): void
   onScrubEnd(): void
@@ -104,9 +108,11 @@ export default function Transport(p: Props): React.JSX.Element {
 
   return (
     <div className="ed-transport">
+      {p.onStep && <StepButton dir={-1} onStep={p.onStep} disabled={!ready} />}
       <button className="btn icon" onClick={p.onTogglePlay} disabled={!ready} aria-label={p.playing ? 'Пауза' : 'Играть'} title="Пробел">
         <Svg d={p.playing ? ICON.pause : ICON.play} />
       </button>
+      {p.onStep && <StepButton dir={1} onStep={p.onStep} disabled={!ready} />}
       <span className="mono tp-time">
         {fmtTime(p.time)} <span className="dim">/ {fmtTime(p.duration)}</span>
       </span>
@@ -174,6 +180,43 @@ export default function Transport(p: Props): React.JSX.Element {
       )}
       <span className="dim mono tp-info">{p.info}</span>
     </div>
+  )
+}
+
+const HOLD_DELAY = 350
+const HOLD_EVERY = 70
+
+/** Шаг на кадр: щелчок — один кадр, зажатая кнопка листает подряд. */
+function StepButton({ dir, onStep, disabled }: { dir: 1 | -1; onStep(dir: 1 | -1): void; disabled: boolean }): React.JSX.Element {
+  const step = useRef(onStep)
+  step.current = onStep
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const stop = (): void => clearTimeout(timer.current)
+  useEffect(() => stop, [])
+  return (
+    <button
+      className="btn icon tp-step"
+      disabled={disabled}
+      aria-label={dir < 0 ? 'На кадр назад' : 'На кадр вперёд'}
+      title={dir < 0 ? 'На кадр назад (←)' : 'На кадр вперёд (→)'}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        step.current(dir)
+        const again = (): void => {
+          step.current(dir)
+          timer.current = setTimeout(again, HOLD_EVERY)
+        }
+        stop()
+        timer.current = setTimeout(again, HOLD_DELAY)
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      onClick={(e) => e.detail === 0 && step.current(dir)}
+    >
+      <Svg d={dir < 0 ? ICON.back : ICON.next} />
+    </button>
   )
 }
 

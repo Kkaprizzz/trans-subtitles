@@ -137,12 +137,12 @@ const audioChain = (it: Project['items'][number], k: number, label = `a${k}`): s
  */
 const LIMITER = 'alimiter=limit=0.98:attack=5:release=50:level=0:latency=1'
 
-/** Сведение кусков в один звук ровно нужной длины; без кусков — тишина. */
-const mixLine = (labels: string[], total: number, tail: string): string =>
+/** Сведение кусков в один звук ровно нужной длины; без кусков — тишина. volume — громкость всего клипа: стоит до ограничителя, иначе усиление срезало бы пики. */
+const mixLine = (labels: string[], total: number, tail: string, volume = 1): string =>
   labels.length > 0
     ? // asetpts: amix берёт метки времени у первого входа в списке; если первым идёт кусок, начинающийся позже (так бывает после
       // резки и перестановок), atrim выбрасывал весь звук до него. Метки пересчитываются по номеру отсчёта — с нуля
-      `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest,${LIMITER},asetpts=N/SR/TB,apad,atrim=0:${f3(total)}${tail}`
+      `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest${volume !== 1 ? `,volume=${volume.toFixed(3)}` : ''},${LIMITER},asetpts=N/SR/TB,apad,atrim=0:${f3(total)}${tail}`
     : `anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${tail}`
 
 /** Громкость куска: число без точек, иначе выражение по времени куска (звук к этому месту уже обрезан и начинается с нуля). */
@@ -518,12 +518,11 @@ export function buildExport(project: Project, o: GraphOpts, outPath: string): Ex
   graph.push(`[${last}]format=${o.format === 'prores422' ? 'yuv422p10le' : 'yuv420p'}${vFades.map((f) => `,${f}`).join('')}[vout]`)
 
   const aTail = [
-    ...(mst && mst.volume < 1 ? [`volume=${mst.volume.toFixed(3)}`] : []),
     ...(fadeIn > 0 ? [`afade=t=in:st=0:d=${f3(fadeIn)}`] : []),
     ...(fadeOut > 0 ? [`afade=t=out:st=${f3(total - fadeOut)}:d=${f3(fadeOut)}`] : [])
   ]
   const aEnd = `${aTail.map((f) => `,${f}`).join('')}[aout]`
-  agraph.push(mixLine(aLabels, total, aEnd))
+  agraph.push(mixLine(aLabels, total, aEnd, mst?.volume))
 
   const h264 = o.format !== 'prores422'
   const enc = !h264

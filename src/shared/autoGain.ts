@@ -3,7 +3,7 @@
  * громкости куска (audio.ts): видны, правятся, слышны в превью и экспорте. Уровень только снижается (0..1).
  * Громкость меряется по волне (пики по 20 мс, как в таймлайне): точность до децибел нужна не абсолютная, а относительная.
  */
-import { MAX_POINTS, clamp01, type GainPoint } from './audio.ts'
+import { MAX_POINTS, clampGain, type GainPoint } from './audio.ts'
 import { r3 } from './num.ts'
 import { itemEnd, mediaOf, type Item, type Project } from './project.ts'
 import type { Word } from './types.ts'
@@ -111,7 +111,7 @@ export function levelLine(wave: Wave, words: Word[], from: number, to: number, b
   for (const tol of [0.75, 1.5, 2.5, 4, 6, 9, 13]) {
     const r = runs(withGain, tol)
     if (r.length * 2 <= MAX_POINTS) {
-      return strictly(r.flatMap((x) => [{ t: x.a, v: clamp01(base * x.g) }, { t: x.b, v: clamp01(base * x.g) }]))
+      return strictly(r.flatMap((x) => [{ t: x.a, v: clampGain(base * x.g) }, { t: x.b, v: clampGain(base * x.g) }]))
     }
   }
   return []
@@ -140,8 +140,8 @@ export function speechSpans(p: Project, music: Item, speakers: Item[]): Array<[n
  */
 export function duckLine(spans: Array<[number, number]>, from: number, to: number, base: number, level: number, smooth: number): GainPoint[] {
   if (spans.length === 0) return []
-  const low = clamp01(base * Math.min(1, Math.max(0, level)))
-  const hi = clamp01(base)
+  const low = clampGain(base * Math.min(1, Math.max(0, level)))
+  const hi = clampGain(base)
   const sm = Math.max(0.05, smooth)
   for (const gap of [Math.max(0.4, 2 * sm), 1, 2, 4, 8, 16]) {
     const merged: Array<[number, number]> = []

@@ -1,5 +1,5 @@
 /** Группа «Звук» в инспекторе куска: «Выровнять голос» и «Приглушить под речь». Сами ничего не включаются. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { clamp } from '../../../shared/num'
 
 const KEY = 'audio-params-v1'
@@ -23,6 +23,8 @@ function load(): Params {
 }
 
 interface Props {
+  /** громкость куска: первой строкой группы */
+  children?: ReactNode
   busy: boolean
   /** в проекте есть другие файлы со звуком, под речь которых можно приглушать */
   canDuck: boolean
@@ -43,6 +45,7 @@ export default function AudioRows(p: Props): React.JSX.Element {
   return (
     <>
       <div className="insp-sub">Звук</div>
+      {p.children}
       <label className="insp-col">
         <span className="audio-ends dim">
           <span>Естественнее</span>

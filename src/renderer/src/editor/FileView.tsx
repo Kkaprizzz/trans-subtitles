@@ -5,12 +5,14 @@
  */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { MediaInfo } from '../../../shared/types'
+import { stepFrame } from '../../../shared/num'
 import Transport from './Transport'
 
 export type ViewFile = Pick<MediaInfo, 'path' | 'name' | 'duration' | 'hasVideo' | 'hasAudio' | 'needsPreview' | 'hasAlpha' | 'width' | 'height' | 'fps'>
 
 export interface FileViewHandle {
   toggle(): void
+  step(dir: 1 | -1): void
 }
 
 interface Props {
@@ -71,7 +73,20 @@ export default function FileView(p: Props): React.JSX.Element {
       void el.play().catch(() => {})
     } else el.pause()
   }, [])
-  useImperativeHandle(p.handle, () => ({ toggle }), [toggle])
+  /** Кадр файла назад или вперёд: на паузе, по своей частоте файла. */
+  const step = useCallback(
+    (dir: 1 | -1): void => {
+      const el = ref.current
+      if (!el || !file.hasVideo) return
+      el.pause()
+      // 2 мс — чтобы попасть внутрь кадра, а не на его границу
+      const t = Math.min(stepFrame(el.currentTime, file.fps || 30, dir), Math.max(0, file.duration - 0.01))
+      el.currentTime = t + 0.002
+      setTime(t)
+    },
+    [file]
+  )
+  useImperativeHandle(p.handle, () => ({ toggle, step }), [toggle, step])
 
   // громкость — общая с предпросмотром проекта
   useEffect(() => {
@@ -124,6 +139,7 @@ export default function FileView(p: Props): React.JSX.Element {
           if (ref.current) ref.current.currentTime = t
           setTime(t)
         }}
+        onStep={file.hasVideo ? step : undefined}
         onScrubStart={() => undefined}
         onScrubEnd={() => undefined}
         level={p.master.level}

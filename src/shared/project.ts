@@ -17,7 +17,7 @@
  * Клипы «Нарезки» — рамки на отдельной строке сверху: привязаны к файлу и времени исходника (не к таймлайну),
  * поэтому едут за видео; где они стоят на таймлайне, считает cut.ts.
  */
-import { cleanPoints, splitGain, type GainPoint } from './audio.ts'
+import { MAX_GAIN, clampGain, cleanPoints, splitGain, type GainPoint } from './audio.ts'
 import { clampKeys, cleanKeys, KEY_PROPS, noKeys, shiftKeys, sliceEffects, splitKeys, type Keys } from './anim.ts'
 import { cleanEffects, isAnimType, type Effect } from './effects.ts'
 import { FONTS } from './fonts.ts'
@@ -140,7 +140,7 @@ export interface ClipLook {
   /** плавно из чёрного / в чёрный: длительность, с (картинка и звук) */
   fadeIn?: number
   fadeOut?: number
-  /** громкость клипа, 0–100 % (нет — 100) */
+  /** громкость клипа, 0–200 % (нет — 100) */
   volume?: number
   /** размытая копия видео на заднем плане (там, где картинка не закрывает кадр), сила 0–100; нет — фон чёрный */
   bgBlur?: number
@@ -154,7 +154,7 @@ export const LOOK_RANGES: Record<Exclude<keyof ClipLook, 'style'>, [number, numb
   saturation: [-100, 100],
   fadeIn: [0, 10],
   fadeOut: [0, 10],
-  volume: [0, 100],
+  volume: [0, 100 * MAX_GAIN],
   bgBlur: [0, 100]
 }
 
@@ -168,7 +168,7 @@ export function cleanLook(raw: unknown): ClipLook | null {
     if (r[k] === undefined || r[k] === null || !Number.isFinite(v)) continue
     const [a, b] = LOOK_RANGES[k]
     const x = Math.round(Math.min(b, Math.max(a, v)) * 100) / 100
-    if (k === 'volume' ? x < 100 : x !== 0) out[k] = x
+    if (k === 'volume' ? x !== 100 : x !== 0) out[k] = x
   }
   if (r.style && typeof r.style === 'object') {
     const st: Record<string, unknown> = {}
@@ -1334,7 +1334,7 @@ export function sanitizeProject(raw: unknown): Project | null {
             shape: kind === 'shape' ? cleanShape(i.shape) : null,
             face: kind === 'media' ? cleanFace(i.face) : null,
             speed: kind === 'media' ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, num(i.speed, 1))) : 1,
-            volume: Math.min(1, Math.max(0, num(i.volume, 1))),
+            volume: clampGain(num(i.volume, 1)),
             gain: kind === 'media' ? cleanPoints(i.gain) : [],
             link: kind === 'subs' && typeof i.link === 'string' ? i.link : null,
             tin: kind === 'media' ? cleanTransition(i.tin) : null

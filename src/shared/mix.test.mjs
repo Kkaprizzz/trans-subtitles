@@ -32,7 +32,7 @@ near(gainAt(pts, 0.5, 99), 0.2, 'после последней держится 
 near(gainAt([], 0.7, 5), 0.7, 'без точек — постоянный уровень')
 assert.equal(gainPeak(pts, 0.5, 0, 1), 0.5)
 assert.equal(gainPeak(pts, 0.5, 0, 5), 1)
-assert.deepEqual(cleanPoints([{ t: 3, v: 2 }, { t: 1, v: -1 }, { t: 'x', v: 1 }, null, { t: -1, v: 1 }]), [{ t: 1, v: 0 }, { t: 3, v: 1 }], 'мусор выброшен, значения в 0..1, по времени')
+assert.deepEqual(cleanPoints([{ t: 3, v: 2 }, { t: 1, v: -1 }, { t: 'x', v: 1 }, null, { t: -1, v: 1 }]), [{ t: 1, v: 0 }, { t: 3, v: 2 }], 'мусор выброшен, значения в 0..2, по времени')
 // добавление / движение
 let a = addPoint(pts, 1, 5)
 assert.equal(a.points.length, 5)
@@ -41,7 +41,7 @@ const near2 = addPoint(pts, 1, 2.002, 0.4).points
 assert.equal(near2.length, pts.length, 'на месте уже стоящей точки новая заменяет её, а не плодится')
 assert.ok(near2.some((p) => p.t === 2.002 && p.v === 0.4) && !near2.some((p) => p.t === 2))
 const moved = movePoint(pts, 1, 20, 3, 0, 10)
-assert.ok(moved[1].t < pts[2].t && moved[1].v === 1, 'время зажато соседом, уровень — 0..1')
+assert.ok(moved[1].t < pts[2].t && moved[1].v === 2, 'время зажато соседом, уровень — 0..2')
 assert.equal(movePoint(pts, 0, -5, 0.5, 0, 10)[0].t, 0, 'не выходит за границу куска')
 // резка / склейка
 const sp = splitGain(pts, 1, 5)
@@ -125,7 +125,7 @@ near(itemGainAt(g.items.find((i) => i.id === ia.id), 1), 0.5, 'линия: пл�
 g = moveGainPoint(g, ia.id, 1, 3, 0.8)
 assert.deepEqual(g.items.find((i) => i.id === ia.id).gain[1], { t: 3, v: 0.8 })
 g = moveGainPoint(g, ia.id, 1, 100, 2)
-assert.ok(g.items.find((i) => i.id === ia.id).gain[1].t < 10 && g.items.find((i) => i.id === ia.id).gain[1].v === 1)
+assert.ok(g.items.find((i) => i.id === ia.id).gain[1].t < 10 && g.items.find((i) => i.id === ia.id).gain[1].v === 2)
 // убрали все точки — линия ровная на уровне последней
 let gd = g
 for (let i = 0; i < 3; i++) gd = deleteGainPoint(gd, ia.id, 0)
@@ -133,7 +133,8 @@ const flat = gd.items.find((i) => i.id === ia.id)
 assert.deepEqual(flat.gain, [])
 assert.equal(flat.volume, 1, 'последняя точка отдала уровень')
 assert.equal(setBaseVolume(p, ia.id, 0.4).items.find((i) => i.id === ia.id).volume, 0.4)
-assert.equal(setBaseVolume(p, ia.id, 7).items.find((i) => i.id === ia.id).volume, 1, 'выше 100% нет')
+assert.equal(setBaseVolume(p, ia.id, 1.5).items.find((i) => i.id === ia.id).volume, 1.5, 'усиление')
+assert.equal(setBaseVolume(p, ia.id, 7).items.find((i) => i.id === ia.id).volume, 2, 'выше 200% нет')
 assert.equal(setBaseVolume(det.p, ia.id, 0.4).items.find((i) => i.id === ia.id).volume, 1, 'у видео без звука линии нет')
 assert.deepEqual(addGainPoint(lockedTrack, ia.id, 4), { p: lockedTrack, index: -1 }, 'закреплённая дорожка — не правим')
 // экспорт: выражение по времени и нулевой кусок
@@ -249,10 +250,10 @@ assert.deepEqual([mv.audio, mv.volume, mv.gain], [true, 0.5, []], 'звук пр
 assert.equal(mig.items.find((i) => i.mediaId === mus).audio, true)
 const v5loud = JSON.parse(JSON.stringify(v5))
 v5loud.items[0].volume = 3
-assert.equal(sanitizeProject(v5loud).items[0].volume, 1, 'выше 100% не бывает')
+assert.equal(sanitizeProject(v5loud).items[0].volume, 2, 'выше 200% не бывает')
 const dirty = JSON.parse(JSON.stringify(g))
 dirty.items.find((i) => i.id === ia.id).gain = [{ t: 5, v: 9 }, { t: 1, v: 0.3 }, 'мусор']
-assert.deepEqual(sanitizeProject(dirty).items.find((i) => i.id === ia.id).gain, [{ t: 1, v: 0.3 }, { t: 5, v: 1 }])
+assert.deepEqual(sanitizeProject(dirty).items.find((i) => i.id === ia.id).gain, [{ t: 1, v: 0.3 }, { t: 5, v: 2 }])
 assert.equal(sanitizeProject(det.p).items.find((i) => i.id === ia.id).audio, false, 'отделённый звук сохраняется')
 assert.equal(videoTracks(p).length >= 2, true)
 void subsOf

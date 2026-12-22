@@ -13,7 +13,7 @@ import { TRANS_MIME, TRANSITIONS, joins, type TransitionType } from '../../../sh
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animSet } from '../../../shared/anim'
 import { fileTime, loopLen, type Loop } from '../../../shared/loop'
-import { gainAt } from '../../../shared/audio'
+import { MAX_GAIN, gainAt } from '../../../shared/audio'
 import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
 import { shapeLabel } from '../../../shared/shape'
@@ -130,6 +130,14 @@ const STRIP_H = 24
 const STRIP_GAP = 2
 const H_VIDEO = PIC_H + STRIP_GAP + STRIP_H + 2
 const GAIN_PAD = 4
+/** Линия громкости: низ полосы — 0, середина — 100%, верх — 200%. */
+const gainToY = (v: number, h: number): number => GAIN_PAD + (1 - v / MAX_GAIN) * (h - 2 * GAIN_PAD)
+/** Уровень под мышью; возле 100% линия липнет к ним (free — Alt, без прилипания). */
+const yToGain = (y: number, h: number, free: boolean): number => {
+  const v = Math.min(MAX_GAIN, Math.max(0, (1 - (y - GAIN_PAD) / (h - 2 * GAIN_PAD)) * MAX_GAIN))
+  // полоса звука низкая: один пиксель — до 10%, поэтому прилипание меряется пикселями
+  return !free && Math.abs(y - gainToY(1, h)) < 1.6 ? 1 : v
+}
 const H_AUDIO = 46
 const H_CLIPS = 30
 /** зазор между подстроками перекрывающихся рамок */
@@ -329,16 +337,17 @@ function GainLine(p: {
   onPointMenu(e: React.MouseEvent, idx: number): void
 }): React.JSX.Element {
   const it = p.item
-  const y = (v: number): number => GAIN_PAD + (1 - v) * (p.height - 2 * GAIN_PAD)
+  const y = (v: number): number => gainToY(v, p.height)
   const x = (srcT: number): number => timeToX(srcToTl(it, srcT), p.view) - timeToX(p.from, p.view)
   const srcFrom = tlToSrc(it, p.from)
   const srcTo = tlToSrc(it, p.from + p.width / p.view.pps)
   const inner = it.gain.filter((pt) => pt.t > srcFrom && pt.t < srcTo)
   const verts = [[0, y(gainAt(it.gain, it.volume, srcFrom))], ...inner.map((pt) => [x(pt.t), y(pt.v)]), [p.width, y(gainAt(it.gain, it.volume, srcTo))]]
   const pts = verts.map((v) => `${v[0].toFixed(1)},${v[1].toFixed(1)}`).join(' ')
-  const lowered = it.gain.length === 0 && it.volume < 0.999
+  const changed = it.gain.length === 0 && Math.abs(it.volume - 1) > 0.001
   return (
-    <svg className={`tr-gain${it.gain.length ? ' pts' : ''}${lowered ? ' low' : ''}`} width={p.width} height={p.height}>
+    <svg className={`tr-gain${it.gain.length ? ' pts' : ''}${changed ? ' low' : ''}`} width={p.width} height={p.height}>
+      <line className="tr-gain-mid" x1={0} x2={p.width} y1={y(1)} y2={y(1)} />
       <polyline className="tr-gain-line" points={pts} />
       <polyline className="tr-gain-hit" points={pts} onPointerDown={(e) => it.gain.length === 0 && p.onBase(e)} onContextMenu={p.onLineMenu} />
       {it.gain.map((pt, idx) => {
@@ -994,9 +1003,8 @@ function Tracks(p: Props): React.JSX.Element {
     dragRef.current = { kind: 'marker', id: m.id, x0: local(e).x, moved: false }
   }
 
-  /** Процент уровня рядом с мышью: тот же расчёт, что у линии (0..100 %). */
-  const showGainTip = (e: React.PointerEvent, y: number, top: number, h: number): void => {
-    const v = Math.min(1, Math.max(0, 1 - (y - top - GAIN_PAD) / (h - 2 * GAIN_PAD)))
+  /** Процент уровня рядом с мышью: тот же расчёт, что у линии (0..200 %). */
+  const showGainTip = (e: React.PointerEvent, v: number): void => {
     const r = boxRef.current?.getBoundingClientRect()
     setGainTip({ x: e.clientX - (r?.left ?? 0) + 14, y: e.clientY - (r?.top ?? 0) - 30, text: `${Math.round(v * 100)}%` })
   }
@@ -1027,8 +1035,9 @@ function Tracks(p: Props): React.JSX.Element {
       return
     }
     if (d.kind === 'gain-base') {
-      p.onCommit(setBaseVolume(d.p0, d.id, 1 - (y - d.top - GAIN_PAD) / (d.h - 2 * GAIN_PAD)), `gb-${d.id}`)
-      showGainTip(e, y, d.top, d.h)
+      const v = yToGain(y - d.top, d.h, e.altKey)
+      p.onCommit(setBaseVolume(d.p0, d.id, v), `gb-${d.id}`)
+      showGainTip(e, v)
       return
     }
     if (d.kind === 'key') {
@@ -1049,8 +1058,9 @@ function Tracks(p: Props): React.JSX.Element {
       let t = xToTime(x, view)
       // точки липнут к краям куска и курсору (Alt — свободно)
       if (magnetOn(e.altKey)) t = snapTo(t, [it.start, itemEnd(it), p.time], tol)
-      p.onCommit(moveGainPoint(d.p0, d.id, d.idx, t, 1 - (y - d.top - GAIN_PAD) / (d.h - 2 * GAIN_PAD)), `gp-${d.id}-${d.idx}`)
-      showGainTip(e, y, d.top, d.h)
+      const v = yToGain(y - d.top, d.h, e.altKey)
+      p.onCommit(moveGainPoint(d.p0, d.id, d.idx, t, v), `gp-${d.id}-${d.idx}`)
+      showGainTip(e, v)
       return
     }
     if (d.kind === 'clip-move') {

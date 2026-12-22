@@ -1,5 +1,5 @@
 /**
- * Громкость куска: линия из точек (время исходника, уровень 0..1), между точками линейно. Без точек — постоянный
+ * Громкость куска: линия из точек (время исходника, уровень 0..2, 1 — как в файле), между точками линейно. Без точек — постоянный
  * уровень base. Чистые функции над массивами: ни проекта, ни дорожек они не знают (операции над проектом — mix.ts).
  *
  * Точки лежат во времени ИСХОДНИКА, поэтому подрезка краёв куска их не сдвигает, а резка делит линию на две
@@ -10,12 +10,14 @@ import { r3 } from './num.ts'
 export interface GainPoint {
   /** секунды исходника */
   t: number
-  /** уровень 0..1 */
+  /** уровень 0..MAX_GAIN, 1 — как в файле */
   v: number
 }
 
 export const MAX_POINTS = 200
-export const clamp01 = (x: number): number => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0))
+/** Предел громкости куска и клипа: 2 — это 200%. */
+export const MAX_GAIN = 2
+export const clampGain = (x: number): number => Math.min(MAX_GAIN, Math.max(0, Number.isFinite(x) ? x : 0))
 
 /** Точки по возрастанию времени, уровни и время приведены к допустимым, лишние отброшены. */
 export function cleanPoints(raw: unknown): GainPoint[] {
@@ -26,7 +28,7 @@ export function cleanPoints(raw: unknown): GainPoint[] {
     const t = Number((p as GainPoint).t)
     const v = Number((p as GainPoint).v)
     if (!Number.isFinite(t) || !Number.isFinite(v) || t < 0) continue
-    out.push({ t: r3(t), v: Math.round(clamp01(v) * 1000) / 1000 })
+    out.push({ t: r3(t), v: Math.round(clampGain(v) * 1000) / 1000 })
   }
   return out.sort((a, b) => a.t - b.t).slice(0, MAX_POINTS)
 }
@@ -104,20 +106,20 @@ export function mergeGain(a: GainPart, b: GainPart): { points: GainPoint[]; base
 export function addPoint(points: GainPoint[], base: number, t: number, v?: number): { points: GainPoint[]; index: number } {
   if (points.length >= MAX_POINTS) return { points, index: -1 }
   const tt = r3(t)
-  const val = Math.round(clamp01(v ?? gainAt(points, base, tt)) * 1000) / 1000
+  const val = Math.round(clampGain(v ?? gainAt(points, base, tt)) * 1000) / 1000
   const list = points.filter((p) => Math.abs(p.t - tt) > 0.005)
   const next = [...list, { t: tt, v: val }].sort((a, b) => a.t - b.t)
   return { points: next, index: next.findIndex((p) => p.t === tt) }
 }
 
-/** Двигает точку: время зажато между соседями и границами куска, уровень — в 0..1. */
+/** Двигает точку: время зажато между соседями и границами куска, уровень — в 0..MAX_GAIN. */
 export function movePoint(points: GainPoint[], index: number, t: number, v: number, lo: number, hi: number): GainPoint[] {
   if (index < 0 || index >= points.length) return points
   const gap = 0.01
   const min = Math.max(lo, index > 0 ? points[index - 1].t + gap : lo)
   const max = Math.min(hi, index < points.length - 1 ? points[index + 1].t - gap : hi)
   const tt = r3(Math.min(Math.max(t, min), Math.max(min, max)))
-  return points.map((p, i) => (i === index ? { t: tt, v: Math.round(clamp01(v) * 1000) / 1000 } : p))
+  return points.map((p, i) => (i === index ? { t: tt, v: Math.round(clampGain(v) * 1000) / 1000 } : p))
 }
 
 /**

@@ -377,7 +377,7 @@ assert.equal(xToTime(100, z), xToTime(100, v), 'время под курсоро
   const ex = buildExport(lp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [], master: { volume: 0.4, fadeIn: 1, fadeOut: 2 } }, '/o.mp4')
   const g = allGraphs(ex.args)
   assert.match(g, /format=yuv420p,fade=t=in:st=0:d=1\.000,fade=t=out:st=\d+\.\d{3}:d=2\.000\[vout\]/)
-  assert.match(g, /volume=0\.400,afade=t=in:st=0:d=1\.000,afade=t=out:st=\d+\.\d{3}:d=2\.000\[aout\]/)
+  assert.match(g, /volume=0\.400,alimiter=[^,]+,.*afade=t=in:st=0:d=1\.000,afade=t=out:st=\d+\.\d{3}:d=2\.000\[aout\]/)
   const plain = buildExport(lp, { W: 1080, H: 1920, fps: 30, format: 'h264', quality: 'small', subLayers: [] }, '/o.mp4')
   assert.doesNotMatch(plain.args.join(' '), /fade|afade/)
 }
