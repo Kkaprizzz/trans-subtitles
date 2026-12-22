@@ -441,12 +441,14 @@ void subsOf
   assert.match(insertFreeze(q, a1.id, 25).error, /курсор/)
   assert.match(insertFreeze(setTrack(q, trackV, { locked: true }), a1.id, 10).error, /закреплена/)
   // длина стопкадра
+  const second = (x) => x.items.filter((i) => i.kind === 'media' && i.mediaId === qa).sort((x, y) => x.start - y.start)[1].start
   const longer = setFreezeLength(r.p, r.id, 5)
   assert.ok(!longer.error)
-  near(longer.p.items.find((i) => i.id === r.id).out, 15, 'out = in + длина')
-  near(longer.p.items.filter((i) => i.kind === 'media' && i.mediaId === qa).sort((x, y) => x.start - y.start)[1].start, 15, 'правая часть сдвинулась ещё на 2 с')
+  near(longer.p.items.find((i) => i.id === r.id).out, 13, 'правый кусок стоит впритык: длиннее не стал')
+  near(second(longer.p), 13, 'правый кусок на месте')
   const shorter = setFreezeLength(r.p, r.id, 1)
-  near(shorter.p.items.filter((i) => i.kind === 'media' && i.mediaId === qa).sort((x, y) => x.start - y.start)[1].start, 11)
+  near(shorter.p.items.find((i) => i.id === r.id).out, 11, 'out = in + длина')
+  near(second(shorter.p), 13, 'при укорачивании правый кусок тоже на месте')
   near(setFreezeLength(r.p, r.id, 0).p.items.find((i) => i.id === r.id).out - 10, 0.1, 'не короче 0.1 с')
   assert.match(setFreezeLength(r.p, halves[0].id, 3).error, /не стоп-кадр/)
   // стоп-кадр режется, двигается; trimItem его не трогает

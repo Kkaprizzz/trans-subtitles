@@ -1,6 +1,6 @@
 // Стоп-кадр рядом с разрезом (новый разрез или существующий), склейка через дырку, причина пустого разреза.
 import assert from 'node:assert/strict'
-import { freezeNearCut, insertFreeze, joinClosingGap, joinSelected } from './mix.ts'
+import { freezeNearCut, insertFreeze, joinClosingGap, joinSelected, setFreezeLength } from './mix.ts'
 import { addMedia, insertMedia, itemEnd, moveItem, newProject, sanitizeProject, splitAt, splitProblem } from './project.ts'
 
 const V = (path, duration) => ({ path, name: path, duration, hasVideo: true, hasAudio: true, width: 1280, height: 720, fps: 25, needsPreview: false })
@@ -30,7 +30,7 @@ assert.equal(nearStart.side, 'start', 'у начала правого куска
 
 // --- стоп-кадр: «в существующий разрез» (как раньше) и «новый по курсору»
 const e1 = insertFreeze(p, left.id, 53.76, 3, 'edge')
-assert.equal(row(e1.p), 'v[0–53.8] F[53.8–56.8] v[57.05–83.25]', 'в существующий: на конец левого куска, правый уехал на 3 с')
+assert.equal(row(e1.p), 'v[0–53.8] F[53.8–56.8] v[56.8–83]', 'в существующий: занял дырку 0,25 с, правый уехал только на недостающие 2,75 с')
 const n1 = insertFreeze(p, left.id, 53.76, 3, 'new')
 assert.equal(row(n1.p), 'v[0–53.76] F[53.76–56.76] v[56.76–56.8] v[57.05–83.25]', 'новый: режем строго по курсору, обрезок 0,04 с остаётся справа')
 const fz = n1.p.items.find((i) => i.kind === 'freeze')
@@ -41,7 +41,7 @@ const back = sanitizeProject(JSON.parse(JSON.stringify(n1.p)))
 assert.equal(back.items.filter((i) => i.kind === 'media').length, 3, 'обрезок 0,04 с не пропал после загрузки')
 // слишком близко для обрезка (меньше MIN_PIECE): как «в существующий», с пометкой
 const n3 = insertFreeze(p, left.id, 53.795, 3, 'new')
-assert.equal(row(n3.p), 'v[0–53.8] F[53.8–56.8] v[57.05–83.25]')
+assert.equal(row(n3.p), 'v[0–53.8] F[53.8–56.8] v[56.8–83]')
 assert.equal(n3.cutAtEdge, true)
 // далеко от края оба варианта дают одно и то же
 assert.equal(row(insertFreeze(p, left.id, 53.65, 3, 'new').p), row(insertFreeze(p, left.id, 53.65, 3, 'edge').p))
@@ -49,6 +49,23 @@ assert.equal(row(insertFreeze(p, left.id, 53.65, 3, 'new').p), row(insertFreeze(
 const ns = insertFreeze(p, right.id, 54.08, 3, 'new')
 assert.equal(row(ns.p), 'v[0–53.8] v[54.05–54.08] F[54.08–57.08] v[57.08–83.25]'.replace(/F\[54\.08–57\.08\] v\[57\.08–83\.25\]/, row(ns.p).split(' ').slice(2).join(' ')), 'левая часть — обрезок 0,03 с')
 assert.equal(row(ns.p).split(' ')[1], 'v[54.05–54.08]')
+
+// --- стоп-кадр и дырка (2026-12-22: стоп-кадр тянули в дырку, а сосед уезжал на ту же длину)
+{
+  const wide = moveItem(p, right.id, right.trackId, 65)
+  const f = insertFreeze(wide, left.id, 53.8, 3)
+  assert.equal(row(f.p), 'v[0–53.8] F[53.8–56.8] v[65–91.2]', 'место есть: сосед на месте')
+  const len = (v) => row(setFreezeLength(f.p, f.id, v).p)
+  assert.equal(len(8), 'v[0–53.8] F[53.8–61.8] v[65–91.2]', 'растянули: дырка уменьшилась, сосед стоит')
+  assert.equal(len(20), 'v[0–53.8] F[53.8–65] v[65–91.2]', 'упёрся в соседа')
+  assert.equal(len(1), 'v[0–53.8] F[53.8–54.8] v[65–91.2]', 'укоротили: сосед стоит')
+  // перед куском: дырка слева занимается так же, кусок на месте
+  const b = insertFreeze(wide, right.id, 65, 3)
+  assert.equal(row(b.p), 'v[0–53.8] F[62–65] v[65–91.2]')
+  // правее соседа нет: тянется свободно
+  const last = insertFreeze(wide, right.id, 91.2, 3)
+  assert.equal(row(setFreezeLength(last.p, last.id, 10).p), 'v[0–53.8] v[65–91.2] F[91.2–101.2]')
+}
 
 // --- склейка через дырку
 const ids = [left.id, right.id]

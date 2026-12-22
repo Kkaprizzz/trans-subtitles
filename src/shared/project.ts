@@ -663,7 +663,7 @@ export function moveItems(p: Project, ids: string[], dt: number, rows: number): 
  */
 export function trimItem(p: Project, id: string, edge: 'start' | 'end', t: number): Project {
   const it0 = p.items.find((i) => i.id === id)
-  // длину стоп-кадра меняет setFreezeLength (правая часть дорожки двигается вместе с ней)
+  // длину стоп-кадра меняет setFreezeLength
   if (!it0 || it0.kind === 'freeze' || lockedItem(p, it0)) return p
   const it = unlinked(it0)
   const dur = mediaOf(p, it.mediaId)?.duration ?? it.out

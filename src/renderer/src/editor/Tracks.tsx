@@ -1085,7 +1085,7 @@ function Tracks(p: Props): React.JSX.Element {
         t = sn.t
         setGuide(sn.hit)
       } else setGuide(null)
-      // у стоп-кадра правый край меняет длину, и правая часть дорожки едет вместе с ним
+      // у стоп-кадра правый край меняет длину и упирается в соседа
       const fz = d.p0.items.find((i) => i.id === d.id)
       if (fz?.kind === 'freeze') {
         if (d.edge === 'end') p.onCommit(setFreezeLength(d.p0, d.id, t - fz.start).p, `trim-${d.id}-end`)

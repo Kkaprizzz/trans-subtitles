@@ -321,10 +321,15 @@ function rippleTrack(p: Project, trackId: string, from: number, delta: number, e
 const freezable = (p: Project, it: Item | undefined): it is Item =>
   !!it && it.kind === 'media' && itemTrackKind(p, it) === 'video' && !!mediaOf(p, it.mediaId)?.hasVideo && !locked(p, it)
 
+/** Остальные куски дорожки, которые занимают на ней место (субтитры, привязанные к видео, едут за ним сами). */
+const trackRow = (p: Project, it: Item): Item[] => p.items.filter((x) => x.trackId === it.trackId && x.id !== it.id && !(x.kind === 'subs' && x.link))
+
+const nextOnTrack = (p: Project, it: Item): Item | undefined => trackRow(p, it).filter((x) => x.start >= itemEnd(it) - EPS).sort((a, b) => a.start - b.start)[0]
+
 /**
  * Стоп-кадр в точке t таймлайна на куске id: видео режется вместе со звуком, между половинами встаёт кусок-стопкадр
  * длиной len (кадр в этой точке, без звука), всё правее на дорожке сдвигается на len. У самого края куска стопкадр
- * встаёт перед или после без резки.
+ * встаёт перед или после без резки: сначала в свободное место за этим краем, и правее всё сдвигается только на то, чего не хватило.
  */
 export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FREEZE, cut: 'edge' | 'new' = 'edge'): { p: Project; id: string; error?: string; cutAtEdge?: boolean } {
   const it = find(p, id)
@@ -338,13 +343,16 @@ export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FR
   // «новый разрез»: режем строго по курсору, даже если он ближе MIN_ITEM к краю (обрезок не короче MIN_PIECE: короче при загрузке проекта отбрасывается)
   const newCut = cut === 'new' && t > it.start + MIN_PIECE && t < end - MIN_PIECE
   if (!newCut && t <= it.start + MIN_ITEM) {
-    at = it.start
+    const prev = trackRow(p, it).filter((x) => itemEnd(x) <= it.start + EPS).sort((a, b) => itemEnd(b) - itemEnd(a))[0]
+    const room = Math.min(length, Math.max(0, it.start - (prev ? itemEnd(prev) : 0)))
+    at = it.start - room
     frame = fileTime(it, it.in)
-    cur = rippleTrack(cur, it.trackId, at, length, [])
+    cur = rippleTrack(cur, it.trackId, it.start, length - room, [])
   } else if (!newCut && t >= end - MIN_ITEM) {
     at = end
     frame = fileTime(it, Math.max(it.in, it.out - FRAME))
-    cur = rippleTrack(cur, it.trackId, at, length, [])
+    const next = nextOnTrack(p, it)
+    if (next) cur = rippleTrack(cur, it.trackId, next.start, Math.max(0, length - Math.max(0, next.start - end)), [])
   } else {
     frame = fileTime(it, tlToSrc(it, t))
     const s = splitItem(cur, it.id, t, newCut ? MIN_PIECE : MIN_ITEM)
@@ -393,16 +401,16 @@ export function freezeNearCut(p: Project, id: string, t: number, tol = MIN_ITEM)
   return null
 }
 
-/** Длина стопкадра: правая часть дорожки сдвигается вместе с его краем. */
+/** Длина стоп-кадра: правый край ходит свободно и упирается в соседа справа, как у обычного куска; остальная дорожка стоит на месте. */
 export function setFreezeLength(p: Project, id: string, len: number): Result {
   const it = find(p, id)
   if (!it || it.kind !== 'freeze') return { p, error: 'Это не стоп-кадр' }
   if (locked(p, it)) return { p, error: 'Дорожка закреплена: открепи её' }
-  const length = r3(Math.min(MAX_FREEZE, Math.max(MIN_ITEM, len)))
-  const delta = length - (it.out - it.in)
-  if (Math.abs(delta) < 1e-6) return { p }
-  const moved = rippleTrack(p, it.trackId, itemEnd(it), delta, [id])
-  return { p: finish({ ...moved, items: moved.items.map((x) => (x.id === id ? { ...x, out: r3(x.in + length) } : x)) }) }
+  const next = nextOnTrack(p, it)
+  const room = next ? Math.max(it.out - it.in, next.start - it.start) : MAX_FREEZE
+  const length = r3(Math.min(MAX_FREEZE, room, Math.max(MIN_ITEM, len)))
+  if (Math.abs(length - (it.out - it.in)) < 1e-6) return { p }
+  return { p: finish({ ...p, items: p.items.map((x) => (x.id === id ? { ...x, out: r3(x.in + length) } : x)) }) }
 }
 
 // --- цикл ---

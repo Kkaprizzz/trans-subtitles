@@ -8,7 +8,7 @@ import { FONTS, fontById } from '../../../shared/fonts'
 import { FRAME_LIMITS, isDefaultFrame, type FrameKey } from '../../../shared/frame'
 import { MAX_PLATE_TEXT, PLATE_LIMITS, plateLabel, type Plate } from '../../../shared/plate'
 import { SHAPE_LIMITS, shapeLabel } from '../../../shared/shape'
-import { canHaveEffects, canLoop, setLoop, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
+import { canHaveEffects, canLoop, setLoop, MAX_FREEZE, clampSpeed, clearFace, disableKeys, enableKeys, frameValueAt, hasFrameCrop, patchEffect, patchFrame, patchPlate, patchShape, removeEffect, resetFrame, setFreezeLength, setPropAt, setSpeed, SPEED_PRESETS, toggleFlip } from '../../../shared/mix'
 import { itemDur, itemEnd, LOOK_RANGES, mediaOf, projectDuration, subsOf, trackName, trackOf, trimItem, unlinkSubs, type Clip, type ClipLook, type Item, type Project } from '../../../shared/project'
 import StylePanel from '../StylePanel'
 import AudioRows from './AudioRows'
@@ -431,7 +431,7 @@ function LoopRow(p: { project: Project; ids: string[]; onCommit(next: Project, k
 
 const FREEZE_PRESETS = [1, 2, 3, 5, 10]
 
-/** Длительность стоп-кадра: правая часть дорожки сдвигается вместе с ней. */
+/** Длительность стоп-кадра: длиннее свободного места до соседа справа он не станет. */
 function FreezeRow(p: { project: Project; item: Item; onCommit(next: Project, key?: string): void; onMessage(msg: string): void }): React.JSX.Element {
   const len = Math.round((p.item.out - p.item.in) * 100) / 100
   const [text, setText] = useState(String(len))
@@ -442,8 +442,11 @@ function FreezeRow(p: { project: Project; item: Item; onCommit(next: Project, ke
   }
   const apply = (v: number): void => {
     const r = setFreezeLength(p.project, p.item.id, v)
-    if (r.error) p.onMessage(r.error)
-    else p.onCommit(r.p)
+    if (r.error) return p.onMessage(r.error)
+    const got = r.p.items.find((i) => i.id === p.item.id)
+    if (got && v <= MAX_FREEZE && got.out - got.in < v - 0.005) p.onMessage('Дальше стоит другой кусок: отодвинь его, чтобы сделать стоп-кадр длиннее')
+    setText(String(len))
+    if (r.p !== p.project) p.onCommit(r.p)
   }
   return (
     <div className="insp-col">
