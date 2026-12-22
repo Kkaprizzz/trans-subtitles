@@ -959,9 +959,17 @@ function visibleSubs(p: Project): Item[] {
   return p.items.filter((i) => i.kind === 'subs' && !trackOf(p, i.trackId)?.hidden)
 }
 
+/** Слова куска уже посчитаны: куски и списки слов не правят на месте, а заменяют, поэтому тот же кусок — те же слова. */
+const itemWords = new WeakMap<Item, { ws: Word[] | undefined; out: TlWord[] }>()
+
 function wordsOfItem(p: Project, it: Item): TlWord[] {
+  const ws = p.words[it.mediaId]
+  const hit = itemWords.get(it)
+  if (hit && hit.ws === ws) return hit.out
   // зацикленный кусок показывает слова своего круга заново на каждом повторе
-  return unloop(it).flatMap((q) => wordsOfPass(p, q))
+  const out = unloop(it).flatMap((q) => wordsOfPass(p, q))
+  itemWords.set(it, { ws, out })
+  return out
 }
 
 function wordsOfPass(p: Project, it: Item): TlWord[] {
@@ -990,9 +998,15 @@ function layerWords(p: Project, items: Item[]): TlWord[] {
     const end = itemEnd(it)
     until.set(it.id, next && next.start - end <= 0.05 ? Math.max(end, until.get(next.id) as number) : end)
   })
-  const out = items.flatMap((it) => wordsOfItem(p, it).map((w) => ({ ...w, until: until.get(it.id) }))).sort((a, b) => a.start - b.start)
+  const out: TlWord[] = []
+  for (const it of items) {
+    const u = until.get(it.id)
+    for (const w of wordsOfItem(p, it)) out.push({ id: 0, text: w.text, start: w.start, end: w.end, until: u, mediaId: w.mediaId, itemId: w.itemId, trackId: w.trackId, idx: w.idx })
+  }
+  out.sort((a, b) => a.start - b.start)
   for (let i = 1; i < out.length; i++) if (out[i].start < out[i - 1].end) out[i - 1].end = Math.max(out[i - 1].start + 0.02, out[i].start)
-  return out.map((w, id) => ({ ...w, id }))
+  out.forEach((w, id) => (w.id = id))
+  return out
 }
 
 export interface SubLayer {
@@ -1003,6 +1017,9 @@ export interface SubLayer {
   end: number
 }
 
+/** Готовые слои по первому куску дорожки: пока куски и слова те же, слой тот же самый объект и плеер его не пересобирает. */
+const builtLayers = new WeakMap<Item, { items: Item[]; words: Array<Word[] | undefined>; layer: SubLayer | null }>()
+
 /** Слои субтитров по дорожкам, сверху вниз (скрытые дорожки не входят). */
 export function subtitleLayers(p: Project): SubLayer[] {
   const subs = visibleSubs(p)
@@ -1010,16 +1027,25 @@ export function subtitleLayers(p: Project): SubLayer[] {
   for (const t of p.tracks) {
     const items = subs.filter((i) => i.trackId === t.id)
     if (items.length === 0) continue
-    const words = layerWords(p, items)
-    if (words.length === 0) continue
-    out.push({ trackId: t.id, words, start: Math.min(...items.map((i) => i.start)), end: Math.max(...items.map(itemEnd)) })
+    const src = items.map((i) => p.words[i.mediaId])
+    let built = builtLayers.get(items[0])
+    if (!built || built.items.length !== items.length || built.items.some((i, k) => i !== items[k]) || built.words.some((w, k) => w !== src[k])) {
+      const words = layerWords(p, items)
+      const layer = words.length === 0 ? null : { trackId: t.id, words, start: Math.min(...items.map((i) => i.start)), end: Math.max(...items.map(itemEnd)) }
+      built = { items, words: src, layer }
+      builtLayers.set(items[0], built)
+    }
+    if (built.layer) out.push(built.layer)
   }
   return out
 }
 
 /** Все слова субтитров списком по времени (для правки); id — номер в этом списке. */
 export function timelineWordRefs(p: Project): TlWord[] {
-  const all = subtitleLayers(p).flatMap((l) => l.words)
+  const layers = subtitleLayers(p)
+  // один слой уже стоит по порядку со своими номерами
+  if (layers.length === 1) return layers[0].words
+  const all = layers.flatMap((l) => l.words)
   return all.sort((a, b) => a.start - b.start).map((w, id) => ({ ...w, id }))
 }
 

@@ -292,16 +292,23 @@ function SubsWords(p: {
     ctx.clearRect(0, 0, p.width, p.height)
     ctx.font = `11px ${css.getPropertyValue('--font-ui') || 'sans-serif'}`
     ctx.textBaseline = 'middle'
+    // издалека слова тоньше пары пикселей: считаем, сколько их легло на пиксель, и красим пиксель один раз
+    const thin = new Uint16Array(Math.ceil(p.width) + 1)
     for (const wd of p.words) {
       if (wd.end < p.from) continue
       if (wd.start > p.to) break
       const x = (wd.start - p.from) * p.view.pps
       const bw = Math.max(1, (wd.end - wd.start) * p.view.pps - 1)
+      const picked = !!p.selected && p.selected.itemId === wd.itemId && p.selected.idx === wd.idx
+      if (bw < 3 && !picked) {
+        for (let k = Math.max(0, Math.round(x)); k < Math.round(x + bw) && k < thin.length; k++) thin[k]++
+        continue
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.28)'
       ctx.beginPath()
       ctx.roundRect(x, 3, bw, p.height - 6, 3)
       ctx.fill()
-      if (p.selected && p.selected.itemId === wd.itemId && p.selected.idx === wd.idx) {
+      if (picked) {
         ctx.strokeStyle = css.getPropertyValue('--accent')
         ctx.lineWidth = 2
         ctx.stroke()
@@ -316,7 +323,12 @@ function SubsWords(p: {
         ctx.restore()
       }
     }
-  }, [p.words, p.view.pps, p.from, p.to, p.width, p.height, p.selected])
+    for (let k = 0; k < thin.length; k++) {
+      if (thin[k] === 0) continue
+      ctx.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.72, thin[k])})`
+      ctx.fillRect(k, 3, 1, p.height - 6)
+    }
+  }, [p.words, p.view.pps, p.from, p.to, p.width, p.height, p.selected?.itemId, p.selected?.idx]) // eslint-disable-line react-hooks/exhaustive-deps
   return <canvas ref={ref} className="tr-wave" style={{ width: p.width, height: p.height, bottom: 'auto', top: 0 }} />
 }
 
@@ -521,7 +533,12 @@ function Tracks(p: Props): React.JSX.Element {
   const sy = Math.min(scrollY, maxY)
   const wordsByItem = useMemo(() => {
     const m = new Map<string, TlWord[]>()
-    for (const wd of p.words) m.set(wd.itemId, [...(m.get(wd.itemId) ?? []), wd])
+    // дописываем в тот же список: копия списка на каждое слово на трёхчасовом видео (27 000 слов) стоила сотни мс на шаг мыши
+    for (const wd of p.words) {
+      const list = m.get(wd.itemId)
+      if (list) list.push(wd)
+      else m.set(wd.itemId, [wd])
+    }
     return m
   }, [p.words])
   const span = Math.max(30, duration * 1.15)

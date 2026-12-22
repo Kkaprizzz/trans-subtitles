@@ -99,7 +99,11 @@ export default function AssLayer(p: Props): React.JSX.Element {
     void (async () => {
       const family = fontFamilyOf(p.style)
       // мерить можно только с загруженным шрифтом, иначе переносы посчитаются по запасному
-      const sample = [...new Set(words.map((w) => w.text).join(''))].join('') + 'АаЯя'
+      const near = new Set<string>()
+      phrases.forEach((ph, pi) => {
+        if (inWindow(pi)) for (let i = ph.first; i <= ph.last; i++) for (const ch of words[i].text) near.add(ch)
+      })
+      const sample = [...near].join('') + 'АаЯя'
       await document.fonts.load(`${p.style.weight} 40px ${family}`, p.style.uppercase ? sample + sample.toUpperCase() : sample).catch(() => [])
       if (off) return
       view.configure(words, phrases, p.style, family)

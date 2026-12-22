@@ -562,8 +562,15 @@ export default function Editor(p: Props): React.JSX.Element {
   const subsSelected = selected.some((id) => project.items.find((i) => i.id === id)?.kind === 'subs')
 
   // Шрифт грузится лениво: ждём его и перерисовываем подписи (от шрифта зависит и перенос строк).
+  // Буквы берём из слов файлов, а не с таймлайна: перетаскивание кусков их не меняет, и шрифт не перезагружается на каждый шаг мыши.
+  const hasSubs = tlWords.length > 0
+  const letters = useMemo(() => {
+    const set = new Set<string>()
+    for (const ws of Object.values(project.words)) for (const w of ws) for (const ch of w.text) set.add(ch)
+    return [...set].sort().join('')
+  }, [project.words])
   useEffect(() => {
-    if (tlWords.length === 0) return
+    if (!hasSubs) return
     let cancelled = false
     void (async () => {
       if (style.font === 'custom' && style.customFontPath) {
@@ -571,14 +578,14 @@ export default function Editor(p: Props): React.JSX.Element {
         if (!ok && !cancelled) p.onError(`Не удалось загрузить шрифт «${style.customFontName || style.customFontPath}»: показываю запасной. Выбери файл заново на вкладке «Стиль»`)
       }
       const family = fontFamilyOf(style)
-      const sample = [...new Set(tlWords.map((w) => w.text).join(''))].join('') + 'АаЯя'
+      const sample = letters + 'АаЯя'
       await document.fonts.load(`${style.weight} 40px ${family}`, style.uppercase ? sample + sample.toUpperCase() : sample)
       if (!cancelled) setFontTick((n) => n + 1)
     })()
     return () => {
       cancelled = true
     }
-  }, [style.font, style.customFontPath, style.customFontName, style.weight, style.uppercase, tlWords]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [style.font, style.customFontPath, style.customFontName, style.weight, style.uppercase, hasSubs, letters]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- загрузка ---
   useEffect(() => {
