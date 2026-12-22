@@ -717,6 +717,9 @@ export default function Editor(p: Props): React.JSX.Element {
   const clock = useRef({ t0: 0, p0: 0 })
   /** плеер ждёт подгрузки файла: часы стоят */
   const bufferingRef = useRef(false)
+  /** рамка выделенного на таймлайне клипа: на её конце воспроизведение встаёт на паузу */
+  const pickedSpan = useRef<{ start: number; end: number } | null>(null)
+  pickedSpan.current = (selectedClip && !openClip && clipsShown.find((c) => c.clip.id === selectedClip)?.at) || null
   useEffect(() => {
     if (!playing) {
       bufferingRef.current = false
@@ -725,6 +728,9 @@ export default function Editor(p: Props): React.JSX.Element {
     clock.current = { t0: time, p0: performance.now() }
     let raf = 0
     let holdAt: number | null = null
+    // где были на прошлом кадре: конец клипа ловим по переходу через него, а перемотка (новые часы) за переход не считается
+    let from = clock.current
+    let prev = time
     const tick = (): void => {
       const now = performance.now()
       // ждём подгрузки файла: время не идёт, а потом продолжается с того же места
@@ -734,11 +740,23 @@ export default function Editor(p: Props): React.JSX.Element {
         return
       }
       if (holdAt !== null) {
-        clock.current = { t0: clock.current.t0, p0: clock.current.p0 + (now - holdAt) }
+        clock.current.p0 += now - holdAt
         holdAt = null
       }
       const t = clock.current.t0 + (now - clock.current.p0) / 1000
       const end = projectDuration(projectRef.current)
+      if (from !== clock.current) {
+        from = clock.current
+        prev = from.t0
+      }
+      const clipEnd = pickedSpan.current?.end ?? null
+      if (clipEnd !== null && prev < clipEnd && t >= clipEnd) {
+        stopAtRef.current = null
+        setTime(Math.min(clipEnd, end))
+        setPlaying(false)
+        return
+      }
+      prev = t
       if (stopAtRef.current !== null && t >= stopAtRef.current) {
         stopAtRef.current = null
         setTime(t)
@@ -784,7 +802,10 @@ export default function Editor(p: Props): React.JSX.Element {
   const togglePlay = useCallback(() => {
     stopAtRef.current = null
     if (duration <= 0) return
-    if (!playing && time >= duration - 0.01) seek(0)
+    // стоим на конце выделенного клипа: играем его сначала
+    const span = pickedSpan.current
+    if (!playing && span && Math.abs(time - Math.min(span.end, duration)) < 0.01) seek(span.start)
+    else if (!playing && time >= duration - 0.01) seek(0)
     setPlaying((v) => !v)
   }, [playing, time, duration, seek])
 
