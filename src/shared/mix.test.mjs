@@ -457,7 +457,7 @@ void subsOf
   assert.deepEqual([f1.in, f1.out, f2.in, f2.out], [10, 11, 10, 12], 'кадр один, длина делится')
   assert.equal(trimItem(r.p, r.id, 'end', 12), r.p)
   // склейка стоп-кадра не берётся
-  assert.match(joinItems(r.p, halves[0].id, r.id).error, /видео и звука|разных/)
+  assert.match(joinItems(r.p, halves[0].id, r.id).error, /Стоп-кадр не склеивается/)
 
   // рамки «Клипы» и экспорт клипов: стоп-кадр внутри рамки — её часть
   // второй такой же кусок файла (хвост) в расчёт не берём: берём проект без него

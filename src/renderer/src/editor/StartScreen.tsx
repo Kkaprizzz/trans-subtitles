@@ -117,7 +117,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
           <div key={pr.id} className="start-row broken">
             <span className="start-cover" />
             <span className="start-name">{pr.name}</span>
-            <span className="start-broken">{pr.broken === 'restorable' ? 'Файл проекта повреждён, есть запасная копия' : 'Файл проекта повреждён, копии нет'}</span>
+            <span className="start-broken">{pr.broken === 'newer' ? 'Сделан в более новой Бобине, обнови приложение' : pr.broken === 'restorable' ? 'Файл проекта повреждён, есть запасная копия' : 'Файл проекта повреждён, копии нет'}</span>
             <span className="start-actions">
               {pr.broken === 'restorable' && (
                 <button className="link" onClick={() => void act(() => window.api.restoreProject(pr.id), `Проект «${pr.name}» восстановлен из запасной копии`)}>
@@ -127,7 +127,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
               <button
                 className="link"
                 onClick={() => {
-                  if (window.confirm(`Удалить повреждённый проект «${pr.name}»${pr.broken === 'restorable' ? ' вместе с запасной копией' : ''}? Сами видеофайлы останутся на диске`)) void act(() => window.api.deleteProject(pr.id))
+                  if (window.confirm(`Удалить ${pr.broken === 'newer' ? '' : 'повреждённый '}проект «${pr.name}»${pr.broken === 'restorable' ? ' вместе с запасной копией' : ''}? Сами видеофайлы останутся на диске`)) void act(() => window.api.deleteProject(pr.id))
                 }}
               >
                 Удалить

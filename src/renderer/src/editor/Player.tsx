@@ -33,6 +33,8 @@ interface Props {
   playing: boolean
   /** id файла -> путь копии для предпросмотра (для форматов, которые окно не показывает) */
   previews: Record<string, string>
+  /** пути файлов, которых сейчас нет на диске: не открываем, а вернётся файл — откроется сам */
+  missing: Set<string>
   fontTick: number
   /** слои субтитров (по дорожкам, сверху вниз) */
   layers: SubLayer[]
@@ -420,6 +422,7 @@ export default function Player(p: Props): React.JSX.Element {
     const srcOf = (it: Item): string | null => {
       const m = mediaOf(p.project, it.mediaId)
       if (!m) return null
+      if (p.missing.has(m.path)) return ''
       const path = p.previews[m.id] ?? (m.needsPreview ? '' : m.path)
       return path ? window.api.mediaUrl(path) : ''
     }
@@ -677,7 +680,7 @@ export default function Player(p: Props): React.JSX.Element {
       setWaiting(hold)
       p.onBuffering?.(hold)
     }
-  }, [waiting, waitTick, p.time, p.playing, p.project, p.previews, p.masterVolume, trackOrder, muted, hidden, frameH, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waiting, waitTick, p.time, p.playing, p.project, p.previews, p.missing, p.masterVolume, trackOrder, muted, hidden, frameH, clipFx, clipMst, cv?.start, cv?.end]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // кружок — только если ждём заметно долго: короткая заминка им не мигает
   const [spin, setSpin] = useState(false)

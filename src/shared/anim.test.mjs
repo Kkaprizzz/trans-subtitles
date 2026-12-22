@@ -5,7 +5,7 @@ import { newEffect, cleanEffects } from './effects.ts'
 import { insertShape, patchShape, toggleFlip, canHaveEffects, hasFrameCrop } from './mix.ts'
 import { newShape, cleanShape, SHAPE_KINDS, shapeLabel } from './shape.ts'
 import { flipFilters, isStillFrame } from './frame.ts'
-import { addKeyAt, addEffect, canJoin, deleteKeyAt, disableKeys, enableKeys, frameValueAt, joinItems, moveKeyTo, patchEffect, resetFrame, setKeyEase, setPropAt, setSpeed, insertText, patchFrame } from './mix.ts'
+import { addKeyAt, addEffect, canJoin, deleteKeyAt, disableKeys, enableKeys, frameValueAt, joinItems, keyTimes, moveKeyTo, patchEffect, resetFrame, setKeyEase, setPropAt, setSpeed, insertText, patchFrame } from './mix.ts'
 import { cropProject } from './cut.ts'
 import { addMedia, insertMedia, itemDur, newProject, sanitizeProject, splitItem, trimItem } from './project.ts'
 
@@ -259,7 +259,8 @@ const src = (o = {}) => ({ frame: { ...DEFAULT_FRAME }, keys: noKeys(), effects:
   // скорость: длина меняется, ключи за краем прижимаются
   const sp2 = setSpeed(p, [id], 4).p
   assert.equal(itemDur(sp2.items[0]), 5)
-  assert.ok(sp2.items[0].keys.scale.every((k) => k.t <= 5 + 1e-6), 'ключи не вылезают за кусок')
+  assert.ok(keyTimes(sp2.items[0]).every((t) => t <= 5 + 1e-6), 'на таймлайне ключей за куском нет')
+  for (const t of [0, 1.7, 3.3, 5]) assert.equal(evalKeys(sp2.items[0].keys.scale, 100, t), evalKeys(p.items[0].keys.scale, 100, t), 'движение осталось прежним')
   // сохранение и чтение
   const saved = JSON.parse(JSON.stringify(p))
   const rt = sanitizeProject(saved)

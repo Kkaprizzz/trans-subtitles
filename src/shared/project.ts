@@ -282,6 +282,11 @@ export interface Project {
 
 /** Короче этого кусок не сделать: его не схватить мышью. */
 export const MIN_ITEM = 0.1
+/**
+ * Допуск «куски стоят впритык», с. Времена хранятся до миллисекунды, и у куска со скоростью конец после разреза расходится
+ * с началом соседа на доли миллисекунды (при ×0,25 — до 2,5 мс). Без допуска такой сосед переставал быть преградой.
+ */
+export const TOUCH = 3e-3
 /** Самый короткий кусок, который переживёт сохранение (новый разрез стоп-кадра у самого края даёт обрезок в 1–2 кадра). */
 export const MIN_PIECE = 0.01
 /** Короче этого рамку клипа не сделать: иначе её не схватить мышью и не посмотреть. */
@@ -353,7 +358,7 @@ export function projectDuration(p: Project): number {
 /** Свободно ли место на дорожке (кроме кусков except). */
 export function fits(p: Project, trackId: string, start: number, end: number, except?: string | string[]): boolean {
   const skip = Array.isArray(except) ? except : except ? [except] : []
-  return !p.items.some((i) => i.trackId === trackId && !skip.includes(i.id) && start < itemEnd(i) - 1e-6 && i.start < end - 1e-6)
+  return !p.items.some((i) => i.trackId === trackId && !skip.includes(i.id) && start < itemEnd(i) - TOUCH && i.start < end - TOUCH)
 }
 
 // --- дорожки ---
@@ -481,13 +486,15 @@ export function finish(p0: Project): Project {
     if (it.mediaId !== v.mediaId || it.start !== v.start || it.in !== v.in || it.out !== v.out || it.speed !== v.speed || !sameLoop(it.loop, v.loop)) stale.push(it)
   }
   if (dropped.size === 0 && stale.length === 0) return p
-  p = { ...p, items: p.items.filter((i) => !dropped.has(i.id)) }
+  // отставшие снимаем с дорожек все сразу: иначе половинка на новом месте натыкалась бы на соседку, которая ещё лежит
+  // на старом, и после каждого разреза субтитры расползались по новым дорожкам
+  const moving = new Set(stale.map((i) => i.id))
+  p = { ...p, items: p.items.filter((i) => !dropped.has(i.id) && !moving.has(i.id)) }
   for (const it of stale) {
     const v = byId.get(it.link as string) as Item
     const synced: Item = { ...it, mediaId: v.mediaId, start: v.start, in: v.in, out: v.out, speed: v.speed, loop: v.loop ?? null }
     const end = itemEnd(synced)
-    const rest = { ...p, items: p.items.filter((i) => i.id !== it.id) }
-    const placed = fits(rest, it.trackId, synced.start, end) ? { p: rest, id: it.trackId } : placeFree(rest, 'video', synced.start, end, it.trackId)
+    const placed = fits(p, it.trackId, synced.start, end) ? { p, id: it.trackId } : placeFree(p, 'video', synced.start, end, it.trackId)
     p = { ...placed.p, items: [...placed.p.items, { ...synced, trackId: placed.id }] }
   }
   return normalizeTracks(p)
@@ -502,8 +509,8 @@ type Probed = Pick<MediaRef, (typeof PROBED)[number]>
 /**
  * Файл на том же пути поменялся (например, перерендер под тем же именем): запись медиа получает свежие данные
  * ffprobe. Без этого проект навсегда помнит старую длину, и зацикленный кусок крутит только её часть.
- * Круг, который кончался на старом конце файла, тянется до нового конца; круг, вылезший за новый конец, обрезается.
- * Обычные куски не трогаются: их длина на таймлайне — решение монтажёра.
+ * Круг, который кончался на старом конце файла, тянется до нового конца. Остальные круги, обычные куски и клипы не трогаются,
+ * даже если вылезли за конец (см. beyondFile): вернётся прежний файл — и всё на месте.
  */
 export function refreshMedia(p: Project, id: string, info: Probed): Project {
   const m = p.media.find((x) => x.id === id)
@@ -529,11 +536,33 @@ export function refreshMedia(p: Project, id: string, info: Probed): Project {
     if (it.mediaId !== id || !it.loop) return it
     const { from, to } = it.loop
     const atEnd = Math.abs(to - old) <= 1e-3
-    const nextTo = atEnd || to > dur ? dur : to
-    if (Math.abs(nextTo - to) <= 1e-3 || nextTo - from < MIN_ITEM) return it
-    return { ...it, loop: { from, to: r3(nextTo) } }
+    if (!atEnd || dur - from < MIN_ITEM) return it
+    return { ...it, loop: { from, to: dur } }
   })
   return { ...p, media, items }
+}
+
+/** На столько кусок может выходить за конец файла, и это ещё не «файл стал короче»: длины звука и видео в файле расходятся. */
+const BEYOND = 0.5
+
+/** Файлы, которые стали короче, чем нужно проекту: сколько кусков и клипов выходит за конец каждого. */
+export function beyondFile(p: Project): Array<{ name: string; items: number; clips: number }> {
+  const past = (i: Item, d: number): boolean => (i.kind === 'media' ? (i.loop ? i.loop.to : i.out) : i.kind === 'freeze' ? i.in : 0) > d + BEYOND
+  return p.media
+    .map((m) => ({
+      name: m.name,
+      items: p.items.filter((i) => i.mediaId === m.id && past(i, m.duration)).length,
+      clips: p.clips.filter((c) => (c.seq ? c.seq.items.some((i) => i.mediaId === m.id && past(i, m.duration)) : c.mediaId === m.id && c.end > m.duration + BEYOND)).length
+    }))
+    .filter((x) => x.items + x.clips > 0)
+}
+
+/** То же словами для человека; пусто — говорить не о чем. */
+export function beyondNotes(p: Project): string[] {
+  return beyondFile(p).map((x) => {
+    const what = [x.items > 0 ? `кусков — ${x.items}` : '', x.clips > 0 ? `клипов — ${x.clips}` : ''].filter(Boolean).join(', ')
+    return `Файл «${x.name}» стал короче, за его концом: ${what}. Ничего не удалено: верни прежний файл или подрежь их`
+  })
 }
 
 export function addMedia(p: Project, m: Omit<MediaRef, 'id'> & { id?: string }): { p: Project; id: string } {
@@ -596,9 +625,23 @@ export function moveItem(p: Project, id: string, trackId: string, start: number)
   else {
     const target = trackOf(rest, trackId)
     if (!target || target.kind !== kind || target.locked) return p
-    placed = fits(rest, target.id, start, end) ? { p: rest, id: target.id } : placeFree(rest, kind, start, end, target.id)
+    // свои субтитры не преграда: видео встаёт, куда тянули, а они переезжают выше
+    placed = fits(rest, target.id, start, end, subsOf(rest, id).map((s) => s.id)) ? { p: rest, id: target.id } : placeFree(rest, kind, start, end, target.id)
   }
-  return finish({ ...placed.p, items: [...placed.p.items, { ...it, trackId: placed.id, start }] })
+  return liftSubs(finish({ ...placed.p, items: [...placed.p.items, { ...it, trackId: placed.id, start }] }), [id])
+}
+
+/** Связанные субтитры, на дорожку которых встало их же видео, переезжают на свободную дорожку выше него. */
+function liftSubs(p: Project, hosts: string[]): Project {
+  const own = new Set(hosts)
+  let next = p
+  for (const s of p.items) {
+    if (s.kind !== 'subs' || !s.link || !own.has(s.link) || fits(next, s.trackId, s.start, itemEnd(s), s.id)) continue
+    const rest = { ...next, items: next.items.filter((i) => i.id !== s.id) }
+    const placed = placeFree(rest, 'video', s.start, itemEnd(s), s.trackId)
+    next = { ...placed.p, items: [...placed.p.items, { ...s, trackId: placed.id }] }
+  }
+  return next === p ? p : normalizeTracks(next)
 }
 
 /** Куда встаёт каждый кусок группы при переносе: сдвиг по времени, сдвиг по дорожкам и новые места. */
@@ -634,7 +677,7 @@ export function planGroupMove(p: Project, ids: string[], dt: number, rows: numbe
   let r = Math.trunc(rows)
   while (r !== 0 && !moving.every((i) => { const t = targetOf(i, r); return !!t && !t.locked })) r += r > 0 ? -1 : 1
   // время: преграды — невыделенные куски на целевых дорожках
-  const eps = 1e-6
+  const eps = TOUCH
   const lo = -Math.min(...moving.map((i) => i.start))
   const forb: Array<[number, number]> = []
   for (const it of moving) {
@@ -650,8 +693,8 @@ export function planGroupMove(p: Project, ids: string[], dt: number, rows: numbe
   let out: number
   if (valid(0)) {
     // идём от нуля к желаемому месту и встаём у первой преграды (через куски не перепрыгиваем)
-    if (dt > 0) out = Math.min(dt, ...forb.filter(([a]) => a >= -eps).map(([a]) => a))
-    else out = Math.max(dt, lo, ...forb.filter(([, b]) => b <= eps).map(([, b]) => b))
+    if (dt > 0) out = Math.max(0, Math.min(dt, ...forb.filter(([a]) => a >= -eps).map(([a]) => a)))
+    else out = Math.min(0, Math.max(dt, lo, ...forb.filter(([, b]) => b <= eps).map(([, b]) => b)))
   } else if (valid(dt)) out = dt
   else {
     // на новой дорожке в исходной точке занято: ближайшее свободное место к желаемому
@@ -674,7 +717,7 @@ export function moveItems(p: Project, ids: string[], dt: number, rows: number): 
     const keep = it.kind === 'subs' && it.link && to.has(it.link)
     return { ...(keep ? it : unlinked(it)), trackId: m.trackId, start: m.start }
   })
-  return finish({ ...p, items })
+  return liftSubs(finish({ ...p, items }), [...to.keys()])
 }
 
 /**
@@ -686,18 +729,19 @@ export function trimItem(p: Project, id: string, edge: 'start' | 'end', t: numbe
   // длину стоп-кадра меняет setFreezeLength
   if (!it0 || it0.kind === 'freeze' || lockedItem(p, it0)) return p
   const it = unlinked(it0)
-  const dur = mediaOf(p, it.mediaId)?.duration ?? it.out
+  // файл могли заменить более коротким: кусок, который уже длиннее файла, остаётся как есть и тянется только внутрь
+  const dur = Math.max(mediaOf(p, it.mediaId)?.duration ?? 0, it.out)
   const neighbors = itemsOn(p, it.trackId).filter((x) => x.id !== id)
   let next: Item
   // надпись и фигура не привязаны к файлу: края свободны, длина = out
   if (isLayer(it)) {
     if (edge === 'start') {
-      const prev = neighbors.filter((x) => itemEnd(x) <= it.start + 1e-6).pop()
+      const prev = neighbors.filter((x) => itemEnd(x) <= it.start + TOUCH).pop()
       const lo = prev ? itemEnd(prev) : 0
       const nt = Math.min(itemEnd(it) - MIN_ITEM, Math.max(lo, t))
       next = { ...it, start: r3(nt), out: r3(itemEnd(it) - nt), keys: shiftAll(it.keys, nt - it.start) }
     } else {
-      const nxt = neighbors.find((x) => x.start >= itemEnd(it) - 1e-6)
+      const nxt = neighbors.find((x) => x.start >= itemEnd(it) - TOUCH)
       const nt = Math.min(nxt ? nxt.start : Infinity, 3600 + it.start, Math.max(it.start + MIN_ITEM, t))
       next = { ...it, out: r3(nt - it.start) }
     }
@@ -707,13 +751,13 @@ export function trimItem(p: Project, id: string, edge: 'start' | 'end', t: numbe
   if (it.loop) {
     const room = (MAX_LOOPED - (it.out - it.in)) / it.speed
     if (edge === 'start') {
-      const prev = neighbors.filter((x) => itemEnd(x) <= it.start + 1e-6).pop()
+      const prev = neighbors.filter((x) => itemEnd(x) <= it.start + TOUCH).pop()
       const lo = Math.max(0, it.start - room, prev ? itemEnd(prev) : 0)
       const nt = Math.min(itemEnd(it) - MIN_ITEM, Math.max(lo, t))
       // ушли левее начала круга — переносим развёрнутые секунды на целое число кругов: картинка та же, in не отрицательный
       next = rebaseLoop({ ...it, in: r3(tlToSrc(it, nt)), start: r3(nt), keys: shiftAll(it.keys, nt - it.start) }, it.loop.from)
     } else {
-      const nxt = neighbors.find((x) => x.start >= itemEnd(it) - 1e-6)
+      const nxt = neighbors.find((x) => x.start >= itemEnd(it) - TOUCH)
       const nt = Math.min(nxt ? nxt.start : Infinity, itemEnd(it) + room, Math.max(it.start + MIN_ITEM, t))
       next = { ...it, out: r3(tlToSrc(it, nt)) }
     }
@@ -721,14 +765,15 @@ export function trimItem(p: Project, id: string, edge: 'start' | 'end', t: numbe
   }
   if (edge === 'start') {
     let lo = Math.max(0, it.start - it.in / it.speed)
-    const prev = neighbors.filter((x) => itemEnd(x) <= it.start + 1e-6).pop()
+    const prev = neighbors.filter((x) => itemEnd(x) <= it.start + TOUCH).pop()
     if (prev) lo = Math.max(lo, itemEnd(prev))
     const hi = itemEnd(it) - MIN_ITEM
-    const nt = Math.min(hi, Math.max(lo, t))
-    next = { ...it, in: r3(tlToSrc(it, nt)), start: r3(nt), keys: shiftAll(it.keys, nt - it.start) }
+    // у куска в MIN_ITEM границы могут поменяться местами на доли миллисекунды: главнее начало файла и сосед
+    const nt = Math.max(lo, Math.min(hi, t))
+    next = { ...it, in: Math.max(0, r3(tlToSrc(it, nt))), start: r3(nt), keys: shiftAll(it.keys, nt - it.start) }
   } else {
     let hi = it.start + (dur - it.in) / it.speed
-    const nxt = neighbors.find((x) => x.start >= itemEnd(it) - 1e-6)
+    const nxt = neighbors.find((x) => x.start >= itemEnd(it) - TOUCH)
     if (nxt) hi = Math.min(hi, nxt.start)
     const nt = Math.min(hi, Math.max(it.start + MIN_ITEM, t))
     next = { ...it, out: r3(tlToSrc(it, nt)) }
@@ -830,7 +875,7 @@ export function deleteItems(p: Project, ids: string[], ripple = false): Project 
     for (const it of direct) byTrack.set(it.trackId, [...(byTrack.get(it.trackId) ?? []), [it.start, itemEnd(it)]])
     const shift = (trackId: string, t: number): number => {
       let d = 0
-      for (const [a, b] of mergeRanges(byTrack.get(trackId) ?? [])) if (t >= b - 1e-9) d += b - a
+      for (const [a, b] of mergeRanges(byTrack.get(trackId) ?? [])) if (t >= b - TOUCH) d += b - a
       return d
     }
     items = items.map((i) => (byTrack.has(i.trackId) ? { ...i, start: r3(Math.max(0, i.start - shift(i.trackId, i.start))) } : i))
@@ -931,6 +976,26 @@ export function subsCarrier(p: Project, v: Item): Item {
   return sound ?? v
 }
 
+/**
+ * То же, но звук мог быть подрезан, разрезан или сдвинут: все куски звука того же файла под этим видео; под ним ничего нет —
+ * ближайший на таймлайне. Звука на таймлайне не осталось — само видео.
+ */
+export function subsCarriers(p: Project, v: Item): Item[] {
+  if (v.kind !== 'media' || v.audio) return [v]
+  const exact = subsCarrier(p, v)
+  if (exact.id !== v.id && Math.abs(exact.start - v.start) < TOUCH) return [exact]
+  const own = fileSpan(v)
+  const sounds = p.items.filter((x) => {
+    if (x.kind !== 'media' || !x.audio || x.mediaId !== v.mediaId || itemTrackKind(p, x) !== 'audio') return false
+    const sp = fileSpan(x)
+    return Math.min(sp.to, own.to) - Math.max(sp.from, own.from) >= MIN_ITEM - TOUCH
+  })
+  const under = sounds.filter((x) => Math.min(itemEnd(x), itemEnd(v)) - Math.max(x.start, v.start) > TOUCH).sort((a, b) => a.start - b.start)
+  if (under.length > 0) return under
+  if (exact.id !== v.id) return [exact]
+  return sounds.length > 0 ? [sounds.reduce((a, b) => (Math.abs(b.start - v.start) < Math.abs(a.start - v.start) ? b : a))] : [v]
+}
+
 /** Связанные с видеокуском субтитры. */
 export const subsOf = (p: Project, itemId: string): Item[] => p.items.filter((i) => i.kind === 'subs' && i.link === itemId)
 
@@ -941,9 +1006,14 @@ export const subsOf = (p: Project, itemId: string): Item[] => p.items.filter((i)
 export function addSubtitles(p: Project, itemIds: string[]): Project {
   let next = p
   const targets = p.items.filter((i) => itemIds.includes(i.id) && i.kind === 'media').sort((a, b) => a.start - b.start)
-  for (const t of targets) {
-    // субтитры идут за тем, что несёт звук: у видео с отделённым звуком — за звуковым куском
-    const v = subsCarrier(next, t)
+  // субтитры, оставшиеся на картинке без звука, сначала переходят к звуку: иначе рядом появились бы вторые такие же
+  const wanted = new Set(targets.flatMap((t) => subsCarriers(p, t)).map((x) => x.id))
+  for (const s of p.items) {
+    const host = s.kind === 'subs' && s.link ? p.items.find((i) => i.id === s.link) : undefined
+    if (host && !host.audio && subsCarriers(p, host).some((x) => x.id !== host.id && wanted.has(x.id))) next = relinkSubs(next, [s.id], false).p
+  }
+  // субтитры идут за тем, что несёт звук: у видео с отделённым звуком — за звуковыми кусками
+  for (const v of targets.flatMap((t) => subsCarriers(next, t))) {
     if (subsOf(next, v.id).length > 0) continue
     const top = videoTracks(next).find((x) => !x.locked)
     const placed = placeFree(next, 'video', v.start, itemEnd(v), top?.id)
@@ -1117,10 +1187,12 @@ export function timelineWords(p: Project): Word[] {
  */
 export function subsTargets(p: Project, selected: string[]): Item[] {
   const hasAudio = (i: Item): boolean => i.kind === 'media' && !!mediaOf(p, i.mediaId)?.hasAudio
+  // видео с отделённым звуком заменяется своим звуком: распознавать и подписывать надо то, что слышно
+  const heard = (list: Item[]): Item[] => [...new Map(list.flatMap((i) => subsCarriers(p, i)).map((i) => [i.id, i])).values()]
   const sel = p.items.filter((i) => selected.includes(i.id) && hasAudio(i))
-  if (sel.length > 0) return sel
+  if (sel.length > 0) return heard(sel)
   const vt = [...videoTracks(p)].reverse().find((t) => itemsOn(p, t.id).some(hasAudio))
-  return vt ? itemsOn(p, vt.id).filter(hasAudio) : []
+  return vt ? heard(itemsOn(p, vt.id).filter(hasAudio)) : []
 }
 
 // --- распознавание: что уже распознано и что осталось ---
@@ -1285,13 +1357,13 @@ function sanitizeSpan(raw: unknown, dur: Map<string, number>): ClipSpan | null {
   return from && to && len > 0 ? { from, to, len: r4(len) } : null
 }
 
-/** Круг из файла проекта: внутри файла и не короче самого короткого куска; иначе кусок становится обычным. */
-function sanitizeLoop(raw: unknown, duration: number): Loop | null {
+/** Круг из файла проекта: не короче самого короткого куска, иначе кусок становится обычным. За конец файла он выходить может: файл заменили более коротким. */
+function sanitizeLoop(raw: unknown): Loop | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const from = num(r.from, -1)
   const to = num(r.to, -1)
-  return from >= 0 && to - from >= MIN_PIECE && to <= duration + 1 ? { from: r4(from), to: r4(to) } : null
+  return from >= 0 && to - from >= MIN_PIECE ? { from: r4(from), to: r4(to) } : null
 }
 
 function sanitizeCanvas(raw: unknown): Canvas | null {
@@ -1311,7 +1383,8 @@ function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
     const d = dur.get(c.mediaId as string)
     if (d === undefined) continue
     const start = num(c.start, -1)
-    const end = Math.min(d, num(c.end, -1))
+    // клип за концом файла не теряем: файл могли заменить более коротким, а потом вернуть (об этом скажет beyondFile)
+    const end = Math.min(Math.max(d, MAX_LOOPED), num(c.end, -1))
     if (start < 0 || end - start < MIN_CLIP / 2) continue
     out.push({
       id: typeof c.id === 'string' && c.id ? c.id.slice(0, 40) : uid('c'),
@@ -1347,11 +1420,19 @@ export const MAX_ITEMS = 20000
 export const MAX_WORDS = 300000
 const capSide = (v: number): number => Math.min(MAX_SIDE, Math.max(16, even(v)))
 
+/** Формат проекта. Больше — проект сохранён в более новой Бобине. */
+export const FORMAT = 12
+export const isNewerFormat = (raw: unknown): boolean => {
+  const v = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : 0
+  return typeof v === 'number' && v > FORMAT
+}
+export const NEWER_FORMAT_TEXT = 'Проект сделан в более новой Бобине: обнови приложение'
+
 export function sanitizeProject(raw: unknown): Project | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const ver = typeof r.version === 'number' ? r.version : 0
-  if (ver < 3 || ver > 12) return null
+  if (ver < 3 || ver > FORMAT) return null
   const media: MediaRef[] = Array.isArray(r.media)
     ? (r.media as Array<Record<string, unknown>>)
         .slice(0, MAX_MEDIA)
@@ -1394,7 +1475,7 @@ export function sanitizeProject(raw: unknown): Project | null {
           // v3: у куска был флаг «показывать субтитры» — теперь это связанный кусок субтитров
           if (ver === 3 && i.subs === true) legacySubs.push(i.id as string)
           const media = mediaOf1(i.mediaId as string)
-          const loop = kind === 'media' || kind === 'subs' ? sanitizeLoop(i.loop, media?.duration ?? 0) : null
+          const loop = kind === 'media' || kind === 'subs' ? sanitizeLoop(i.loop) : null
           return {
             ...(loop ? { loop } : {}),
             id: i.id as string,
@@ -1425,10 +1506,11 @@ export function sanitizeProject(raw: unknown): Project | null {
     : []
   // кусок субтитров может лежать только на видеодорожке
   const videoIds = new Set(tracks.filter((t) => t.kind === 'video').map((t) => t.id))
-  // кусок субтитров и стоп-кадр — только на видеодорожке; стоп-кадр — только из файла с видео, кадр внутри файла, длина разумная
+  // кусок субтитров и стоп-кадр — только на видеодорожке; стоп-кадр — только из файла с видео, длина разумная (кадр может
+  // оказаться за концом файла: файл заменили коротким, об этом скажет beyondFile)
   const okItems = items
     .filter((i) => i.kind === 'media' || videoIds.has(i.trackId))
-    .filter((i) => i.kind !== 'freeze' || (!!mediaOf1(i.mediaId)?.hasVideo && i.in <= (mediaOf1(i.mediaId)?.duration ?? 0) && i.out - i.in <= 3600))
+    .filter((i) => i.kind !== 'freeze' || (!!mediaOf1(i.mediaId)?.hasVideo && i.out - i.in <= 3600))
 
   const words: Record<string, Word[]> = {}
   if (r.words && typeof r.words === 'object') {

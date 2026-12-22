@@ -24,6 +24,7 @@ import {
   addMedia,
   addSubtitles,
   addTrackOf,
+  beyondNotes,
   applyRecognized,
   deleteItems,
   deleteTracks,
@@ -37,7 +38,8 @@ import {
   newProject,
   projectDuration,
   placeNewMedia,
-  subsCarrier,
+  subsCarriers,
+  refreshMedia,
   relinkMedia,
   removeMedia,
   setTlWordTiming,
@@ -220,6 +222,14 @@ const I = {
   flipH: 'M12 3v18M10 7l-6 5 6 5zM14 7l6 5-6 5z',
   flipV: 'M3 12h18M7 10l5-6 5 6zM7 14l5 6 5-6z',
   join: 'M3 12h6M15 12h6M9 7v10M15 7v10'
+}
+
+/** Почему проект не записался: частые ошибки диска — по-русски, остальные как есть. */
+const saveErrorText = (e: unknown): string => {
+  const t = clean(e)
+  if (/\bENOSPC\b/.test(t)) return 'на диске нет места'
+  if (/\b(EACCES|EPERM|EROFS)\b/.test(t)) return 'нет прав на запись в папку проектов'
+  return t
 }
 
 export default function Editor(p: Props): React.JSX.Element {
@@ -644,11 +654,42 @@ export default function Editor(p: Props): React.JSX.Element {
     const h = setTimeout(() => {
       window.api.writeProject(mainProject).then(
         () => setSaveError(null),
-        (e: unknown) => setSaveError(clean(e))
+        (e: unknown) => setSaveError(saveErrorText(e))
       )
     }, 600)
     return () => clearTimeout(h)
   }, [mainProject, loaded])
+  // красная строка сверху держится, пока не сохранится; всплывает один раз, когда сохранение сломалось
+  const saveBroken = saveError !== null
+  useEffect(() => {
+    if (saveBroken) p.onError(`Проект не сохраняется: ${saveError}`)
+  }, [saveBroken]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // --- пропавшие файлы: вернулись на диск (подключили флешку) — подхватываем, когда на окно переключаются ---
+  useEffect(() => {
+    if (!loaded || missing.size === 0) return
+    let busy = false
+    const check = (): void => {
+      if (busy) return
+      busy = true
+      void window.api
+        .recheckMedia([...missing])
+        .then((found) => {
+          if (!mounted.current || found.length === 0) return
+          const byPath = new Map(found.map((f) => [f.path, f]))
+          const refresh = (pr: Project): Project => pr.media.reduce((q, m) => (byPath.has(m.path) ? refreshMedia(q, m.id, toRef(byPath.get(m.path) as MediaInfo)) : q), pr)
+          const next = refresh(mainRef.current)
+          dispatch({ type: 'amend', fn: refresh })
+          setMissing((s) => new Set([...s].filter((x) => !byPath.has(x))))
+          const names = found.map((f) => `«${f.name}»`).join(', ')
+          p.onNotice({ text: [`${found.length > 1 ? 'Файлы нашлись' : 'Файл нашёлся'}: ${names}`, ...beyondNotes(next)].join('. ') })
+        })
+        .catch(() => {})
+        .finally(() => (busy = false))
+    }
+    window.addEventListener('focus', check)
+    return () => window.removeEventListener('focus', check)
+  }, [missing, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // --- подготовка файлов: миниатюры, волна, копия для просмотра ---
   useEffect(() => {
@@ -1249,7 +1290,7 @@ export default function Editor(p: Props): React.JSX.Element {
       // выделяем созданные куски субтитров (если остались там же): справа сразу панель слов и стиля
       if (placed && next && (openRef.current?.id ?? null) === ctx) {
         const done: Project = next
-        const carriers = new Set(targets.map((t) => subsCarrier(done, t).id))
+        const carriers = new Set(targets.flatMap((t) => subsCarriers(done, t)).map((x) => x.id))
         setSelected(done.items.filter((i) => i.kind === 'subs' && i.link && carriers.has(i.link)).map((i) => i.id))
         setSelectedClip(null)
         setSubsSel(false)
@@ -1294,7 +1335,10 @@ export default function Editor(p: Props): React.JSX.Element {
     if (selected.length > 0 || selectedClip) setSelectedJoin(null)
   }, [selected, selectedClip])
   /** кнопка «Соединить» активна, когда выделенное можно склеить (две соседние части одного файла; дырку между ними закроем) */
-  const joinOk = useMemo(() => selected.length > 0 && !joinSelected(project, selected).error, [project, selected])
+  const joinWhy = useMemo(() => (selected.length > 0 ? joinSelected(project, selected).error ?? null : ''), [project, selected])
+  const joinOk = joinWhy === null
+  /** мешает только кусок посередине: кнопка нажимается и говорит, что убрать */
+  const joinBlocked = selected.length > 1 && !!joinWhy && /топ-кадр|^Между кусками лежит/.test(joinWhy)
   const joinInfo = useMemo(() => (selectedJoin ? joins(project).find((j) => j.id === selectedJoin) ?? null : null), [project, selectedJoin])
   const selectJoin = (id: string | null): void => {
     setSelectedJoin(id)
@@ -1838,7 +1882,7 @@ export default function Editor(p: Props): React.JSX.Element {
     try {
       await window.api.writeProject(mainRef.current)
     } catch (e) {
-      if (!window.confirm(`Не удалось сохранить: ${clean(e)}. Всё равно выйти?`)) return
+      if (!window.confirm(`Не удалось сохранить: ${saveErrorText(e)}. Всё равно выйти?`)) return
     }
     p.onClose()
   }
@@ -1849,7 +1893,7 @@ export default function Editor(p: Props): React.JSX.Element {
       setSaveError(null)
       return true
     } catch (e) {
-      setSaveError(clean(e))
+      setSaveError(saveErrorText(e))
       return false
     }
   }
@@ -2007,6 +2051,7 @@ export default function Editor(p: Props): React.JSX.Element {
           time={time}
           playing={playing}
           previews={previews}
+          missing={missing}
           fontTick={fontTick}
           layers={(inPreview && previewLayers) || layers}
           masterVolume={master.level}
@@ -2111,7 +2156,7 @@ export default function Editor(p: Props): React.JSX.Element {
           <button className="btn ghost" onClick={split} disabled={project.items.length === 0} title="Разрезать по курсору (S)">
             <Icon d={I.split} /><span className="tl-lbl">Разрезать</span>
           </button>
-          <button className="btn ghost" onClick={joinSel} disabled={!joinOk} title={joinOk ? 'Соединить выделенные куски в один (Ctrl+J)' : 'Выдели два соседних куска одного файла (Ctrl или Shift + щелчок)'}>
+          <button className="btn ghost" onClick={joinSel} disabled={!joinOk && !joinBlocked} title={joinOk ? 'Соединить выделенные куски в один (Ctrl+J)' : joinBlocked ? (joinWhy as string) : 'Выдели два соседних куска одного файла (Ctrl или Shift + щелчок)'}>
             <Icon d={I.join} /><span className="tl-lbl">Соединить</span>
           </button>
           <button className="btn ghost" onClick={() => freezeHere()} disabled={project.items.length === 0} title="Разрезать по курсору и вставить стоп-кадр на 3 с (Shift+S)">

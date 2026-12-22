@@ -243,7 +243,7 @@ const dirty = sanitizeProject({
     'мусор'
   ]
 })
-assert.deepEqual(dirty.clips.map((x) => [x.id, x.start, x.end]), [['a', 0, 20], ['b', 10, 30], ['e', 90, 100]], 'перекрытие сохраняется, слишком короткие, мусор и чужие файлы выброшены, конец в пределах файла')
+assert.deepEqual(dirty.clips.map((x) => [x.id, x.start, x.end]), [['a', 0, 20], ['b', 10, 30], ['e', 90, 500]], 'перекрытие сохраняется, слишком короткие, мусор и чужие файлы выброшены; клип за концом файла остаётся: файл могли заменить коротким')
 assert.equal(dirty.clips[1].hashtags.length, 1)
 assert.equal(dirty.clips[2].framing, 'crop')
 assert.equal(dirty.clips[2].offsetX, 1)

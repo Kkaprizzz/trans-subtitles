@@ -89,8 +89,8 @@ export interface ProjectSummary {
   duration: number
   files: number
   canvas: Canvas | null
-  /** файл проекта не читается: restorable — рядом есть целая запасная копия, lost — нет */
-  broken?: 'restorable' | 'lost'
+  /** проект не открыть: restorable — файл битый, но рядом целая запасная копия; lost — копии нет; newer — цел, но сделан в более новой Бобине */
+  broken?: 'restorable' | 'lost' | 'newer'
 }
 
 export interface OpenedProject {
@@ -290,6 +290,8 @@ export interface Api {
   projectCover(id: string): Promise<string | null>
   createProject(name: string): Promise<Project>
   openProject(id: string): Promise<OpenedProject>
+  /** Пропавшие файлы открытого проекта: какие из них снова на месте (уже разрешены плееру) */
+  recheckMedia(paths: string[]): Promise<MediaInfo[]>
   onOpenProgress(cb: (e: OpenProgress) => void): () => void
   /** сохраняет проект; возвращает его с обновлённой датой */
   writeProject(p: Project): Promise<Project>

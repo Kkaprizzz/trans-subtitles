@@ -9,7 +9,7 @@ import { DEFAULT_FRAME, fitSize, patchFrameValues, sameFrame, type Frame, type F
 import { faceFrameAt, faceKeys, sameFace, type FaceTrack } from './face.ts'
 import { DEFAULT_PLATE_LEN, newPlate, patchPlateValues, type Plate } from './plate.ts'
 import { DEFAULT_SHAPE_LEN, newShape, patchShapeValues, type Shape, type ShapeKind } from './shape.ts'
-import { addMedia, addTrackOf, finish, fits, insertMedia, isLayer, itemDur, itemEnd, itemTrackKind, MAX_SPEED, MIN_ITEM, MIN_PIECE, MIN_SPEED, mediaOf, NEW_TRACK, splitItem, subsOf, tlToSrc, trackOf, uid, placeFree, type Item, type MediaRef, type Project, type TrackKind } from './project.ts'
+import { addMedia, addTrackOf, finish, fits, insertMedia, isLayer, itemDur, itemEnd, itemTrackKind, MAX_SPEED, MIN_ITEM, MIN_PIECE, MIN_SPEED, mediaOf, NEW_TRACK, splitItem, subsOf, TOUCH, tlToSrc, trackOf, uid, placeFree, type Item, type MediaRef, type Project, type TrackKind } from './project.ts'
 import { fileTime, loopLen, loopPieces, sameLoop, shiftSource, unrolledTrack, pieceItem } from './loop.ts'
 import { r3 } from './num.ts'
 
@@ -85,6 +85,7 @@ function loopGap(a: Item, b: Item): number {
 
 /** Почему a и b склеить нельзя (null — можно). a — левый кусок, b — правый. */
 export function joinProblem(p: Project, a: Item, b: Item): string | null {
+  if (a.kind === 'freeze' || b.kind === 'freeze') return 'Стоп-кадр не склеивается: убери его, чтобы соединить куски'
   if (a.kind !== 'media' || b.kind !== 'media') return 'Склеиваются только куски видео и звука'
   if (a.mediaId !== b.mediaId) return 'Куски из разных файлов'
   if (a.trackId !== b.trackId) return 'Куски лежат на разных дорожках'
@@ -133,6 +134,13 @@ export function joinItems(p: Project, leftId: string, rightId: string): Result {
   return { p: finish({ ...p, items }) }
 }
 
+/** Что лежит между кусками a и b на их дорожке и мешает их сдвинуть (null — пусто). */
+function betweenProblem(p: Project, a: Item, b: Item): string | null {
+  const between = p.items.filter((x) => x.trackId === a.trackId && x.id !== a.id && x.id !== b.id && x.start < b.start - TOUCH && itemEnd(x) > itemEnd(a) + TOUCH)
+  if (between.length === 0) return null
+  return between.some((x) => x.kind === 'freeze') ? 'Между кусками стоит стоп-кадр: убери его, чтобы соединить' : 'Между кусками лежит другой кусок: убери его, чтобы соединить'
+}
+
 /**
  * Склейка двух выбранных кусков. Если мешает только дырка между ними (отрезки файла соседние, остальное совпадает),
  * правый кусок и всё правее него на дорожке придвигаются вплотную, и куски склеиваются; closedGap — сколько секунд закрыто.
@@ -144,6 +152,8 @@ export function joinClosingGap(p: Project, leftId: string, rightId: string): Res
   if (!a || !b) return { p, error: 'Кусок не найден' }
   const gap = b.start - itemEnd(a)
   if (gap > EPS && a.trackId === b.trackId && !locked(p, a)) {
+    const busy = a.kind === 'media' && b.kind === 'media' ? betweenProblem(p, a, b) : null
+    if (busy) return { p, error: busy }
     const q = rippleTrack(p, b.trackId, b.start, -gap, [])
     const qb = find(q, b.id)
     if (qb && joinProblem(q, a, qb) === null) {
@@ -317,6 +327,41 @@ function rippleTrack(p: Project, trackId: string, from: number, delta: number, e
   return { ...p, items, markers }
 }
 
+/**
+ * Отделённый звук едет за своим видео: перед сдвигом rippleTrack(p, trackId, from, delta) звуковые куски, которые идут
+ * синхронно с уезжающими немыми видеокусками дорожки, режутся в точке from и сдвигаются так же (на стоп-кадре — тишина).
+ * Музыка и другие звуки стоят; занято — сдвинутый звук встаёт на свободную дорожку. Закреплённые дорожки не трогаем.
+ */
+function rippleDetached(p: Project, trackId: string, from: number, delta: number): Project {
+  if (Math.abs(delta) < 1e-6) return p
+  const videos = p.items.filter((v) => v.trackId === trackId && v.kind === 'media' && !v.audio && !!mediaOf(p, v.mediaId)?.hasAudio && v.start >= from - EPS)
+  if (videos.length === 0) return p
+  const zero = (x: Item): number => x.start - x.in / x.speed
+  const paired = (x: Item): boolean =>
+    x.kind === 'media' && x.audio && itemTrackKind(p, x) === 'audio' && !locked(p, x) && itemEnd(x) > from + EPS &&
+    videos.some((v) => v.mediaId === x.mediaId && Math.abs(v.speed - x.speed) < 1e-6 && sameLoop(v.loop, x.loop) && Math.abs(zero(v) - zero(x)) <= EPS && Math.min(itemEnd(v), itemEnd(x)) - Math.max(v.start, x.start) > EPS)
+  let cur = p
+  const go = new Set<string>()
+  for (const x of p.items.filter(paired)) {
+    if (x.start >= from - EPS) {
+      go.add(x.id)
+      continue
+    }
+    const s = splitItem(cur, x.id, from, MIN_PIECE)
+    if (!s.id) continue
+    cur = s.p
+    go.add(s.id)
+  }
+  if (go.size === 0) return cur
+  const moved = cur.items.filter((x) => go.has(x.id)).map((x) => ({ ...x, start: r3(Math.max(0, x.start + delta)) }))
+  cur = { ...cur, items: cur.items.filter((x) => !go.has(x.id)) }
+  for (const x of moved) {
+    const placed = placeFree(cur, 'audio', x.start, itemEnd(x), x.trackId)
+    cur = { ...placed.p, items: [...placed.p.items, { ...x, trackId: placed.id }] }
+  }
+  return cur
+}
+
 /** Видеокусок, к которому применим стоп-кадр: на видеодорожке, из файла с видео, без блокировки. */
 const freezable = (p: Project, it: Item | undefined): it is Item =>
   !!it && it.kind === 'media' && itemTrackKind(p, it) === 'video' && !!mediaOf(p, it.mediaId)?.hasVideo && !locked(p, it)
@@ -328,7 +373,7 @@ const nextOnTrack = (p: Project, it: Item): Item | undefined => trackRow(p, it).
 
 /**
  * Стоп-кадр в точке t таймлайна на куске id: видео режется вместе со звуком, между половинами встаёт кусок-стопкадр
- * длиной len (кадр в этой точке, без звука), всё правее на дорожке сдвигается на len. У самого края куска стопкадр
+ * длиной len (кадр в этой точке, без звука), всё правее на дорожке сдвигается на len, а с ним и отделённый звук этих кусков. У самого края куска стопкадр
  * встаёт перед или после без резки: сначала в свободное место за этим краем, и правее всё сдвигается только на то, чего не хватило.
  */
 export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FREEZE, cut: 'edge' | 'new' = 'edge'): { p: Project; id: string; error?: string; cutAtEdge?: boolean } {
@@ -337,6 +382,7 @@ export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FR
   const length = Math.min(MAX_FREEZE, Math.max(MIN_ITEM, len))
   const end = itemEnd(it)
   if (t < it.start - EPS || t > end + EPS) return { p, id: '', error: 'Поставь курсор на кусок видео' }
+  const push = (q: Project, from: number, delta: number): Project => rippleTrack(rippleDetached(q, it.trackId, from, delta), it.trackId, from, delta, [])
   let cur = p
   let at = t
   let frame: number
@@ -347,17 +393,17 @@ export function insertFreeze(p: Project, id: string, t: number, len = DEFAULT_FR
     const room = Math.min(length, Math.max(0, it.start - (prev ? itemEnd(prev) : 0)))
     at = it.start - room
     frame = fileTime(it, it.in)
-    cur = rippleTrack(cur, it.trackId, it.start, length - room, [])
+    cur = push(cur, it.start, length - room)
   } else if (!newCut && t >= end - MIN_ITEM) {
     at = end
     frame = fileTime(it, Math.max(it.in, it.out - FRAME))
     const next = nextOnTrack(p, it)
-    if (next) cur = rippleTrack(cur, it.trackId, next.start, Math.max(0, length - Math.max(0, next.start - end)), [])
+    if (next) cur = push(cur, next.start, Math.max(0, length - Math.max(0, next.start - end)))
   } else {
     frame = fileTime(it, tlToSrc(it, t))
     const s = splitItem(cur, it.id, t, newCut ? MIN_PIECE : MIN_ITEM)
     if (!s.id) return { p, id: '', error: 'Здесь не разрезать' }
-    cur = rippleTrack(s.p, it.trackId, at, length, [])
+    cur = push(s.p, at, length)
   }
   const fz: Item = {
     id: uid('i'),
@@ -580,24 +626,27 @@ export function moveKeyTo(p: Project, id: string, prop: KeyProp, index: number, 
   })
 }
 
+/** Ключи разных свойств ближе этого — одна точка на таймлайне. */
+const SAME_TIME = 0.011
+
 /** Удаляет ключ; когда последний ключ удалён, свойство перестаёт анимироваться и держит его значение. */
 export function deleteKeyAt(p: Project, id: string, prop: KeyProp, index: number): Project {
   return withKeys(p, id, (it) => {
     const ks = it.keys[prop]
     if (index < 0 || index >= ks.length) return it
-    if (ks.length === 1) return { ...it, frame: patchFrameValues(it.frame, { [prop]: ks[0].v }), keys: { ...it.keys, [prop]: [] } }
+    // ключ за краем куска (см. clampKeys) не виден: остался только он — значит, видимых ключей больше нет
+    if (!ks.some((k, i) => i !== index && k.t <= itemDur(it) + SAME_TIME)) return { ...it, frame: patchFrameValues(it.frame, { [prop]: ks[index].v }), keys: { ...it.keys, [prop]: [] } }
     return { ...it, keys: { ...it.keys, [prop]: ks.filter((_, i) => i !== index) } }
   })
 }
 
 // --- ключи на таймлайне: ромбик на куске — все ключи свойств, стоящие в одной точке времени ---
 
-const SAME_TIME = 0.011
-
-/** Времена (секунды от начала куска), в которых у куска есть хоть один ключ, по возрастанию без повторов. */
+/** Времена (секунды от начала куска), в которых у куска есть хоть один ключ, по возрастанию без повторов. Ключи за краем не показываются. */
 export function keyTimes(it: Item): number[] {
   const out: number[] = []
-  for (const t of KEY_PROPS.flatMap((k) => it.keys[k].map((x) => x.t)).sort((a, b) => a - b)) if (out.length === 0 || t - out[out.length - 1] > SAME_TIME) out.push(t)
+  const len = itemDur(it) + SAME_TIME
+  for (const t of KEY_PROPS.flatMap((k) => it.keys[k].map((x) => x.t)).filter((t) => t <= len).sort((a, b) => a - b)) if (out.length === 0 || t - out[out.length - 1] > SAME_TIME) out.push(t)
   return out
 }
 

@@ -14,6 +14,8 @@ export interface Hist<T = Word[]> {
 export type HistAction<T = Word[]> =
   | { type: 'reset'; words: T }
   | { type: 'commit'; words: T; key?: string; now: number }
+  /** поправить все состояния разом, без шага отмены: сведения о файле на диске, а не правка человека */
+  | { type: 'amend'; fn: (words: T) => T }
   | { type: 'undo' }
   | { type: 'redo' }
 
@@ -34,6 +36,10 @@ export function histReducer<T = Word[]>(h: Hist<T>, a: HistAction<T>): Hist<T> {
       const past = [...h.past, h.present]
       if (past.length > HIST_LIMIT) past.shift()
       return { present: a.words, past, future: [], key: a.key ?? null, at: a.now }
+    }
+    case 'amend': {
+      const present = a.fn(h.present)
+      return present === h.present ? h : { ...h, present, past: h.past.map(a.fn), future: h.future.map(a.fn) }
     }
     case 'undo': {
       if (h.past.length === 0) return h

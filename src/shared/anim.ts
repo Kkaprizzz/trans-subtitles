@@ -305,13 +305,26 @@ export function moveKey(keys: Key[], prop: KeyProp, index: number, t: number, v:
   if (index < 0 || index >= keys.length) return keys
   const info = KEY_INFO[prop]
   const min = index > 0 ? keys[index - 1].t + KEY_GAP * 1.5 : 0
-  const max = index < keys.length - 1 ? keys[index + 1].t - KEY_GAP * 1.5 : len
+  const max = index < keys.length - 1 ? Math.min(len, keys[index + 1].t - KEY_GAP * 1.5) : len
   const tt = r3(clamp(t, min, Math.max(min, max)))
   return keys.map((k, i) => (i === index ? { ...k, t: tt, v: r2(clamp(v, info.min, info.max)) } : k))
 }
 
-/** Ключи вне куска [0, len] убираются, на краю ставится ключ со значением линии в этой точке (картинка не прыгает). */
+/**
+ * Ключи за концом куска убираются, на краю ставится ключ со значением линии в этой точке (картинка не прыгает). Если край
+ * пришёлся на плавный отрезок, его дальний ключ остаётся за краем: часть плавной кривой другими ключами не записать,
+ * и движение после подрезки или открытия проекта шло бы иначе. На таймлайне такой ключ не виден.
+ */
 export function clampKeys(keys: Key[], len: number): Key[] {
+  if (keys.length === 0 || keys[keys.length - 1].t <= len + 1e-3) return keys
+  const over = keys.findIndex((k) => k.t > len + 1e-3)
+  const crossed = over > 0 ? keys[over - 1] : null
+  if (crossed?.ease && crossed.t < len - 1e-3) return over === keys.length - 1 ? keys : keys.slice(0, over + 1)
+  return cutKeys(keys, len)
+}
+
+/** То же, но за краем не остаётся ничего: для склейки, где дальше идут ключи следующего куска. */
+function cutKeys(keys: Key[], len: number): Key[] {
   if (keys.length === 0 || keys[keys.length - 1].t <= len + 1e-3) return keys
   const inside = keys.filter((k) => k.t < len - 1e-3)
   inside.push({ t: r3(len), v: r2(evalKeys(keys, 0, len)), ease: false })
@@ -355,7 +368,7 @@ export function mergeKeys(a: KeyedPart, b: KeyedPart): Keys {
   for (const p of KEY_PROPS) {
     if (a.keys[p].length === 0 && b.keys[p].length === 0) continue
     const bake = (it: KeyedPart): Key[] => (it.keys[p].length ? it.keys[p] : [{ t: 0, v: it.frame[p], ease: false }, { t: it.len, v: it.frame[p], ease: false }])
-    const left = bake(a)
+    const left = cutKeys(bake(a), a.len)
     const right = bake(b).map((k) => ({ ...k, t: r3(k.t + a.len) }))
     const list = [...left]
     for (const k of right) {

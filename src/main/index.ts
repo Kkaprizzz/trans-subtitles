@@ -25,7 +25,7 @@ import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
 import { FACE_FPS } from '../shared/face'
-import { newProject, refreshMedia, sanitizeProject, type Project } from '../shared/project'
+import { beyondNotes, isNewerFormat, NEWER_FORMAT_TEXT, newProject, refreshMedia, sanitizeProject, type Project } from '../shared/project'
 import { readFile as readFileAsync } from 'node:fs/promises'
 import { transcribe, transcribeRange } from './asr'
 import { allowedFonts, allowFontFile } from './fontFiles'
@@ -103,6 +103,8 @@ async function serveFile(file: string, range: string | null, extra: Record<strin
 }
 
 const allowedMedia = new Set<string>()
+/** Файлы открытых проектов, которых не было на диске или они не читались: показывать их нельзя, а сохранять проект с ними — можно. */
+const knownMedia = new Set<string>()
 
 let win: BrowserWindow | null = null
 let renderCancel: CancelToken | null = null
@@ -225,7 +227,11 @@ async function openMedia(path: string): Promise<MediaInfo> {
   return info
 }
 
-/** Файлы проекта перед записью и экспортом: пропавший файл — понятная ошибка; существующий обязан быть выбран через приложение. */
+/**
+ * Файлы проекта перед записью и экспортом: пропавший файл — понятная ошибка при экспорте; существующий обязан быть выбран
+ * через приложение или уже лежать в открытом проекте. Файл мог побиться или вернуться на диск после открытия (флешка):
+ * записи проекта это не мешает, иначе терялась бы вся работа.
+ */
 function checkMedia(p: Project, forExport: boolean): void {
   const used = new Set([...p.items.map((i) => i.mediaId), ...p.clips.map((c) => c.mediaId)])
   for (const m of p.media) {
@@ -233,7 +239,9 @@ function checkMedia(p: Project, forExport: boolean): void {
       if (forExport && used.has(m.id)) throw new Error(`Файл не найден: ${m.name}. Найди его в «Медиа»`)
       continue
     }
-    if (!allowedMedia.has(m.path)) throw new Error(`Файл не был добавлен через приложение: ${m.name}`)
+    if (allowedMedia.has(m.path)) continue
+    if (!knownMedia.has(m.path)) throw new Error(`Файл не был добавлен через приложение: ${m.name}`)
+    if (forExport && used.has(m.id)) throw new Error(`Файл не читается: ${m.name}. Замени его в «Медиа»`)
   }
 }
 
@@ -286,6 +294,7 @@ function registerIpc(): void {
    * (новая длина, другой кодек), иначе так и остался бы в проекте со старой длиной.
    */
   const allowProjectMedia = async (p: Project, onFile?: (done: number, total: number) => void): Promise<{ project: Project; missing: string[] }> => {
+    for (const m of p.media) knownMedia.add(m.path)
     const lost = new Set<string>()
     const infos = new Map<string, Awaited<ReturnType<typeof probeMedia>>>()
     let next = 0
@@ -406,7 +415,24 @@ function registerIpc(): void {
       if (total > 0) toWin('open-progress', { id, name: project.name, canvas: project.canvas, label: `Проверяю файлы: ${done} из ${total}`, value: 0.5 + (0.4 * done) / total })
     }
     say(0, project.media.length)
-    return { ...(await allowProjectMedia(project, say)), notes }
+    const opened = await allowProjectMedia(project, say)
+    return { ...opened, notes: [...notes, ...beyondNotes(opened.project)] }
+  })
+  // пропавший файл мог вернуться при открытом проекте (подключили флешку): окно спрашивает об этом, когда на него переключаются
+  ipcMain.handle('media:recheck', async (_e, paths: unknown) => {
+    const out: MediaInfo[] = []
+    for (const f of Array.isArray(paths) ? paths : []) {
+      if (typeof f !== 'string' || !knownMedia.has(f) || !existsSync(f)) continue
+      try {
+        const info = await probeMedia(f)
+        if (!info.hasVideo && !info.hasAudio) continue
+        allowedMedia.add(f)
+        out.push(info)
+      } catch {
+        /* ещё не читается: спросим в следующий раз */
+      }
+    }
+    return out
   })
   ipcMain.handle('projects:write', async (_e, p: Project) => {
     // писать можно только проект, файлы которого уже разрешены (открыты через диалог или проверены)
@@ -440,7 +466,7 @@ function registerIpc(): void {
     })
     if (r.canceled || !r.filePaths[0]) return null
     const raw = JSON.parse(await readFileAsync(r.filePaths[0], 'utf8')) as unknown
-    if (!sanitizeProject(raw)) throw new Error('Это не файл проекта Бобины или он повреждён')
+    if (!sanitizeProject(raw)) throw new Error(isNewerFormat(raw) ? NEWER_FORMAT_TEXT : 'Это не файл проекта Бобины или он повреждён')
     return importProjectFile(r.filePaths[0])
   })
   ipcMain.handle('media:import', async () => {

@@ -5,7 +5,7 @@
 import { app } from 'electron'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { projectDuration, sanitizeProject, uid, type Project } from '../shared/project'
+import { isNewerFormat, NEWER_FORMAT_TEXT, projectDuration, sanitizeProject, uid, type Project } from '../shared/project'
 import { adaptProject, appOf } from '../shared/adapt'
 import type { OpenProgress, ProjectSummary } from '../shared/types'
 import { inspectBroken, keepOriginal, removeProjectFile, restoreProjectFile, saveProjectFile } from './projectFiles'
@@ -24,8 +24,11 @@ export async function listProjects(): Promise<ProjectSummary[]> {
     if (!f.endsWith('.json')) continue
     const id = f.slice(0, -'.json'.length)
     if (!SAFE_ID.test(id)) continue
+    let newer: string | null = null
     try {
-      const p = sanitizeProject(JSON.parse(await readFile(join(dir(), f), 'utf8')))
+      const raw = JSON.parse(await readFile(join(dir(), f), 'utf8')) as unknown
+      if (isNewerFormat(raw)) newer = String((raw as { name?: unknown }).name ?? '').slice(0, 120) || 'Проект'
+      const p = sanitizeProject(raw)
       if (!p) throw new Error('Файл проекта повреждён')
       out.push({
         id,
@@ -37,8 +40,13 @@ export async function listProjects(): Promise<ProjectSummary[]> {
       })
     } catch {
       // битый проект виден в списке: молча пропавший проект выглядел бы как потерянная работа
-      const b = await inspectBroken(join(dir(), f), sanitizeProject)
       const updatedAt = await stat(join(dir(), f)).then((s) => s.mtime.toISOString(), () => '')
+      // цел, просто не для этой версии: старую запасную копию поверх него не предлагаем
+      if (newer) {
+        out.push({ id, name: newer, updatedAt, duration: 0, files: 0, canvas: null, broken: 'newer' })
+        continue
+      }
+      const b = await inspectBroken(join(dir(), f), sanitizeProject)
       out.push({ id, name: b.name, updatedAt, duration: 0, files: 0, canvas: null, broken: b.restorable ? 'restorable' : 'lost' })
     }
   }
@@ -74,8 +82,7 @@ export async function openProject(id: string, tell: (e: OpenProgress) => void): 
   const app_ = app.getVersion()
   const seen = sanitizeProject(raw)
   if (!seen) {
-    const ver = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : 0
-    throw new Error(typeof ver === 'number' && ver > 12 ? 'Проект сделан в более новой Бобине: обнови приложение' : 'Файл проекта повреждён')
+    throw new Error(isNewerFormat(raw) ? NEWER_FORMAT_TEXT : 'Файл проекта повреждён')
   }
   const head = { id, name: seen.name, canvas: seen.canvas }
   tell({ ...head, label: 'Читаю проект', value: 0.1 })

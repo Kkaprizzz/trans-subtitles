@@ -49,6 +49,7 @@ const api: Api = {
   projectCover: (id) => ipcRenderer.invoke('projects:cover', id),
   createProject: (name) => ipcRenderer.invoke('projects:create', name),
   openProject: (id) => ipcRenderer.invoke('projects:open', id),
+  recheckMedia: (paths) => ipcRenderer.invoke('media:recheck', paths),
   onOpenProgress: (cb) => {
     const h = (_e: unknown, p: OpenProgress): void => cb(p)
     ipcRenderer.on('open-progress', h)
