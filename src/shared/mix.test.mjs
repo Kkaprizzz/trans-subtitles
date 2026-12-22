@@ -11,7 +11,7 @@ import { insertText, patchPlate } from './mix.ts'
 import { copyItems, pasteItems, duplicateItems } from './mix.ts'
 import { PLATE_STYLES, cleanPlate, newPlate, plateLabel, patchPlateValues } from './plate.ts'
 import { FONTS } from './fonts.ts'
-import { cropProject, orderedClips, placement, makeClip, sourceAt } from './cut.ts'
+import { cropProject, orderedClips, placement, makeClip } from './cut.ts'
 import { setSpeed, clampSpeed } from './mix.ts'
 import { addGainPoint, attachAudio, canJoin, deleteGainPoint, detachAudio, hasSound, itemGainAt, joinItems, joinSelected, joinWithNeighbor, moveGainPoint, neighbors, setBaseVolume } from './mix.ts'
 import { removeMedia, projectDuration, addMarker, addMedia, addSubtitles, applyRecognized, insertMedia, itemDur, itemEnd, moveItem, newProject, sanitizeProject, setTrack, splitAt, splitItem, subsOf, subtitleLayers, tlToSrc, trimItem, videoTracks } from './project.ts'
@@ -338,7 +338,6 @@ void subsOf
   const pl = placement(cl, cl.clips[0])
   near(pl.start, 2)
   near(pl.end, 6, 'рамка из 8 с файла при 2× занимает 4 с')
-  near(sourceAt(cl, qa, 3), 6)
   const cp = cropProject(cl, 2, 6)
   const ci = cp.items.find((i) => i.mediaId === qa)
   assert.deepEqual([ci.start, ci.in, ci.out, ci.speed], [0, 4, 12, 2])

@@ -32,7 +32,6 @@ import {
   setClipEdge,
   slug,
   snapToWords,
-  sourceAt,
   timeToX,
   xToTime,
   zoomAt
@@ -54,28 +53,26 @@ p = ins.p
 const podItem = ins.id
 
 // --- создание и урезание
-const a = addClip(p, pod, 10, 30)
+const a = addClip(p, 10, 30)
 assert.ok(a)
 p = a.p
 assert.deepEqual([p.clips[0].start, p.clips[0].end], [10, 40])
 assert.equal(p.clips[0].framing, 'crop')
 assert.equal(p.clips[0].offsetX, 0.5)
 // точка внутри чужой рамки: рамки могут перекрываться, встаёт ровно на курсор
-const b = addClip(p, pod, 20, 30)
+const b = addClip(p, 20, 30)
 assert.equal(b.p.clips[1].start, 20, 'на курсоре, поверх существующей')
 assert.equal(b.p.clips[1].end, 50)
 // перекрытие не обрезает длину, ограничивает только файл
-const c = addClip(b.p, pod, 70, 40)
+const c = addClip(b.p, 70, 40)
 assert.equal(c.p.clips.find((x) => x.id === c.id).end, 100, 'урезана по концу файла')
 p = deleteClip(deleteClip(c.p, c.id), b.id)
-const head = addClip(p, pod, 0, 30)
+const head = addClip(p, 0, 30)
 assert.deepEqual([head.p.clips.at(-1).start, head.p.clips.at(-1).end], [0, 30], 'у начала файла тоже без урезания по соседу')
-const tail = addClip(p, pod, 99.5, 30)
-assert.deepEqual([tail.p.clips.at(-1).start, tail.p.clips.at(-1).end], [99, 100], 'в самом конце файла — минимальная секунда')
-assert.equal(addClip(p, 'нет', 0, 30), null, 'нет файла — нет рамки')
-assert.equal(addClip(p, 'нет', 0), null)
+assert.equal(addClip(p, 99.5, 30), null, 'до конца таймлайна меньше секунды — рамки нет')
+assert.equal(addClip({ ...p, items: [] }, 0, 30), null, 'на таймлайне пусто — нет рамки')
 // второй клип для проверок краёв и сдвига: 40..70
-p = addClip(p, pod, 40, 30).p
+p = addClip(p, 40, 30).p
 
 // --- края и сдвиг ограничены только файлом
 const [c1, c2] = p.clips
@@ -154,14 +151,9 @@ trimmed = { ...trimmed, items: trimmed.items.map((i) => ({ ...i, in: 50, out: 60
 assert.equal(placement(trimmed, p.clips[0]), null, 'использован другой отрезок файла')
 
 // порядок
-let two = addClip(p, pod, 60, 10).p
+let two = addClip(p, 60, 10).p
 const ord = orderedClips({ ...two, items: two.items.map((i) => ({ ...i, start: 100 - i.start })) })
 assert.equal(ord.length, 2)
-
-// sourceAt
-assert.equal(sourceAt(p, pod, 12.5), 12.5)
-assert.equal(sourceAt(moved, pod, 20), 15)
-assert.equal(sourceAt(p, 'нет', 1), null)
 
 // --- обрезка проекта под рамку, субтитры едут
 let s = applyRecognized(p, pod, 0, 100, [
@@ -343,7 +335,7 @@ assert.equal(xToTime(100, z), xToTime(100, v), 'время под курсоро
   q = addMedia(q, V('/pod.mp4', 100)).p
   const m = q.media[0].id
   q = insertMedia(q, m, 0).p
-  q = addClip(q, m, 10, 20).p
+  q = addClip(q, 10, 20).p
   const id = q.clips[0].id
   assert.equal(q.clips[0].look ?? null, null, 'у нового клипа настроек нет')
   // правки зажимаются, нейтральные значения не хранятся

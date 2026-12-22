@@ -1,6 +1,6 @@
 /**
  * «Нарезка»: рамки-клипы (Clip из project.ts) — чистые операции. Рамка хранит отрезок файла (время исходника),
- * поэтому едет за видео; где она стоит на таймлайне, считает placement. Для экспорта проект обрезается под рамку
+ * поэтому едет за видео; рамка, накрывающая не одно место файла, помнит ещё и края (Clip.span). Где она стоит на таймлайне, считает placement. Для экспорта проект обрезается под рамку
  * (cropProject), и дальше работает обычный экспорт таймлайна.
  */
 import { shiftAll, cleanLook, removeMedia, projectDuration, type ClipLook, type ClipScene } from './project.ts'
@@ -9,7 +9,7 @@ import { newEffect, type Effect } from './effects.ts'
 import { evalKeys, noKeys, sliceEffects } from './anim.ts'
 import { applyFaceTrack } from './mix.ts'
 import { unloop } from './loop.ts'
-import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type Framing, type Item, type Project, type Track } from './project.ts'
+import { addSubtitles, insertMedia, isLayer, itemEnd, itemTrackKind, mediaOf, MIN_CLIP, MIN_ITEM, newProject, srcToTl, tlToSrc, uid, type Clip, type ClipEdge, type Framing, type Item, type Project, type Track } from './project.ts'
 import type { ClipCandidate } from './clips.ts'
 import { DEFAULT_STYLE, normalizeStyle, type SubtitleStyle } from './timeline.ts'
 import type { Word } from './types.ts'
@@ -78,6 +78,57 @@ function mediaItems(p: Project, mediaId: string): Item[] {
  * берём то место (цепочку впритык лежащих кусков), где пересечение с рамкой больше всего.
  */
 export function placement(p: Project, c: Clip): Placement | null {
+  return spanPlacement(p, c) ?? filePlacement(p, c)
+}
+
+/** Куски, за которые держатся края свободной рамки: картинка любого файла (у клипа из звукового файла — и его звук). */
+const edgePieces = (p: Project, ownId: string): Item[] =>
+  p.items.filter((i) => i.kind === 'media' && (itemTrackKind(p, i) === 'video' ? !!mediaOf(p, i.mediaId)?.hasVideo : i.mediaId === ownId && !mediaOf(p, ownId)?.hasVideo))
+
+const EDGE_EPS = 2e-3
+
+/** Где сейчас край свободной рамки. Кусок разрезали — берётся половина с этой секундой; секунду вырезали — ближайшая оставшаяся внутри рамки. */
+function edgeAt(pieces: Item[], e: ClipEdge, side: 'from' | 'to'): number | null {
+  const list = pieces.filter((i) => i.mediaId === e.mediaId)
+  if (list.length === 0) return null
+  const own = list.find((i) => i.id === e.itemId)
+  const holds = list.filter((i) => e.src >= i.in - EDGE_EPS && e.src <= i.out + EDGE_EPS)
+  const pos = (i: Item): number => srcToTl(i, clamp(e.src, i.in, i.out)) + e.d
+  // секунда ровно на стыке двух кусков принадлежит тому, что внутри рамки (кроме края, стоящего в пустоте: он держится за свой кусок)
+  const seam = (i: Item): number => Math.abs(e.d) <= EDGE_EPS && (side === 'from' ? e.src > i.out - EDGE_EPS : e.src < i.in + EDGE_EPS) ? 1 : 0
+  if (holds.length > 0) {
+    if (own && holds.includes(own) && (seam(own) === 0 || holds.length === 1)) return pos(own)
+    const near = own ? own.start : 0
+    return pos(holds.reduce((a, b) => (seam(b) - seam(a) || Math.abs(b.start - near) - Math.abs(a.start - near)) < 0 ? b : a))
+  }
+  if (side === 'from') {
+    const next = list.filter((i) => i.in > e.src)
+    return next.length > 0 ? next.reduce((a, b) => (b.in < a.in ? b : a)).start + e.d : pos(list.reduce((a, b) => (b.out > a.out ? b : a)))
+  }
+  const prev = list.filter((i) => i.out < e.src)
+  return prev.length > 0 ? itemEnd(prev.reduce((a, b) => (b.out > a.out ? b : a))) + e.d : pos(list.reduce((a, b) => (b.in < a.in ? b : a)))
+}
+
+/** Место свободной рамки (Clip.span); null — рамка обычная или держаться больше не за что. */
+function spanPlacement(p: Project, c: Clip): Placement | null {
+  if (!c.span) return null
+  const pieces = edgePieces(p, c.mediaId)
+  const f = edgeAt(pieces, c.span.from, 'from')
+  const t = edgeAt(pieces, c.span.to, 'to')
+  if (f === null && t === null) return null
+  const start = Math.max(0, f ?? (t as number) - c.span.len)
+  const dur = projectDuration(p)
+  let end = t ?? start + c.span.len
+  // куски переставили местами: край «до» оказался левее края «от» — остаётся длина
+  if (end - start < MIN_CLIP / 2) end = start + c.span.len
+  end = Math.min(end, dur)
+  if (end - start < MIN_ITEM) return null
+  const over = (i: Item): number => Math.min(itemEnd(i), end) - Math.max(i.start, start)
+  const main = [...pieces].sort((a, b) => Number(b.mediaId === c.mediaId && over(b) > 0) - Number(a.mediaId === c.mediaId && over(a) > 0) || over(b) - over(a))[0]
+  return { start: r3(start), end: r3(end), itemId: main?.id ?? '' }
+}
+
+function filePlacement(p: Project, c: Clip): Placement | null {
   const media = mediaItems(p, c.mediaId).filter((i) => i.in < c.end - 1e-6 && i.out > c.start + 1e-6)
   if (media.length === 0) return null
   // стоп-кадры этого файла внутри рамки — её часть: лежат между кусками видео и склеивают их в одну цепочку
@@ -155,48 +206,126 @@ export function orderedClips(p: Project): Array<{ clip: Clip; at: Placement | nu
     })
 }
 
-/** Время таймлайна -> время исходника для файла: берём кусок, под которым точка, иначе ближайший по краю. */
-export function sourceAt(p: Project, mediaId: string, t: number): number | null {
-  const items = mediaItems(p, mediaId)
-  if (items.length === 0) return null
-  const under = items.find((i) => t >= i.start && t <= itemEnd(i))
-  if (under) return r3(tlToSrc(under, t))
-  const near = items.reduce((a, b) => (Math.abs(clampTo(t, b) - t) < Math.abs(clampTo(t, a) - t) ? b : a))
-  return r3(tlToSrc(near, clampTo(t, near)))
-}
 const clampTo = (t: number, i: Item): number => clamp(t, i.start, itemEnd(i))
 
 // --- операции над рамками ---
 
 const fileDuration = (p: Project, mediaId: string): number => p.media.find((m) => m.id === mediaId)?.duration ?? 0
 
-/** Новая рамка вручную: len секунд от start, урезанная только по файлу. Рамки могут перекрываться. null — места нет. */
-export function addClip(p: Project, mediaId: string, start: number, len = DEFAULT_CLIP_LEN, extra: Partial<Clip> = {}): { p: Project; id: string } | null {
-  const dur = fileDuration(p, mediaId)
-  if (dur <= 0) return null
-  const s = clamp(start, 0, Math.max(0, dur - MIN_CLIP))
-  const e = Math.min(s + len, dur)
-  if (e - s < MIN_CLIP) return null
-  const c = makeClip(mediaId, s, e, extra)
-  return { p: { ...p, clips: [...p.clips, c] }, id: c.id }
+/** За что держится край рамки в точке t: кусок под краем, иначе ближайший кусок внутри рамки, иначе ближайший вообще. */
+function makeEdge(pieces: Item[], ownId: string, side: 'from' | 'to', a: number, b: number): ClipEdge | null {
+  const t = side === 'from' ? a : b
+  const on = (i: Item, at: number): ClipEdge => {
+    const src = r3(tlToSrc(i, at))
+    return { mediaId: i.mediaId, itemId: i.id, src, d: r3(t - srcToTl(i, src)) }
+  }
+  const under = pieces.filter((i) => (side === 'from' ? i.start <= t + EDGE_EPS && itemEnd(i) > t + EDGE_EPS : i.start < t - EDGE_EPS && itemEnd(i) >= t - EDGE_EPS))
+  const best = under.find((i) => i.mediaId === ownId) ?? under[0]
+  if (best) return on(best, clampTo(t, best))
+  const inside = pieces.filter((i) => i.start < b && itemEnd(i) > a)
+  if (inside.length > 0) {
+    if (side === 'from') {
+      const first = inside.reduce((x, y) => (y.start < x.start ? y : x))
+      return on(first, first.start)
+    }
+    const last = inside.reduce((x, y) => (itemEnd(y) > itemEnd(x) ? y : x))
+    return on(last, itemEnd(last))
+  }
+  if (pieces.length === 0) return null
+  const near = pieces.reduce((x, y) => (Math.abs(clampTo(t, y) - t) < Math.abs(clampTo(t, x) - t) ? y : x))
+  return on(near, clampTo(t, near))
 }
 
-/** Края: не заходят за файл, длина не меньше MIN_CLIP. С другими рамками можно пересекаться. Рамка открывавшегося клипа заморожена. */
-export function setClipEdge(p: Project, id: string, edge: 'start' | 'end', t: number): Project {
+/** Отрезок файла под рамкой a–b: самое длинное непрерывное место файла (по нему ИИ читает речь, из него клип берётся, если видео убрали). null — файла под рамкой нет. */
+function fileRange(p: Project, mediaId: string, a: number, b: number): { start: number; end: number; shown: number } | null {
+  const cut = (i: Item): number => Math.min(itemEnd(i), b) - Math.max(i.start, a)
+  const list = mediaItems(p, mediaId).filter((i) => cut(i) > EDGE_EPS).sort((x, y) => x.start - y.start)
+  if (list.length === 0) return null
+  const chains: Item[][] = []
+  for (const i of list) {
+    const last = chains.at(-1)
+    const prev = last?.at(-1)
+    // вперемешку или с пропуском по таймлайну — уже другое место
+    if (last && prev && i.start <= itemEnd(prev) + 0.05 && i.in >= prev.out - 0.05) last.push(i)
+    else chains.push([i])
+  }
+  const sum = (ch: Item[]): number => ch.reduce((n, i) => n + cut(i), 0)
+  const best = chains.reduce((x, y) => (sum(y) > sum(x) ? y : x))
+  const last = best[best.length - 1]
+  let start = tlToSrc(best[0], Math.max(best[0].start, a))
+  let end = tlToSrc(last, Math.min(itemEnd(last), b))
+  // короче секунды клип не хранится: добираем соседние секунды файла
+  end = Math.max(end, Math.min(fileDuration(p, mediaId), start + MIN_CLIP))
+  start = Math.max(0, Math.min(start, end - MIN_CLIP))
+  return { start: r3(start), end: r3(end), shown: list.reduce((n, i) => n + cut(i), 0) }
+}
+
+/**
+ * Рамка ставится на отрезок таймлайна a–b: через дырки, стоп-кадры и чужие видео. Если это одно место файла, рамка хранится
+ * как обычно (секунды файла), иначе запоминаются края (Clip.span). Рамка открывавшегося клипа заморожена.
+ */
+export function setClipRange(p: Project, id: string, a: number, b: number): Project {
   const c = p.clips.find((x) => x.id === id)
   if (!c || c.seq) return p
-  const dur = fileDuration(p, c.mediaId)
-  const next = edge === 'start' ? { ...c, start: r3(clamp(t, 0, c.end - MIN_CLIP)) } : { ...c, end: r3(clamp(t, c.start + MIN_CLIP, dur)) }
+  const from = r3(Math.max(0, a))
+  const to = r3(Math.max(from + MIN_CLIP, b))
+  const pieces = edgePieces(p, c.mediaId)
+  let mediaId = c.mediaId
+  let range = fileRange(p, mediaId, from, to)
+  if (!range) {
+    // своего видео под рамкой больше нет — клип переходит к тому, которого под ней больше всего
+    for (const m of new Set(pieces.map((i) => i.mediaId))) {
+      const r = fileRange(p, m, from, to)
+      if (r && (!range || r.shown > range.shown)) {
+        range = r
+        mediaId = m
+      }
+    }
+  }
+  const base: Clip = { ...c, mediaId, start: range?.start ?? c.start, end: range?.end ?? c.end, span: null }
+  const at = filePlacement(p, base)
+  let next = base
+  if (!at || Math.abs(at.start - from) > EDGE_EPS || Math.abs(at.end - to) > EDGE_EPS) {
+    const f = makeEdge(pieces, mediaId, 'from', from, to)
+    const t = makeEdge(pieces, mediaId, 'to', from, to)
+    if (!f || !t) return p
+    next = { ...base, span: { from: f, to: t, len: r3(to - from) } }
+  }
   return { ...p, clips: p.clips.map((x) => (x.id === id ? next : x)) }
 }
 
-/** Сдвиг всей рамки (delta — секунды файла): длина та же, упирается в начало и конец файла. Рамка открывавшегося клипа заморожена. */
+/** Новая рамка вручную: len секунд таймлайна от t, что бы там ни лежало; урезается только концом таймлайна. null — видео нет или места меньше секунды. */
+export function addClip(p: Project, t: number, len = DEFAULT_CLIP_LEN, extra: Partial<Clip> = {}): { p: Project; id: string } | null {
+  const end = Math.min(t + len, projectDuration(p))
+  if (end - t < MIN_CLIP) return null
+  const pieces = p.items.filter((i) => i.kind === 'media' && itemTrackKind(p, i) === 'video' && mediaOf(p, i.mediaId)?.hasVideo)
+  // дорожка выше — раньше в списке: клип считается клипом того видео, что видно под курсором, иначе — которого под рамкой больше
+  const row = (i: Item): number => p.tracks.findIndex((x) => x.id === i.trackId)
+  const under = pieces.filter((i) => i.start <= t && itemEnd(i) > t).sort((a, b) => row(a) - row(b))[0]
+  const most = [...pieces].sort((a, b) => Math.min(itemEnd(b), end) - Math.max(b.start, t) - (Math.min(itemEnd(a), end) - Math.max(a.start, t)))[0]
+  const it = under ?? most
+  if (!it) return null
+  const c = makeClip(it.mediaId, 0, MIN_CLIP, extra)
+  const next = setClipRange({ ...p, clips: [...p.clips, c] }, c.id, t, end)
+  return { p: next, id: c.id }
+}
+
+/** Край рамки на секунду таймлайна t: упирается в начало и конец таймлайна, длина не меньше MIN_CLIP. С другими рамками можно пересекаться. */
+export function setClipEdge(p: Project, id: string, edge: 'start' | 'end', t: number): Project {
+  const c = p.clips.find((x) => x.id === id)
+  const at = c && placement(p, c)
+  if (!at) return p
+  return edge === 'start' ? setClipRange(p, id, clamp(t, 0, Math.max(0, at.end - MIN_CLIP)), at.end) : setClipRange(p, id, at.start, Math.min(t, projectDuration(p)))
+}
+
+/** Сдвиг всей рамки на delta секунд таймлайна: длина та же, упирается в начало и конец таймлайна. */
 export function moveClipBy(p: Project, id: string, delta: number): Project {
   const c = p.clips.find((x) => x.id === id)
-  if (!c || c.seq) return p
-  const len = c.end - c.start
-  const start = clamp(c.start + delta, 0, Math.max(0, fileDuration(p, c.mediaId) - len))
-  return { ...p, clips: p.clips.map((x) => (x.id === id ? { ...x, start: r3(start), end: r3(start + len) } : x)) }
+  const at = c && placement(p, c)
+  if (!at) return p
+  const len = at.end - at.start
+  const start = clamp(at.start + delta, 0, Math.max(0, projectDuration(p) - len))
+  return setClipRange(p, id, start, start + len)
 }
 
 /** Копия рамки на том же месте (сразу после оригинала в списке): те же границы, тексты и настройки; к названию добавляется «(копия)». */
@@ -449,14 +578,18 @@ export function clipText(clip: Clip): string {
   return [clip.title, '', clip.description, '', clip.hashtags.join(' ')].join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
 
-/** Речь клипа: слова файла, целиком попавшие в границы рамки (для подсказок ИИ и публикации). */
-export function clipSpeech(p: Pick<Project, 'words'>, clip: Pick<Clip, 'mediaId' | 'start' | 'end'>): string {
-  return (p.words[clip.mediaId] ?? [])
-    .filter((w) => w.start >= clip.start - 0.01 && w.end <= clip.end + 0.01)
-    .map((w) => w.text)
+/** Речь клипа: слова файла, целиком попавшие в границы рамки (для подсказок ИИ и публикации). У свободной рамки — со всех кусков файла под ней. */
+export function clipSpeech(p: Pick<Project, 'words' | 'items' | 'tracks' | 'media'>, clip: Clip): string {
+  const words = p.words[clip.mediaId] ?? []
+  const said = (start: number, end: number): string[] => words.filter((w) => w.start >= start - 0.01 && w.end <= end + 0.01).map((w) => w.text)
+  const at = clip.span ? placement(p as Project, clip) : null
+  if (!at) return said(clip.start, clip.end).join(' ')
+  return mediaItems(p as Project, clip.mediaId)
+    .filter((i) => i.start < at.end && itemEnd(i) > at.start)
+    .sort((a, b) => a.start - b.start)
+    .flatMap((i) => said(tlToSrc(i, Math.max(i.start, at.start)), tlToSrc(i, Math.min(itemEnd(i), at.end))))
     .join(' ')
 }
-
 
 // --- свой мини-таймлайн клипа ---
 

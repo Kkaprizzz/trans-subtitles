@@ -30,7 +30,7 @@ assert.ok(fillFrame(1280, 720, 1080, 1920, 1).x < -100, 'правый край: 
 assert.equal(fillFrame(1280, 720, 1920, 1080, 0.5), null, 'тот же формат — кадр не нужен')
 
 // --- сцена из общего таймлайна
-const added = addClip(p, pod, 10, 30, { canvas: { w: 1080, h: 1920 } })
+const added = addClip(p, 10, 30, { canvas: { w: 1080, h: 1920 } })
 p = added.p
 const clip = p.clips[0]
 const scene = sceneFromMain(p, clip)

@@ -18,7 +18,7 @@ import { EFFECT_MIME, EFFECTS, type EffectType } from '../../../shared/effects'
 import { plateLabel } from '../../../shared/plate'
 import { shapeLabel } from '../../../shared/shape'
 import { itemGainAt, addGainPoint, addKeysAtTime, attachAudio, canHaveEffects, canJoin, deleteGainPoint, deleteKeysAtTime, detachAudio, hasSound, joinWithNeighbor, keyTimes, moveGainPoint, moveKeysAtTime, setBaseVolume, setEaseAtTime, setFreezeLength, toggleFlip } from '../../../shared/mix'
-import { clipLengthIn, deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, setClipEdge, snapToWords, sourceAt, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
+import { clipLengthIn, deleteClip, duplicateClip, moveClipBy, patchClip, rulerStep, placement, setClipEdge, snapToWords, timeToX, xToTime, zoomAt, type Placement, type TimelineView } from '../../../shared/cut'
 import {
   MARKER_COLORS,
   NEW_TRACK,
@@ -603,11 +603,11 @@ function Tracks(p: Props): React.JSX.Element {
   /** Магнит включён? Alt на время перетаскивания меняет выбор на обратный. */
   const magnetOn = (alt: boolean): boolean => p.magnet !== alt
   /** Цели привязки: края всех кусков, ноль, курсор, метки, рамки клипов и (при крупном масштабе) границы слов. */
-  const targetsFor = (except: string[]): SnapTarget[] =>
+  const targetsFor = (except: string[], exceptClip?: string): SnapTarget[] =>
     snapTargets(p.project, {
       except,
       cursor: p.time,
-      clips: p.clips.flatMap((c) => (c.at ? [{ start: c.at.start, end: c.at.end }] : [])),
+      clips: p.clips.flatMap((c) => (c.at && c.clip.id !== exceptClip ? [{ start: c.at.start, end: c.at.end }] : [])),
       words: view.pps >= WORD_SNAP_PPS ? p.words : undefined
     })
   /** Вертикальная линия привязки: видна, пока кусок прилип. */
@@ -1059,21 +1059,31 @@ function Tracks(p: Props): React.JSX.Element {
       // рамка открывавшегося клипа заморожена: его содержимое живёт в самом клипе
       if (!c || c.seq) return
       d.moved = true
-      // мышь едет по таймлайну, а рамка хранит секунды файла: на ускоренном куске секунда таймлайна — это speed секунд файла
-      const under = p.clips.find((k) => k.clip.id === d.id)?.at
-      const speed = (under && d.p0.items.find((i) => i.id === under.itemId)?.speed) || 1
-      p.onCommit(moveClipBy(d.p0, d.id, ((x - d.x0) / view.pps) * speed), `clip-${d.id}`)
+      const at = placement(d.p0, c)
+      if (!at) return
+      let start = Math.max(0, at.start + (x - d.x0) / view.pps)
+      if (magnetOn(e.altKey)) {
+        const sn = snapSpan(start, at.end - at.start, targetsFor([], d.id), tol)
+        start = sn.start
+        setGuide(sn.hit)
+      } else setGuide(null)
+      p.onCommit(moveClipBy(d.p0, d.id, start - at.start), `clip-${d.id}`)
       return
     }
     if (d.kind === 'clip-trim') {
       d.moved = true
       const c = d.p0.clips.find((k) => k.id === d.id)
-      if (!c) return
-      let src = sourceAt(d.p0, c.mediaId, xToTime(x, view))
-      if (src === null) return
-      // края встают на границы слов (Alt — свободно)
-      if (!e.altKey) src = snapToWords(src, d.p0.words[c.mediaId] ?? [], d.edge, 14 / view.pps)
-      p.onCommit(setClipEdge(d.p0, d.id, d.edge, src), `clip-${d.id}-${d.edge}`)
+      if (!c || c.seq) return
+      let t = Math.max(0, xToTime(x, view))
+      const sn = magnetOn(e.altKey) ? snapPoint(t, targetsFor([], d.id), tol) : { t, hit: null }
+      setGuide(sn.hit)
+      if (sn.hit !== null) t = sn.t
+      else if (!e.altKey) {
+        // края встают на границы слов (Alt — свободно)
+        const under = d.p0.items.find((i) => i.kind === 'media' && i.mediaId === c.mediaId && !i.loop && t >= i.start && t <= itemEnd(i))
+        if (under) t = srcToTl(under, snapToWords(tlToSrc(under, t), d.p0.words[c.mediaId] ?? [], d.edge, 14 / view.pps))
+      }
+      p.onCommit(setClipEdge(d.p0, d.id, d.edge, t), `clip-${d.id}-${d.edge}`)
       return
     }
     const snapOn = magnetOn(e.altKey)

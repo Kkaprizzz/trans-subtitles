@@ -133,7 +133,7 @@ const [pod, other] = p.media.map((m) => m.id)
 // --- рамка открывавшегося клипа заморожена ---
 {
   let q = insertMedia(p, pod, 0).p
-  const r = addClip(q, pod, 10, 30)
+  const r = addClip(q, 10, 30)
   q = openClipScene(r.p, r.id).p
   assert.equal(setClipEdge(q, r.id, 'end', 70), q)
   assert.equal(moveClipBy(q, r.id, 5), q)

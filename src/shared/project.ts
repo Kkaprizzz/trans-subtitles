@@ -204,12 +204,30 @@ export interface Clip {
   enabled: boolean
   /** где рамка стояла на таймлайне, когда видео с него убрали (секунды таймлайна); рамка остаётся серой на этом месте */
   lastAt?: { start: number; end: number } | null
+  /** рамка, которая не укладывается в одно место своего файла (накрывает дырку, стоп-кадр с края, чужое видео): где её края; нет — место считается по start/end */
+  span?: ClipSpan | null
   /** свои настройки ролика (стиль субтитров, фильтры, появление/исчезновение, громкость); нет — клип экспортируется как обычно */
   look?: ClipLook | null
   /** кадр ролика; нет — 9:16 (так выходили все клипы, пока формат не стал выбираться) */
   canvas?: Canvas | null
   /** свой мини-таймлайн клипа: появляется при первом открытии (копия того, что лежало на общем таймлайне в границах рамки); нет — клип режется из общего */
   seq?: ClipScene | null
+}
+
+/** Край свободной рамки: держится за секунду файла на куске и поэтому едет вместе с ним. */
+export interface ClipEdge {
+  mediaId: string
+  itemId: string
+  /** секунда файла (у зацикленного куска — развёрнутая) */
+  src: number
+  /** на сколько секунд таймлайна край стоит от неё: не 0, когда под краем пусто */
+  d: number
+}
+export interface ClipSpan {
+  from: ClipEdge
+  to: ClipEdge
+  /** длина рамки, с: нужна, если от одного из краёв не осталось куска */
+  len: number
 }
 
 /** Мини-таймлайн клипа: дорожки, куски и метки. Файлы, слова и стиль — общие с проектом. */
@@ -1172,6 +1190,21 @@ function sanitizeLastAt(raw: unknown): { start: number; end: number } | null {
   return start >= 0 && end > start ? { start: r4(start), end: r4(end) } : null
 }
 
+function sanitizeSpan(raw: unknown, dur: Map<string, number>): ClipSpan | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const edge = (x: unknown): ClipEdge | null => {
+    if (!x || typeof x !== 'object') return null
+    const e = x as Record<string, unknown>
+    if (typeof e.mediaId !== 'string' || !dur.has(e.mediaId) || typeof e.src !== 'number' || !Number.isFinite(e.src) || typeof e.d !== 'number' || !Number.isFinite(e.d)) return null
+    return { mediaId: e.mediaId, itemId: typeof e.itemId === 'string' ? e.itemId.slice(0, 40) : '', src: r4(e.src), d: r4(e.d) }
+  }
+  const from = edge(r.from)
+  const to = edge(r.to)
+  const len = num(r.len, 0)
+  return from && to && len > 0 ? { from, to, len: r4(len) } : null
+}
+
 /** Круг из файла проекта: внутри файла и не короче самого короткого куска; иначе кусок становится обычным. */
 function sanitizeLoop(raw: unknown, duration: number): Loop | null {
   if (!raw || typeof raw !== 'object') return null
@@ -1216,6 +1249,7 @@ function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
       offsetX: Math.min(1, Math.max(0, num(c.offsetX, 0.5))),
       enabled: c.enabled !== false,
       lastAt: sanitizeLastAt(c.lastAt),
+      span: sanitizeSpan(c.span, dur),
       look: cleanLook(c.look),
       canvas: sanitizeCanvas(c.canvas)
     })

@@ -23,7 +23,6 @@ import {
   addMarker,
   addMedia,
   addSubtitles,
-  activeAt,
   addTrackOf,
   applyRecognized,
   deleteItems,
@@ -42,7 +41,6 @@ import {
   relinkMedia,
   removeMedia,
   setTlWordTiming,
-  sourceTime,
   splitAt,
   splitProblem,
   subsTargets,
@@ -64,7 +62,6 @@ import ExportDialog from './ExportDialog'
 import PausesDialog from './PausesDialog'
 import { before, halfOf, joins, resolveTransitions, setTransition, TRANSITION_DUR, type TransitionType } from '../../../shared/transitions'
 import { duckLine, levelLine, speechCandidates, speechSpans, unrolledSound } from '../../../shared/autoGain'
-import { fileTime } from '../../../shared/loop'
 import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector, { RightTabCtx, type RightTab } from './Inspector'
 import ClipsPanel from './ClipsPanel'
@@ -1389,10 +1386,6 @@ export default function Editor(p: Props): React.JSX.Element {
 
   // --- «Нарезка» ---
   /** Видео под «+ Клип», когда курсор не на видео: выделенное, иначе на самой нижней дорожке (как у субтитров). */
-  const clipsTarget = useMemo(() => {
-    const t = subsTargets(project, selected).filter((i) => mediaOf(project, i.mediaId)?.hasVideo)
-    return t[0] ?? null
-  }, [project, selected, faceItemId])
   /** Что берёт «Нарезка»: все куски файла (выделено — только выделенные); внутри клипа «Нарезки» нет */
   const clipsSrc = useMemo(() => (openClip ? null : clipsSource(project, selected)), [project, selected, openClip])
   /** Отмена распознавания и поиска моментов: процессы прерываются, проект остаётся как был. */
@@ -1500,19 +1493,16 @@ export default function Editor(p: Props): React.JSX.Element {
       }
     }
   }
-  /** Рамка вручную: 30 с от курсора на видео под курсором. */
+  /** Рамка вручную: 30 с от курсора, через что бы они ни шли. */
   const addClipHere = (): void => {
     const pr = projectRef.current
-    const under = activeAt(pr, time).filter((i) => i.kind === 'media' && mediaOf(pr, i.mediaId)?.hasVideo)
-    const it = under.at(-1) ?? clipsTarget
-    if (!it) {
-      p.onError('Поставь курсор на видео, чтобы отметить клип')
+    if (!pr.items.some((i) => i.kind === 'media' && mediaOf(pr, i.mediaId)?.hasVideo)) {
+      p.onError('Добавь видео на таймлайн, чтобы отметить клип')
       return
     }
-    const at = fileTime(it, time >= it.start && time <= itemEnd(it) ? sourceTime(it, time) : it.in)
-    const r = addClip(pr, it.mediaId, at, undefined, { canvas: newClipCanvas(pr) })
+    const r = addClip(pr, time, undefined, { canvas: newClipCanvas(pr) })
     if (!r) {
-      p.onError('Здесь файл заканчивается: подвинь курсор раньше')
+      p.onError('Здесь таймлайн заканчивается: подвинь курсор раньше')
       return
     }
     p.onError(null)
