@@ -1,13 +1,13 @@
 /**
- * Проекты монтажки: userData/projects-v3/<id>.json. Список для стартового экрана, атомарная запись,
+ * Проекты монтажки: userData/projects-v3/<id>.json. Список для стартового экрана, запись с запасной копией (projectFiles.ts),
  * копия, удаление, экспорт в файл и импорт из файла.
  */
 import { app } from 'electron'
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { projectDuration, sanitizeProject, uid, type Project } from '../shared/project'
 import type { ProjectSummary } from '../shared/types'
-import { writeJson } from './jsonFile'
+import { inspectBroken, removeProjectFile, restoreProjectFile, saveProjectFile } from './projectFiles'
 
 const dir = (): string => join(app.getPath('userData'), 'projects-v3')
 const SAFE_ID = /^[a-z0-9]{4,40}$/i
@@ -21,11 +21,13 @@ export async function listProjects(): Promise<ProjectSummary[]> {
   const out: ProjectSummary[] = []
   for (const f of await readdir(dir())) {
     if (!f.endsWith('.json')) continue
+    const id = f.slice(0, -'.json'.length)
+    if (!SAFE_ID.test(id)) continue
     try {
       const p = sanitizeProject(JSON.parse(await readFile(join(dir(), f), 'utf8')))
-      if (!p) continue
+      if (!p) throw new Error('Файл проекта повреждён')
       out.push({
-        id: p.id,
+        id,
         name: p.name,
         updatedAt: p.updatedAt || (await stat(join(dir(), f))).mtime.toISOString(),
         duration: projectDuration(p),
@@ -33,7 +35,10 @@ export async function listProjects(): Promise<ProjectSummary[]> {
         canvas: p.canvas
       })
     } catch {
-      /* битый файл пропускаем */
+      // битый проект виден в списке: молча пропавший проект выглядел бы как потерянная работа
+      const b = await inspectBroken(join(dir(), f), sanitizeProject)
+      const updatedAt = await stat(join(dir(), f)).then((s) => s.mtime.toISOString(), () => '')
+      out.push({ id, name: b.name, updatedAt, duration: 0, files: 0, canvas: null, broken: b.restorable ? 'restorable' : 'lost' })
     }
   }
   return out.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
@@ -57,12 +62,17 @@ export async function writeProject(p: Project): Promise<Project> {
   const clean = sanitizeProject(p)
   if (!clean) throw new Error('Некорректный проект')
   const next = { ...clean, updatedAt: new Date().toISOString() }
-  await writeJson(fileOf(next.id), next)
+  await saveProjectFile(fileOf(next.id), next)
   return next
 }
 
 export async function deleteProject(id: string): Promise<void> {
-  await rm(fileOf(id), { force: true })
+  await removeProjectFile(fileOf(id))
+}
+
+/** Битый проект: на его место встаёт запасная копия. */
+export async function restoreProject(id: string): Promise<void> {
+  await restoreProjectFile(fileOf(id), sanitizeProject)
 }
 
 export async function duplicateProject(id: string): Promise<Project> {

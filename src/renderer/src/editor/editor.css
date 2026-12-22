@@ -291,6 +291,17 @@ textarea {
 .start-row:focus-within .start-actions {
   opacity: 1;
 }
+/* битый проект: не открывается, действия видны сразу */
+.start-row.broken {
+  cursor: default;
+}
+.start-broken {
+  grid-column: 3 / 6;
+  color: var(--ink-2);
+}
+.start-row.broken .start-actions {
+  opacity: 1;
+}
 .start .empty {
   padding: 24px 12px;
   color: var(--ink-2);

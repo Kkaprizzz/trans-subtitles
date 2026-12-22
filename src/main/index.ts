@@ -15,7 +15,7 @@ import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExp
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
 import { chat } from './llm'
 import { getPeaks } from './peaks'
-import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, writeProject } from './projectStore'
+import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, restoreProject, writeProject } from './projectStore'
 import { exportClips, exportTimeline } from './exportTimeline'
 import { cancelLogWritten, lastExportLog, resetExportLog, writeExportLog } from './exportLog'
 import { gpuStatus, recheckGpu } from './gpu'
@@ -399,6 +399,7 @@ function registerIpc(): void {
     return writeProject(clean)
   })
   ipcMain.handle('projects:delete', (_e, id: string) => deleteProject(id))
+  ipcMain.handle('projects:restore', (_e, id: string) => restoreProject(id))
   ipcMain.handle('projects:duplicate', (_e, id: string) => duplicateProject(id))
   ipcMain.handle('projects:export-file', async (_e, id: string) => {
     if (!win) return null

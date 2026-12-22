@@ -131,12 +131,18 @@ function loopAudio(it: Project['items'][number]): string {
 const audioChain = (it: Project['items'][number], k: number, label = `a${k}`): string =>
   `[${k}:a]aresample=48000,aformat=channel_layouts=stereo${loopAudio(it)},${volumeFilter(it)}${tempoFilter(it.speed) ? `,${tempoFilter(it.speed)}` : ''},adelay=${Math.round(it.start * 1000)}:all=1[${label}]`
 
+/**
+ * Ограничитель громкости: дорожки складываются без нормализации, и сумма выше максимума хрипела бы. Срезаются только пики
+ * выше предела, всё, что тише, проходит как есть (level=0 — без подтягивания громкости, latency=1 — звук не съезжает).
+ */
+const LIMITER = 'alimiter=limit=0.98:attack=5:release=50:level=0:latency=1'
+
 /** Сведение кусков в один звук ровно нужной длины; без кусков — тишина. */
 const mixLine = (labels: string[], total: number, tail: string): string =>
   labels.length > 0
     ? // asetpts: amix берёт метки времени у первого входа в списке; если первым идёт кусок, начинающийся позже (так бывает после
       // резки и перестановок), atrim выбрасывал весь звук до него. Метки пересчитываются по номеру отсчёта — с нуля
-      `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest,asetpts=N/SR/TB,apad,atrim=0:${f3(total)}${tail}`
+      `${labels.map((l) => `[${l}]`).join('')}amix=inputs=${labels.length}:normalize=0:duration=longest,${LIMITER},asetpts=N/SR/TB,apad,atrim=0:${f3(total)}${tail}`
     : `anullsrc=r=48000:cl=stereo,atrim=0:${f3(total)}${tail}`
 
 /** Громкость куска: число без точек, иначе выражение по времени куска (звук к этому месту уже обрезан и начинается с нуля). */

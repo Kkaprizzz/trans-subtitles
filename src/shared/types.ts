@@ -87,6 +87,8 @@ export interface ProjectSummary {
   duration: number
   files: number
   canvas: Canvas | null
+  /** файл проекта не читается: restorable — рядом есть целая запасная копия, lost — нет */
+  broken?: 'restorable' | 'lost'
 }
 
 export interface OpenedProject {
@@ -277,6 +279,8 @@ export interface Api {
   /** сохраняет проект; возвращает его с обновлённой датой */
   writeProject(p: Project): Promise<Project>
   deleteProject(id: string): Promise<void>
+  /** битый проект: вернуть запасную копию */
+  restoreProject(id: string): Promise<void>
   duplicateProject(id: string): Promise<Project>
   /** диалог «Сохранить как»; null — отмена */
   exportProjectFile(id: string): Promise<string | null>

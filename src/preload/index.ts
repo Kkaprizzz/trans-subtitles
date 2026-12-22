@@ -51,6 +51,7 @@ const api: Api = {
   openProject: (id) => ipcRenderer.invoke('projects:open', id),
   writeProject: (p) => ipcRenderer.invoke('projects:write', p),
   deleteProject: (id) => ipcRenderer.invoke('projects:delete', id),
+  restoreProject: (id) => ipcRenderer.invoke('projects:restore', id),
   duplicateProject: (id) => ipcRenderer.invoke('projects:duplicate', id),
   exportProjectFile: (id) => ipcRenderer.invoke('projects:export-file', id),
   importProjectFile: () => ipcRenderer.invoke('projects:import-file'),

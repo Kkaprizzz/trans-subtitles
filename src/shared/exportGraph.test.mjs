@@ -35,7 +35,7 @@ assert.equal(inputsOf(cmd).length, 4, 'по входу на кусок и отд
   for (const n of nums(ag, 'a')) assert.ok(!nums(vg, 'v').has(n), `вход ${n} не должен быть общим`)
   assert.equal(argsOf(cmd).filter((x) => x === '-vn').length, 1, 'у звукового входа картинка не декодируется')
   // метки времени после смешивания пересчитываются с нуля: иначе при первом входе с задержкой пропадало начало звука
-  assert.match(ag, /amix=inputs=2:normalize=0:duration=longest,asetpts=N\/SR\/TB,apad,atrim=0:32\.000/)
+  assert.match(ag, /amix=inputs=2:normalize=0:duration=longest,alimiter=limit=0\.98[^,]*,asetpts=N\/SR\/TB,apad,atrim=0:32\.000/)
 }
 assert.equal(argsOf(cmd).at(-1), '/out.mp4')
 // слои: нижний (a) кладётся раньше верхнего (b), b включён только с 5 до 9

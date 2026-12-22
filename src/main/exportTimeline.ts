@@ -26,6 +26,7 @@ import { builtinAssFont, subtitleFontsDir, writeAssLayer } from './assSubs'
 import { readFontInfo } from './fontInfo'
 import type { AssFont } from '../shared/ass'
 import { writeExportLog } from './exportLog'
+import { assertNotSource, writeOutput } from './safeOutput'
 import { even } from '../shared/num'
 
 
@@ -325,22 +326,31 @@ export async function exportTimeline(
   cancel: CancelToken
 ): Promise<ExportResult> {
   const started = Date.now()
+  await assertNotSource(outPath, p.media)
   if (isAudioFormat(req.format)) {
     // переходы действуют на звук так же, как в видео
-    const cmd = buildAudioExport(resolveTransitions(p), { format: req.format, quality: req.quality }, outPath)
-    await runFfmpeg(cmd, outPath, emit, cancel)
+    const resolved = resolveTransitions(p)
+    const format = req.format
+    const { path, result } = await writeOutput(outPath, async (tmp) => {
+      const cmd = buildAudioExport(resolved, { format, quality: req.quality }, tmp)
+      await runFfmpeg(cmd, tmp, emit, cancel)
+      return cmd.total
+    })
     emit({ stage: 'render', value: 1, label: 'Экспорт готов' })
-    return { path: outPath, seconds: (Date.now() - started) / 1000, bytes: (await stat(outPath)).size, duration: cmd.total }
+    return { path, seconds: (Date.now() - started) / 1000, bytes: (await stat(path)).size, duration: result }
   }
-  const r = await renderCore(
-    p,
-    { W: even(req.width), H: even(req.height), fps: req.fps, format: req.format, quality: req.quality, burn: req.burnSubtitles, style: normalizeStyle(p.style ?? DEFAULT_STYLE) },
-    outPath,
-    emit,
-    cancel
+  const format = req.format
+  const { path, result: r } = await writeOutput(outPath, (tmp) =>
+    renderCore(
+      p,
+      { W: even(req.width), H: even(req.height), fps: req.fps, format, quality: req.quality, burn: req.burnSubtitles, style: normalizeStyle(p.style ?? DEFAULT_STYLE) },
+      tmp,
+      emit,
+      cancel
+    )
   )
   emit({ stage: 'render', value: 1, label: 'Экспорт готов' })
-  return { path: outPath, seconds: (Date.now() - started) / 1000, bytes: (await stat(outPath)).size, duration: r.total, encoder: r.encoder, gpuFailed: r.gpuFailed }
+  return { path, seconds: (Date.now() - started) / 1000, bytes: (await stat(path)).size, duration: r.total, encoder: r.encoder, gpuFailed: r.gpuFailed }
 }
 
 /** Клипы «Нарезки» в папку: на каждую выбранную рамку — ролик 9:16 из того, что лежит на таймлайне в её границах, и .txt. */
@@ -396,17 +406,18 @@ export async function exportClips(
       // кадр клипа свой; клип со своим мини-таймлайном рендерится из него, остальные — из общего таймлайна (или файла) с кропом/блюром
       const cv = clipCanvas(clip)
       const cp = withClipLook(clip.seq ? withClipBackground(clipView(p, clip, clip.seq), clip.look?.bgBlur) : at ? cropProject(p, at.start, at.end) : (clipSourceProject(p, clip) as Project), clip.look)
-      const r = await renderCore(
+      await assertNotSource(out, p.media)
+      const { path, result: r } = await writeOutput(out, (tmp) => renderCore(
         cp,
         { W: cv.w, H: cv.h, fps: p.fps, format: 'h264', quality: req.quality, burn: req.burnSubtitles, style: clipStyleFor(p.style, clip.look, isPortrait(cv)), framing: clip.seq ? undefined : { mediaId: clip.mediaId, mode: clip.framing, offsetX: clip.offsetX }, master: clipMaster(clip.look) },
-        out,
+        tmp,
         (e) => {
           fraction.set(k, e.value)
           report()
         },
         cancel,
         `Клип ${k + 1}. `
-      )
+      ))
       encoder = r.encoder
       gpuFailed ||= r.gpuFailed
       let text: string | undefined
@@ -415,7 +426,7 @@ export async function exportClips(
         text = join(dir, `${base}.txt`)
         await writeFile(text, clipText(clip))
       } else if (req.writeText) noText++
-      items.push({ k, clipId: clip.id, path: out, text, bytes: (await stat(out)).size })
+      items.push({ k, clipId: clip.id, path, text, bytes: (await stat(path)).size })
       done++
     } catch (e) {
       if (cancel.cancelled) throw e

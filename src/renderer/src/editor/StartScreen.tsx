@@ -32,7 +32,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
   useEffect(() => {
     let alive = true
     for (const pr of list ?? []) {
-      if (pr.id in covers) continue
+      if (pr.id in covers || pr.broken) continue
       void window.api.projectCover(pr.id).then((c) => alive && setCovers((x) => ({ ...x, [pr.id]: c })), () => {})
     }
     return () => {
@@ -113,7 +113,28 @@ export default function StartScreen(p: Props): React.JSX.Element {
         </div>
         {list === null && <p className="empty">Загружаю…</p>}
         {list?.length === 0 && <p className="empty">Проектов пока нет</p>}
-        {list?.map((pr) => (
+        {list?.map((pr) => pr.broken ? (
+          <div key={pr.id} className="start-row broken">
+            <span className="start-cover" />
+            <span className="start-name">{pr.name}</span>
+            <span className="start-broken">{pr.broken === 'restorable' ? 'Файл проекта повреждён, есть запасная копия' : 'Файл проекта повреждён, копии нет'}</span>
+            <span className="start-actions">
+              {pr.broken === 'restorable' && (
+                <button className="link" onClick={() => void act(() => window.api.restoreProject(pr.id), `Проект «${pr.name}» восстановлен из запасной копии`)}>
+                  Восстановить
+                </button>
+              )}
+              <button
+                className="link"
+                onClick={() => {
+                  if (window.confirm(`Удалить повреждённый проект «${pr.name}»${pr.broken === 'restorable' ? ' вместе с запасной копией' : ''}? Сами видеофайлы останутся на диске`)) void act(() => window.api.deleteProject(pr.id))
+                }}
+              >
+                Удалить
+              </button>
+            </span>
+          </div>
+        ) : (
           <div key={pr.id} className="start-row" onClick={() => p.onOpen(pr.id)} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && p.onOpen(pr.id)}>
             <span className="start-cover">{covers[pr.id] && <img src={window.api.mediaUrl(covers[pr.id] as string)} alt="" draggable={false} />}</span>
             <span className="start-name">{pr.name}</span>
