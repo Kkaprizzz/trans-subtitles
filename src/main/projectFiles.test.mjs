@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { writeJson } from './jsonFile.ts'
-import { backupOf, inspectBroken, removeProjectFile, restoreProjectFile, saveProjectFile } from './projectFiles.ts'
+import { backupOf, inspectBroken, keepOriginal, removeProjectFile, restoreProjectFile, saveProjectFile } from './projectFiles.ts'
 
 const temp = async (t) => {
   const d = await mkdtemp(join(tmpdir(), 'bobina-files-'))
@@ -57,4 +57,20 @@ test('копии нет: имя достаётся из обрывка, восс
   await assert.rejects(restoreProjectFile(f, valid), /копии/)
   await writeFile(f, '')
   assert.deepEqual(await inspectBroken(f, valid), { name: 'Проект без имени', restorable: false })
+})
+
+test('оригинал перед обновлением: не переписывается, старых не больше трёх, уходит вместе с проектом', async (t) => {
+  const d = await temp(t)
+  const f = join(d, 'a.json')
+  await writeFile(f, '{}')
+  await keepOriginal(f, '1.0.0', 'первый')
+  await keepOriginal(f, '1.0.0', 'второй')
+  assert.equal(await readFile(`${f}.before-1.0.0`, 'utf8'), 'первый')
+  for (const [k, v] of ['1.0.1', '1.0.2', '1.0.3'].entries()) {
+    await utimes(`${f}.before-1.0.${k}`, new Date(1e12 + k * 1e6), new Date(1e12 + k * 1e6))
+    await keepOriginal(f, v, v)
+  }
+  assert.deepEqual((await readdir(d)).filter((x) => x.includes('before')).sort(), ['a.json.before-1.0.1', 'a.json.before-1.0.2', 'a.json.before-1.0.3'])
+  await removeProjectFile(f)
+  assert.deepEqual(await readdir(d), [])
 })

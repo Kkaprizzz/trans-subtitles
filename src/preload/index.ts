@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { DlTask } from '../shared/download'
 import { errorText } from '../shared/errors'
-import type { Api, DlDone, MediaInfo, ProgressEvent, UpdateEvent } from '../shared/types'
+import type { Api, DlDone, MediaInfo, ProgressEvent, OpenProgress, UpdateEvent } from '../shared/types'
 import type { PublishEvent } from '../shared/youtube'
 
 type DropResult = { infos: MediaInfo[]; errors: string[] }
@@ -49,6 +49,11 @@ const api: Api = {
   projectCover: (id) => ipcRenderer.invoke('projects:cover', id),
   createProject: (name) => ipcRenderer.invoke('projects:create', name),
   openProject: (id) => ipcRenderer.invoke('projects:open', id),
+  onOpenProgress: (cb) => {
+    const h = (_e: unknown, p: OpenProgress): void => cb(p)
+    ipcRenderer.on('open-progress', h)
+    return () => ipcRenderer.removeListener('open-progress', h)
+  },
   writeProject: (p) => ipcRenderer.invoke('projects:write', p),
   deleteProject: (id) => ipcRenderer.invoke('projects:delete', id),
   restoreProject: (id) => ipcRenderer.invoke('projects:restore', id),

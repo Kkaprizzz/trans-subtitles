@@ -12,6 +12,8 @@ export type SubsTab = 'words' | 'style'
 
 interface Props {
   words: TlWord[]
+  /** выделенные субтитры без связи со звуком: вернуть её */
+  onRelink?(): void
   time: number
   style: SubtitleStyle
   selected: number
@@ -48,6 +50,14 @@ function SubsPanel(p: Props): React.JSX.Element {
         ))}
       </div>
 
+      {p.onRelink && (
+        <div className="subs-loose">
+          <span>Не привязаны к звуку</span>
+          <button className="btn small" onClick={p.onRelink} title="Субтитры встанут точно под свой звук и дальше поедут за ним">
+            Привязать к звуку
+          </button>
+        </div>
+      )}
       {p.tab === 'words' ? (
         <div className="transcript">
           <div className="panel-title">

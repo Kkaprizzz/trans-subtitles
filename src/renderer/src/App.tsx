@@ -16,11 +16,13 @@ import StartScreen from './editor/StartScreen'
 import { hideSplash, splashStep } from './splash'
 import { BrandMark } from './BrandMark'
 
+type Notice = { text: string; action?: { label: string; run(): void } } | null
 type Dialog = null | { kind: 'settings'; section: SettingsSection } | { kind: 'publish' } | { kind: 'hotkeys' } | { kind: 'about' }
 
 export default function App(): React.JSX.Element {
   const [projectId, setProjectId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice>(null)
   const [update, setUpdate] = useState<UpdateEvent | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [ed, setEd] = useState<EditorState | null>(null)
@@ -61,6 +63,12 @@ export default function App(): React.JSX.Element {
     const h = setTimeout(() => setError(null), 8000)
     return () => clearTimeout(h)
   }, [error])
+
+  useEffect(() => {
+    if (!notice) return
+    const h = setTimeout(() => setNotice(null), 8000)
+    return () => clearTimeout(h)
+  }, [notice])
 
   const onError = useCallback((msg: string | null) => setError(msg), [])
   const inEditor = projectId !== null && ed !== null
@@ -106,6 +114,7 @@ export default function App(): React.JSX.Element {
   const closeEditor = useCallback(() => {
     cmds.current = null
     setEd(null)
+    setNotice(null)
     setProjectId(null)
     setListTick((n) => n + 1)
   }, [])
@@ -276,7 +285,7 @@ export default function App(): React.JSX.Element {
       </header>
 
       {projectId ? (
-        <Editor key={projectId} projectId={projectId} onClose={closeEditor} onError={onError} commands={cmds}
+        <Editor key={projectId} projectId={projectId} onClose={closeEditor} onError={onError} onNotice={setNotice} commands={cmds}
           onState={setEd}
           blocked={dialog !== null}
           onOpenSettings={(section) => setDialog({ kind: 'settings', section })}
@@ -291,11 +300,27 @@ export default function App(): React.JSX.Element {
       {dialog?.kind === 'hotkeys' && <HotkeysDialog onClose={() => setDialog(null)} />}
       {dialog?.kind === 'about' && <AboutDialog onClose={() => setDialog(null)} />}
 
-      {(error || update) && (
+      {(error || notice || update) && (
         <div className="toast-row">
           {error && (
             <div className="toast err" role="alert" onClick={() => setError(null)}>
               {error}
+            </div>
+          )}
+          {notice && (
+            <div className="toast" role="status" onClick={() => setNotice(null)}>
+              {notice.text}
+              {notice.action && (
+                <button
+                  className="link"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    notice.action?.run()
+                  }}
+                >
+                  {notice.action.label}
+                </button>
+              )}
             </div>
           )}
           {update?.state === 'ready' && (

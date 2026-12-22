@@ -97,6 +97,18 @@ export interface OpenedProject {
   project: Project
   /** файлы проекта, которых нет на диске (или они больше не читаются) */
   missing: string[]
+  /** что исправлено при переходе проекта на эту версию; пусто — говорить не о чем */
+  notes: string[]
+}
+
+/** Ход открытия проекта: для полоски в скелетоне редактора. */
+export interface OpenProgress {
+  id: string
+  label: string
+  /** 0..1 */
+  value: number
+  name?: string
+  canvas?: { w: number; h: number } | null
 }
 
 export type VideoFormat = 'h264' | 'prores422'
@@ -278,6 +290,7 @@ export interface Api {
   projectCover(id: string): Promise<string | null>
   createProject(name: string): Promise<Project>
   openProject(id: string): Promise<OpenedProject>
+  onOpenProgress(cb: (e: OpenProgress) => void): () => void
   /** сохраняет проект; возвращает его с обновлённой датой */
   writeProject(p: Project): Promise<Project>
   deleteProject(id: string): Promise<void>

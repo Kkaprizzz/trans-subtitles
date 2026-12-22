@@ -320,11 +320,6 @@ textarea {
   position: relative;
   background: var(--bg);
 }
-.editor.loading {
-  display: grid;
-  place-items: center;
-  color: var(--ink-2);
-}
 .editor > .media-panel,
 .editor > .ed-center,
 .editor > .inspector,
@@ -3716,4 +3711,133 @@ textarea {
 }
 .clips-mode .check {
   align-items: center;
+}
+
+/* --- скелетон редактора: проект открывается. Заготовки неподвижны, движется только полоска --- */
+.sk {
+  display: block;
+  flex: none;
+  max-width: 100%;
+  background: var(--panel-2);
+  border-radius: var(--radius);
+}
+.skeleton .side-tabs {
+  gap: 10px;
+  padding-top: 14px;
+}
+.sk-tab {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  height: 42px;
+}
+.sk-lines {
+  display: grid;
+  gap: 8px;
+}
+.sk-stage {
+  container-type: size;
+}
+.sk-frame,
+.pl-opening {
+  display: grid;
+  place-items: center;
+  background: var(--panel-sunk);
+  border-radius: 4px;
+}
+.sk-frame {
+  width: min(100cqw - 24px, (100cqh - 24px) * var(--ar));
+  aspect-ratio: var(--ar);
+}
+.pl-opening {
+  position: absolute;
+  inset: 0;
+  z-index: 6000;
+}
+.open-bar {
+  display: grid;
+  gap: 10px;
+  width: min(280px, 82%);
+  text-align: center;
+}
+.open-label {
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.open-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--panel-3);
+  overflow: hidden;
+}
+.open-track > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+  transition: transform 200ms var(--ease);
+}
+.skeleton .ed-transport .sk {
+  flex-shrink: 1;
+}
+.sk-props {
+  display: grid;
+  gap: 14px;
+  padding: 12px 14px;
+}
+.sk-props > span {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  align-items: center;
+}
+.sk-tools {
+  gap: 18px;
+  padding: 0 14px;
+  overflow: hidden;
+}
+.sk-lanes {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 32px 4px 0 0;
+}
+.sk-lane {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr);
+}
+.sk-head {
+  display: grid;
+  align-content: center;
+  padding: 0 12px;
+}
+.sk-row {
+  position: relative;
+  background: var(--panel-sunk);
+}
+.sk-row .sk {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 5px;
+}
+.toast .link {
+  margin-left: 12px;
+  color: var(--accent);
+}
+.subs-loose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .open-track > span {
+    transition: none;
+  }
 }

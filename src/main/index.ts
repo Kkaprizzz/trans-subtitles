@@ -15,7 +15,7 @@ import { isAudioFormat, type AiSettingsPatch, type AnalyzeRequest, type ClipsExp
 import { getAiSettings, resolveAi, setAiSettings } from './aiConfig'
 import { chat } from './llm'
 import { getPeaks } from './peaks'
-import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, restoreProject, writeProject } from './projectStore'
+import { deleteProject, duplicateProject, exportProjectFile, importProjectFile, listProjects, projectCover, readProject, restoreProject, writeProject, openProject } from './projectStore'
 import { exportClips, exportTimeline } from './exportTimeline'
 import { cancelLogWritten, lastExportLog, resetExportLog, writeExportLog } from './exportLog'
 import { gpuStatus, recheckGpu } from './gpu'
@@ -285,26 +285,38 @@ function registerIpc(): void {
    * Проверка идёт при каждом открытии, и её данные попадают в проект: файл, перезаписанный под тем же именем
    * (новая длина, другой кодек), иначе так и остался бы в проекте со старой длиной.
    */
-  const allowProjectMedia = async (p: Project): Promise<{ project: Project; missing: string[] }> => {
-    const missing: string[] = []
-    let project = p
-    for (const m of p.media) {
-      if (!existsSync(m.path)) {
-        missing.push(m.path)
-        continue
-      }
-      const known = allowedMedia.has(m.path)
-      try {
-        const info = await probeMedia(m.path)
-        if (!info.hasVideo && !info.hasAudio) throw new Error('не медиа')
-        allowedMedia.add(m.path)
-        project = refreshMedia(project, m.id, info)
-      } catch {
-        // уже проверенный файл, который сейчас не читается (например, его как раз перезаписывают), не теряем
-        if (!known) missing.push(m.path)
+  const allowProjectMedia = async (p: Project, onFile?: (done: number, total: number) => void): Promise<{ project: Project; missing: string[] }> => {
+    const lost = new Set<string>()
+    const infos = new Map<string, Awaited<ReturnType<typeof probeMedia>>>()
+    let next = 0
+    let done = 0
+    const worker = async (): Promise<void> => {
+      while (next < p.media.length) {
+        const m = p.media[next++]
+        if (!existsSync(m.path)) lost.add(m.id)
+        else {
+          const known = allowedMedia.has(m.path)
+          try {
+            const info = await probeMedia(m.path)
+            if (!info.hasVideo && !info.hasAudio) throw new Error('не медиа')
+            allowedMedia.add(m.path)
+            infos.set(m.id, info)
+          } catch {
+            // уже проверенный файл, который сейчас не читается (например, его как раз перезаписывают), не теряем
+            if (!known) lost.add(m.id)
+          }
+        }
+        onFile?.(++done, p.media.length)
       }
     }
-    return { project, missing }
+    // по нескольку сразу: в проекте с десятками файлов проверка по одному заметно держала открытие
+    await Promise.all(Array.from({ length: 4 }, worker))
+    let project = p
+    for (const m of p.media) {
+      const info = infos.get(m.id)
+      if (info) project = refreshMedia(project, m.id, info)
+    }
+    return { project, missing: p.media.filter((m) => lost.has(m.id)).map((m) => m.path) }
   }
 
   ipcMain.handle('projects:list', () => listProjects())
@@ -323,7 +335,7 @@ function registerIpc(): void {
     const st = await getAppSettings()
     const p = newProject(typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : 'Без названия')
     const [w, h] = st.newCanvas === 'first' ? [0, 0] : st.newCanvas.split('x').map(Number)
-    return writeProject({ ...p, canvas: w && h ? { w, h } : null, fps: st.newFps || p.fps })
+    return writeProject({ ...p, app: app.getVersion(), canvas: w && h ? { w, h } : null, fps: st.newFps || p.fps })
   })
 
   // --- настройки приложения, кэш, справка ---
@@ -389,7 +401,12 @@ function registerIpc(): void {
   ipcMain.handle('win:close', () => live()?.close())
   ipcMain.handle('win:is-max', () => !!live()?.isMaximized())
   ipcMain.handle('projects:open', async (_e, id: string) => {
-    return allowProjectMedia(await readProject(id))
+    const { project, notes } = await openProject(id, (e) => toWin('open-progress', e))
+    const say = (done: number, total: number): void => {
+      if (total > 0) toWin('open-progress', { id, name: project.name, canvas: project.canvas, label: `Проверяю файлы: ${done} из ${total}`, value: 0.5 + (0.4 * done) / total })
+    }
+    say(0, project.media.length)
+    return { ...(await allowProjectMedia(project, say)), notes }
   })
   ipcMain.handle('projects:write', async (_e, p: Project) => {
     // писать можно только проект, файлы которого уже разрешены (открыты через диалог или проверены)

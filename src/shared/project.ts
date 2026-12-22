@@ -258,6 +258,8 @@ export interface Canvas {
 
 export interface Project {
   version: 12
+  /** версия Бобины, под которую проект уже приведён (adapt.ts); нет — сделан до 0.9.3 */
+  app?: string
   id: string
   name: string
   createdAt: string
@@ -865,6 +867,58 @@ export function unlinkSubs(p: Project, subsId: string): Project {
   return { ...p, items: p.items.map((i) => (i.id === subsId && i.kind === 'subs' ? { ...i, link: null } : i)) }
 }
 
+/** Субтитры сами по себе: связи нет или она ведёт на кусок без звука (звук отделили, а связь осталась на картинке). */
+export function subsLoose(p: Project, s: Item): boolean {
+  if (s.kind !== 'subs') return false
+  const v = s.link ? p.items.find((i) => i.id === s.link) : undefined
+  return !v?.audio
+}
+
+/**
+ * Возвращает субтитрам связь со звуком того же файла: они встают точно под него и дальше едут за ним. Звук разрезан на части —
+ * субтитры получает каждая. Звук, у которого субтитры уже есть, не трогаем. near: не нашлось звука под самими субтитрами —
+ * взять ближайший на таймлайне.
+ */
+export function relinkSubs(p: Project, ids: string[], near = true): { p: Project; done: string[]; error?: string } {
+  let next = p
+  const done: string[] = []
+  let error: string | undefined
+  for (const id of ids) {
+    const s = next.items.find((i) => i.id === id)
+    if (!s || !subsLoose(next, s)) continue
+    if (lockedItem(next, s)) {
+      error = 'Дорожка субтитров закреплена: открепи её'
+      continue
+    }
+    const own = fileSpan(s)
+    const common = (x: Item): number => Math.min(fileSpan(x).to, own.to) - Math.max(fileSpan(x).from, own.from)
+    const sounds = next.items.filter((x) => x.kind === 'media' && x.audio && x.mediaId === s.mediaId && common(x) >= MIN_ITEM)
+    const free = sounds.filter((x) => subsOf(next, x.id).length === 0)
+    if (free.length === 0) {
+      error = sounds.length > 0 ? 'У этого звука уже есть свои субтитры' : 'На таймлайне нет звука, к которому относятся эти субтитры'
+      continue
+    }
+    const cross = (a: Item, b: Item): boolean => Math.min(itemEnd(a), itemEnd(b)) - Math.max(a.start, b.start) > 1e-3
+    const picked: Item[] = []
+    // копия того же звука на другой дорожке вторых субтитров не получает
+    for (const x of free.filter((f) => cross(f, s)).sort((a, b) => common(b) - common(a))) if (!picked.some((q) => cross(q, x))) picked.push(x)
+    if (picked.length === 0 && near) picked.push(free.reduce((a, b) => (Math.abs(b.start - s.start) < Math.abs(a.start - s.start) ? b : a)))
+    if (picked.length === 0) continue
+    picked.sort((a, b) => a.start - b.start)
+    const linked = picked.map((x, k) => ({ ...s, id: k === 0 ? s.id : uid('i'), link: x.id }))
+    next = finish({ ...next, items: next.items.flatMap((i) => (i.id === s.id ? linked : [i])) })
+    done.push(s.id)
+  }
+  return { p: next, done, error }
+}
+
+/** Субтитры, которые от этой правки потеряли связь (сами на месте, а звук остался или поехал без них). */
+export function lostLinks(prev: Project, next: Project): string[] {
+  if (prev.items === next.items) return []
+  const now = new Map(next.items.map((i) => [i.id, i]))
+  return prev.items.filter((i) => i.kind === 'subs' && i.link && now.get(i.id)?.link === null && now.has(i.link)).map((i) => i.id)
+}
+
 /**
  * Кусок, к которому привязываются субтитры видеокуска v: сам v, пока звук с ним; после «Отделить звук» — звуковой кусок
  * того же файла и отрезка (на звуковой дорожке).
@@ -1359,7 +1413,8 @@ export function sanitizeProject(raw: unknown): Project | null {
             plate: kind === 'text' ? cleanPlate(i.plate, FONTS.map((f) => f.id)) : null,
             shape: kind === 'shape' ? cleanShape(i.shape) : null,
             face: kind === 'media' ? cleanFace(i.face) : null,
-            speed: kind === 'media' ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, num(i.speed, 1))) : 1,
+            // у субтитров темп свой: без него отвязанные субтитры ускоренного видео после открытия проекта растягивались
+            speed: kind === 'media' || kind === 'subs' ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, num(i.speed, 1))) : 1,
             volume: clampGain(num(i.volume, 1)),
             gain: kind === 'media' ? cleanPoints(i.gain) : [],
             link: kind === 'subs' && typeof i.link === 'string' ? i.link : null,
@@ -1413,6 +1468,7 @@ export function sanitizeProject(raw: unknown): Project | null {
       : null
   let p: Project = {
     version: 12,
+    ...(typeof r.app === 'string' && r.app ? { app: r.app.slice(0, 20) } : {}),
     id: str(r.id) || uid('p'),
     name: str(r.name, 'Проект').slice(0, 120) || 'Проект',
     createdAt: str(r.createdAt),

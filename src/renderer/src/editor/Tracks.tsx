@@ -46,8 +46,7 @@ import {
   type Marker,
   type Project,
   type TlWord,
-  type Track
-} from '../../../shared/project'
+  type Track, relinkSubs, subsLoose } from '../../../shared/project'
 import { fmtTime } from '../format'
 import { currentDrag, endDrag, type DragKind } from './dragState'
 
@@ -953,6 +952,16 @@ function Tracks(p: Props): React.JSX.Element {
           const r = attachAudio(pr, it.id)
           if (r.error) say(r.error)
           else p.onCommit(r.p)
+        }
+      })
+    }
+    if (subsLoose(pr, it)) {
+      out.push({
+        label: 'Привязать к звуку',
+        run: () => {
+          const r = relinkSubs(pr, p.selected.includes(it.id) ? p.selected : [it.id])
+          if (r.done.length > 0) p.onCommit(r.p)
+          if (r.error) say(r.error)
         }
       })
     }

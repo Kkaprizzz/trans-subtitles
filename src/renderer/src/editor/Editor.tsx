@@ -11,7 +11,7 @@ import { SAFE_ZONE_UI } from '../../../shared/stylePresets'
 import type { ShapeKind } from '../../../shared/shape'
 import type { DragKind } from './dragState'
 import type { DlTask } from '../../../shared/download'
-import type { BannerEntry } from '../../../shared/types'
+import type { OpenProgress, BannerEntry } from '../../../shared/types'
 import type { Plate } from '../../../shared/plate'
 import type { EffectType } from '../../../shared/effects'
 import { clipsFromSource, clipsSource, shownItems, sourceWords } from '../../../shared/clipsSource'
@@ -44,6 +44,9 @@ import {
   splitAt,
   splitProblem,
   subsTargets,
+  lostLinks,
+  relinkSubs,
+  subsLoose,
   subtitleLayers,
   timelineWordRefs,
   videoTracks,
@@ -65,6 +68,7 @@ import { duckLine, levelLine, speechCandidates, speechSpans, unrolledSound } fro
 import { applyCuts, type Cut } from '../../../shared/pauses'
 import Inspector, { RightTabCtx, type RightTab } from './Inspector'
 import ClipsPanel from './ClipsPanel'
+import EditorSkeleton from './EditorSkeleton'
 import MediaPanel, { type LeftTab } from './MediaPanel'
 import FaceDialog from './FaceDialog'
 import DownloadDialog from './DownloadDialog'
@@ -141,6 +145,8 @@ interface Props {
   projectId: string
   onClose(): void
   onError(msg: string | null): void
+  /** сообщение с делом: снизу появляется подсказка с кнопкой */
+  onNotice(n: { text: string; action?: { label: string; run(): void } } | null): void
   commands: React.MutableRefObject<EditorCommands | null>
   onState(s: EditorState): void
   /** окно поверх (меню, настройки) — горячие клавиши редактора молчат */
@@ -224,6 +230,8 @@ export default function Editor(p: Props): React.JSX.Element {
   const openedClip = openClip ? mainProject.clips.find((c) => c.id === openClip.id) : undefined
   const project = useMemo(() => (openClip && openedClip ? clipView(mainProject, openedClip, openedClip.seq ?? openClip.draft) : mainProject), [mainProject, openedClip, openClip])
   const [loaded, setLoaded] = useState(false)
+  /** что сейчас делается при открытии проекта (скелетон) */
+  const [opening, setOpening] = useState<OpenProgress | null>(null)
   const [missing, setMissing] = useState<Set<string>>(new Set())
   const [time, setTime] = useState(0)
   // просмотр файла из «Медиа»/«Баннеры» в главном окне: проект и таймлайн не трогаются, любое действие с таймлайном закрывает
@@ -474,6 +482,9 @@ export default function Editor(p: Props): React.JSX.Element {
   openRef.current = openClip
 
   const commit = useCallback((next: Project, key?: string) => {
+    // субтитры сдвинули или подрезали отдельно от звука: связь рвётся, но не молча
+    const lost = key === 'unlink' ? [] : lostLinks(projectRef.current, next)
+    if (lost.length > 0) p.onNotice({ text: 'Субтитры отвязаны от звука', action: { label: 'Вернуть', run: () => relinkRef.current(lost) } })
     // рамка клипа, у которого видео убрали с таймлайна, запоминает своё место и остаётся серой
     const open = openRef.current
     if (open) {
@@ -485,6 +496,14 @@ export default function Editor(p: Props): React.JSX.Element {
     }
     setViewing((v) => (v ? null : v))
   }, [])
+  /** Субтитры снова встают под свой звук и едут за ним. */
+  const relinkRef = useRef<(ids: string[]) => void>(() => {})
+  relinkRef.current = (ids) => {
+    const r = relinkSubs(projectRef.current, ids)
+    if (r.done.length > 0) commit(r.p)
+    if (r.error) p.onError(r.error)
+    p.onNotice(null)
+  }
   /** Правка самого проекта (рамки, тексты клипов), даже когда открыт клип. */
   const commitMain = useCallback((next: Project, key?: string) => {
     dispatch({ type: 'commit', words: rememberPlaces(mainRef.current, next), key, now: Date.now() })
@@ -559,6 +578,7 @@ export default function Editor(p: Props): React.JSX.Element {
   }, [previewKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const selectedWordRef = wordSel >= 0 && tlWords[wordSel] ? { itemId: tlWords[wordSel].itemId, idx: tlWords[wordSel].idx } : null
   // панель слов и стиля: после щелчка по слову или когда выделен кусок субтитров
+  const looseSubs = project.items.filter((i) => selected.includes(i.id) && subsLoose(project, i)).map((i) => i.id)
   const subsSelected = selected.some((id) => project.items.find((i) => i.id === id)?.kind === 'subs')
 
   // Шрифт грузится лениво: ждём его и перерисовываем подписи (от шрифта зависит и перенос строк).
@@ -590,9 +610,13 @@ export default function Editor(p: Props): React.JSX.Element {
   // --- загрузка ---
   useEffect(() => {
     let alive = true
+    const off = window.api.onOpenProgress((e) => {
+      if (e.id === p.projectId) setOpening(e)
+    })
     window.api.openProject(p.projectId).then(
       (r) => {
         if (!alive) return
+        if (r.notes.length) p.onNotice({ text: r.notes.join('. ') })
         dispatch({ type: 'reset', words: r.project })
         setMissing(new Set(r.missing))
         setLoaded(true)
@@ -605,6 +629,7 @@ export default function Editor(p: Props): React.JSX.Element {
     )
     return () => {
       alive = false
+      off()
     }
   }, [p.projectId]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1883,11 +1908,12 @@ export default function Editor(p: Props): React.JSX.Element {
 
   const asrLabel = asrBusy || clipsBusy ? `${progress?.label ?? (clipsBusy ? 'Нарезка: готовлю' : 'Субтитры: готовлю')}${progress?.stage === 'asr' ? ` — ${Math.round(progress.value * 100)}%` : ''}` : null
   const status = saveError ? `Не сохранено: ${saveError}` : asrLabel ?? (exporting && progress ? progress.label : savedNote)
-  const stateKey = [clipCount, asrBusy, clipsBusy, mainProject.name, hist.past.length > 0, hist.future.length > 0, selected.length > 0, project.items.length > 0, duration, status, !!saveError].join('|')
+  const title = loaded ? mainProject.name : (opening?.name ?? '')
+  const stateKey = [title, clipCount, asrBusy, clipsBusy, hist.past.length > 0, hist.future.length > 0, selected.length > 0, project.items.length > 0, duration, status, !!saveError].join('|')
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
     p.onState({
-      name: mainProject.name,
+      name: title,
       canUndo: hist.past.length > 0,
       canRedo: hist.future.length > 0,
       hasSel: selected.length > 0,
@@ -1901,28 +1927,27 @@ export default function Editor(p: Props): React.JSX.Element {
     })
   }, [stateKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!loaded) return <main className="editor loading">Открываю проект…</main>
-
   const areas = gridAreas(layout)
+  const gridStyle = {
+    '--mw': `${layout.mw}px`,
+    '--iw': `${layout.iw}px`,
+    '--th': `${layout.th}px`,
+    '--g-media': areas.media,
+    '--g-player': areas.player,
+    '--g-insp': areas.insp,
+    '--g-tl': areas.tl,
+    '--g-sh': areas.sh,
+    '--g-sv1': areas.sv1,
+    '--g-sv1b': areas.sv1b,
+    '--g-sv2': areas.sv2,
+    '--g-sv2b': areas.sv2b
+  } as React.CSSProperties
+  if (!loaded) return <EditorSkeleton style={gridStyle} step={opening} />
+
   return (
     <main
       className={`editor${resizing || panelDrag ? ' resizing' : ''}${panelDrag ? ' moving' : ''}`}
-      style={
-        {
-          '--mw': `${layout.mw}px`,
-          '--iw': `${layout.iw}px`,
-          '--th': `${layout.th}px`,
-          '--g-media': areas.media,
-          '--g-player': areas.player,
-          '--g-insp': areas.insp,
-          '--g-tl': areas.tl,
-          '--g-sh': areas.sh,
-          '--g-sv1': areas.sv1,
-          '--g-sv1b': areas.sv1b,
-          '--g-sv2': areas.sv2,
-          '--g-sv2b': areas.sv2b
-        } as React.CSSProperties
-      }
+      style={gridStyle}
       onPointerDown={onGripDown}
     >
       {splitter('mw', 'sv1')}
@@ -2031,6 +2056,7 @@ export default function Editor(p: Props): React.JSX.Element {
       {(subsSel || subsSelected) && tlWords.length > 0 ? (
         <SubsPanel
           words={tlWords}
+          onRelink={looseSubs.length > 0 ? () => relinkRef.current(looseSubs) : undefined}
           time={time}
           style={style}
           selected={wordSel}

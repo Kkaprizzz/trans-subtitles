@@ -6,8 +6,9 @@ import { app } from 'electron'
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { projectDuration, sanitizeProject, uid, type Project } from '../shared/project'
-import type { ProjectSummary } from '../shared/types'
-import { inspectBroken, removeProjectFile, restoreProjectFile, saveProjectFile } from './projectFiles'
+import { adaptProject, appOf } from '../shared/adapt'
+import type { OpenProgress, ProjectSummary } from '../shared/types'
+import { inspectBroken, keepOriginal, removeProjectFile, restoreProjectFile, saveProjectFile } from './projectFiles'
 
 const dir = (): string => join(app.getPath('userData'), 'projects-v3')
 const SAFE_ID = /^[a-z0-9]{4,40}$/i
@@ -56,6 +57,41 @@ export async function readProject(id: string): Promise<Project> {
   const p = sanitizeProject(JSON.parse(await readFile(fileOf(id), 'utf8')))
   if (!p) throw new Error('Файл проекта повреждён')
   return { ...p, id }
+}
+
+/** Шаг обновления виден хотя бы столько: сам он занимает миллисекунды, и полоска промелькнула бы нечитаемой. */
+const STEP_SHOW = 250
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Открытие в редакторе. Проект из другой версии сначала откладывается рядом нетронутым, потом приводится к этой (adapt.ts)
+ * и сразу записывается, чтобы второй раз этого не делать.
+ */
+export async function openProject(id: string, tell: (e: OpenProgress) => void): Promise<{ project: Project; notes: string[] }> {
+  const file = fileOf(id)
+  const text = await readFile(file, 'utf8')
+  const raw: unknown = JSON.parse(text)
+  const app_ = app.getVersion()
+  const seen = sanitizeProject(raw)
+  if (!seen) {
+    const ver = raw && typeof raw === 'object' ? (raw as { version?: unknown }).version : 0
+    throw new Error(typeof ver === 'number' && ver > 12 ? 'Проект сделан в более новой Бобине: обнови приложение' : 'Файл проекта повреждён')
+  }
+  const head = { id, name: seen.name, canvas: seen.canvas }
+  tell({ ...head, label: 'Читаю проект', value: 0.1 })
+  if (appOf(raw) === app_) return { project: { ...seen, id }, notes: [] }
+  tell({ ...head, label: 'Сохраняю копию старого проекта', value: 0.15 })
+  const kept = await keepOriginal(file, app_, text).then(() => true, () => false)
+  await pause(STEP_SHOW)
+  const r = await adaptProject(raw, app_, async (label, part) => {
+    tell({ ...head, label, value: 0.2 + part * 0.3 })
+    await pause(STEP_SHOW)
+  })
+  if (!r) throw new Error('Файл проекта повреждён')
+  const project = { ...r.project, id }
+  // без копии оригинала поверх него не пишем: проект откроется, а запишется при первой правке
+  if (kept) await saveProjectFile(file, project).catch(() => {})
+  return { project, notes: r.notes }
 }
 
 export async function writeProject(p: Project): Promise<Project> {

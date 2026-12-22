@@ -2,7 +2,8 @@
  * Файлы проектов на диске: запись с запасной копией, поиск битых и восстановление. Без Electron — проверяется тестами.
  * Проект лежит в <id>.json, запасная копия — рядом в <id>.json.bak (целый проект не старше BACKUP_EVERY на момент записи).
  */
-import { readFile, rename, rm, stat } from 'node:fs/promises'
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { inFileQueue, writeText } from './jsonFile.ts'
 
 /** Чаще копию не обновляем: автосохранение идёт после каждой правки. */
@@ -24,6 +25,28 @@ export function saveProjectFile(file: string, value: unknown, every = BACKUP_EVE
     await writeText(file, text)
     // копия пишется из того же целого текста, а не с диска: битый файл в неё не попадёт. Не вышла — сам проект уже сохранён
     if ((await age(backupOf(file))) >= every) await writeText(backupOf(file), text).catch(() => {})
+  })
+}
+
+/** Сколько оригиналов «до обновления» держим на проект. */
+const KEEP_ORIGINALS = 3
+
+/** Оригиналы проекта, отложенные перед приведением к новой версии: <id>.json.before-<версия>, свежие первыми. */
+async function originalsOf(file: string): Promise<string[]> {
+  const pre = `${basename(file)}.before-`
+  const names = (await readdir(dirname(file)).catch(() => [] as string[])).filter((f) => f.startsWith(pre))
+  const list = await Promise.all(names.map(async (f) => ({ f: join(dirname(file), f), t: (await stat(join(dirname(file), f)).catch(() => null))?.mtimeMs ?? 0 })))
+  return list.sort((a, b) => b.t - a.t).map((x) => x.f)
+}
+
+/** Откладывает нетронутый текст проекта рядом перед тем, как привести его к версии app. Уже отложенный для неё не переписывается. */
+export function keepOriginal(file: string, app: string, text: string): Promise<void> {
+  return inFileQueue(file, async () => {
+    const to = `${file}.before-${app.replace(/[^\w.-]/g, '')}`
+    await writeFile(to, text, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'EEXIST') throw e
+    })
+    for (const f of (await originalsOf(file)).filter((x) => x !== to).slice(KEEP_ORIGINALS - 1)) await rm(f, { force: true })
   })
 }
 
@@ -65,6 +88,6 @@ export function restoreProjectFile(file: string, valid: (raw: unknown) => unknow
 
 export function removeProjectFile(file: string): Promise<void> {
   return inFileQueue(file, async () => {
-    for (const f of [file, backupOf(file), `${file}.broken`]) await rm(f, { force: true })
+    for (const f of [file, backupOf(file), `${file}.broken`, ...(await originalsOf(file))]) await rm(f, { force: true })
   })
 }

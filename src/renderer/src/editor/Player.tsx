@@ -23,6 +23,7 @@ import { playbackIdAt, playbackItems } from '../../../shared/loop'
 import { activeAt, itemDur, itemEnd, itemTrackKind, mediaOf, sourceTime, type ClipLook, type Item, type Project, type SubLayer, type TlWord } from '../../../shared/project'
 import { DEFAULT_STYLE, normalizeStyle } from '../../../shared/timeline'
 import EditPop from '../EditPop'
+import { OpenBar } from './EditorSkeleton'
 
 interface Props {
   project: Project
@@ -316,6 +317,8 @@ const BUSY_MAX = 3000
 const IDLE_MS = 8000
 /** кружок загрузки появляется, только если ждём дольше (часы встают сразу) */
 const SPIN_DELAY = 400
+/** проект только открыли: дольше этого заготовку вместо первого кадра не держим */
+const FIRST_MAX = 8000
 /** видео не выдаёт кадров дольше этого времени при идущем воспроизведении — считаем, что декодер завис (после перемотки в длинный файл звук уже идёт, а картинка стоит) */
 const STALL_MS = 1500
 /** только что вышедшему на экран куску даётся столько мс: заранее открытый на миг сообщает «мало данных», пока разгоняется */
@@ -684,6 +687,22 @@ export default function Player(p: Props): React.JSX.Element {
     return () => clearTimeout(h)
   }, [waiting])
 
+  // проект только открыли: пока первый кадр не готов, вместо чёрного прямоугольника — заготовка
+  const [fresh, setFresh] = useState(true)
+  useEffect(() => {
+    const since = performance.now()
+    const h = setInterval(() => {
+      const els = [...pool.current.values()].filter((r) => !!r.src && r.el instanceof HTMLVideoElement && !r.el.error)
+      const waited = performance.now() - since
+      // элементов ещё нет: плеер откроет их в ближайшие кадры, а если показывать нечего — и не откроет
+      const ready = els.length > 0 ? els.some((r) => r.el.readyState >= 2 && !r.el.seeking) : waited > 200
+      if (!ready && waited < FIRST_MAX) return
+      clearInterval(h)
+      setFresh(false)
+    }, 40)
+    return () => clearInterval(h)
+  }, [])
+
   // пока ждём подгрузки, раз в 100 мс перепроверяем готовность (часы стоят, p.time не меняется)
   useEffect(() => {
     if (!waiting) return
@@ -886,6 +905,11 @@ export default function Player(p: Props): React.JSX.Element {
           />
         ))}
         {fadeBlack > 0 && <div className="pl-fade" style={{ opacity: fadeBlack }} />}
+        {fresh && (
+          <div className="pl-opening">
+            <OpenBar label="Загружаю кадр" value={0.95} />
+          </div>
+        )}
         {waiting && spin && <div className="pl-wait" role="status" aria-label="Загрузка" />}
         {p.safeZone && canvas.h > canvas.w && (
           <div className="pl-safe" style={{ left: `${SAFE_ZONE.left}%`, right: `${SAFE_ZONE.right}%`, top: `${SAFE_ZONE.top}%`, bottom: `${SAFE_ZONE.bottom}%` }} aria-hidden="true" />
