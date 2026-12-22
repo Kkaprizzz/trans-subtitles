@@ -198,7 +198,7 @@ function StepButton({ dir, onStep, disabled }: { dir: 1 | -1; onStep(dir: 1 | -1
       className="btn icon tp-step"
       disabled={disabled}
       aria-label={dir < 0 ? 'На кадр назад' : 'На кадр вперёд'}
-      title={dir < 0 ? 'На кадр назад (←)' : 'На кадр вперёд (→)'}
+      title={dir < 0 ? 'На кадр назад (← или Б)' : 'На кадр вперёд (→ или Ю)'}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.currentTarget.setPointerCapture(e.pointerId)

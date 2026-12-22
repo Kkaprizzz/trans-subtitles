@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { assertNotSource, writeOutput } from './safeOutput.ts'
 
 const temp = async (t) => {
@@ -17,7 +17,7 @@ test('экспорт поверх исходника запрещён, в том
   await writeFile(src, 'исходник')
   const media = [{ path: src, name: 'видео.mp4' }]
   await assert.rejects(assertNotSource(src, media), /видео\.mp4.*исходник/)
-  await assert.rejects(assertNotSource(`${d}/../${d.split('/').pop()}/видео.mp4`, media), /исходник/)
+  await assert.rejects(assertNotSource(`${d}/../${basename(d)}/видео.mp4`, media), /исходник/)
   await symlink(src, join(d, 'ссылка.mp4'))
   await assert.rejects(assertNotSource(join(d, 'ссылка.mp4'), media), /исходник/)
   await assertNotSource(join(d, 'новое.mp4'), media)

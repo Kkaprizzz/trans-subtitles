@@ -1093,6 +1093,12 @@ export default function Editor(p: Props): React.JSX.Element {
         if (e.shiftKey) seek(time + dir)
         else if (viewingRef.current) viewCtl.current?.step(dir)
         else stepBy(dir)
+      } else if (!ctrl && !e.altKey && (e.code === 'Comma' || e.code === 'Period')) {
+        // Б и Ю (< и >): только кадр, с Shift и без — на английской раскладке < и > набираются с ним
+        e.preventDefault()
+        const dir = e.code === 'Comma' ? -1 : 1
+        if (viewingRef.current) viewCtl.current?.step(dir)
+        else stepBy(dir)
       } else if (e.code === 'Home') seek(0)
       else if (e.code === 'End') seek(duration)
       else if (ctrl && (e.code === 'Equal' || e.code === 'NumpadAdd')) {
