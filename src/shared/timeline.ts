@@ -154,7 +154,9 @@ export function buildPhrases(
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     const gap = i > 0 ? w.start - words[i - 1].end : 0
-    if (cur && (cur.last - cur.first + 1 >= limit || gap > style.pauseBreak)) {
+    // кусок субтитров кончился, дальше дырка: следующее слово — уже другая фраза, иначе текст висел бы над пустым местом
+    const apart = i > 0 && w.until !== words[i - 1].until
+    if (cur && (cur.last - cur.first + 1 >= limit || gap > style.pauseBreak || apart)) {
       out.push(cur)
       cur = null
     }
@@ -236,7 +238,8 @@ export function captionAt(
   const pi = findPhrase(phrases, t)
   if (pi < 0) return null
   const ph = phrases[pi]
-  if (t > ph.end + style.hold) return null
+  // после конца фразы подпись держится hold секунд, но не за краем своего куска субтитров
+  if (t > ph.end + style.hold || t >= (words[ph.last].until ?? Infinity) - 1e-6) return null
 
   // последнее слово фразы, начавшееся не позже t
   let k = ph.first

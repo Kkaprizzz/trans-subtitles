@@ -48,7 +48,7 @@ export default function AssLayer(p: Props): React.JSX.Element {
   const ready = useRef(false)
   const timeRef = useRef(p.time)
   timeRef.current = p.time
-  const words = useMemo(() => p.layer.words.map((w) => ({ id: w.id, text: w.text, start: w.start, end: w.end })), [p.layer])
+  const words = useMemo(() => p.layer.words.map((w) => ({ id: w.id, text: w.text, start: w.start, end: w.end, until: w.until })), [p.layer])
   const phrases = useMemo(() => buildPhrases(words, p.style), [words, p.style])
   const [layouts, setLayouts] = useState<Array<PhraseLayout | null>>([])
   // окно вокруг текущего момента: ASS и раскладка только для него (часовой подкаст целиком — десятки МБ событий)

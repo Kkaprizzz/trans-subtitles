@@ -964,7 +964,15 @@ function wordsOfPass(p: Project, it: Item): TlWord[] {
 
 /** Слова одного слоя (дорожки): по порядку, без наложений друг на друга. */
 function layerWords(p: Project, items: Item[]): TlWord[] {
-  const out = items.flatMap((it) => wordsOfItem(p, it)).sort((a, b) => a.start - b.start)
+  // край, за которым субтитров нет: куски впритык — одна цепочка, подпись на их стыке не мигает
+  const until = new Map<string, number>()
+  const row = [...items].sort((a, b) => b.start - a.start)
+  row.forEach((it, k) => {
+    const next = row[k - 1]
+    const end = itemEnd(it)
+    until.set(it.id, next && next.start - end <= 0.05 ? Math.max(end, until.get(next.id) as number) : end)
+  })
+  const out = items.flatMap((it) => wordsOfItem(p, it).map((w) => ({ ...w, until: until.get(it.id) }))).sort((a, b) => a.start - b.start)
   for (let i = 1; i < out.length; i++) if (out[i].start < out[i - 1].end) out[i - 1].end = Math.max(out[i - 1].start + 0.02, out[i].start)
   return out.map((w, id) => ({ ...w, id }))
 }

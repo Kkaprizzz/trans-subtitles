@@ -259,7 +259,7 @@ async function renderCore(project: Project, o: Core, outPath: string, emit: (e: 
       emit({ stage: 'render', value: (k / layers.length) * subsPre, label: `${prefix}Субтитры${layers.length > 1 ? `: слой ${k + 1} из ${layers.length}` : ''}` })
       // время событий — время таймлайна: libass рисует их прямо на собранном кадре
       await writeAssLayer(
-        { words: l.words.map((w, id) => ({ id, text: w.text, start: w.start, end: w.end })), style: o.style, W: o.W, H: o.H, fps: o.fps, duration: l.end },
+        { words: l.words.map((w, id) => ({ id, text: w.text, start: w.start, end: w.end, until: w.until })), style: o.style, W: o.W, H: o.H, fps: o.fps, duration: l.end },
         file,
         font ?? builtinAssFont(o.style)
       )

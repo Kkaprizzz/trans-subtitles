@@ -13,6 +13,8 @@ export interface Word {
   /** секунды от начала файла */
   start: number
   end: number
+  /** слово на экране не дольше этой секунды: край куска субтитров, за которым пусто (только у слов таймлайна) */
+  until?: number
 }
 
 export interface MediaInfo {
