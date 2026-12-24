@@ -8,6 +8,18 @@
   background: var(--bg);
 }
 
+/* проект под режимом «Телефон»: смонтирован и держит раскладку, но не виден и не ловит фокус */
+.app-body,
+.app-under {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.app-under {
+  visibility: hidden;
+}
+
 .btn.ghost {
   background: transparent;
 }
@@ -17,10 +29,11 @@
 .btn.small {
   height: 26px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .btn.icon.small {
   width: 26px;
+  padding: 0;
 }
 .warn {
   color: var(--err);
@@ -35,7 +48,7 @@ input[type='number'],
 textarea {
   height: 30px;
   padding: 0 10px;
-  font: 400 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid transparent;
@@ -97,7 +110,7 @@ textarea {
   left: 50%;
   transform: translateX(-50%);
   max-width: 34vw;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -106,7 +119,7 @@ textarea {
 .app-status {
   max-width: 320px;
   margin-right: 8px;
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -150,7 +163,7 @@ textarea {
 .mb-top {
   height: 28px;
   padding: 0 10px;
-  font: 500 13px var(--font-ui);
+  font: 600 13px var(--font-ui);
   color: var(--ink-2);
   background: transparent;
   border: 0;
@@ -182,7 +195,7 @@ textarea {
   width: 100%;
   height: 30px;
   padding: 0 10px;
-  font: 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   text-align: left;
   background: transparent;
@@ -201,7 +214,7 @@ textarea {
   cursor: default;
 }
 .mb-key {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .mb-sep {
@@ -232,7 +245,7 @@ textarea {
 .start-head h1 {
   margin: 0;
   font-size: 20px;
-  font-weight: 600;
+  font-weight: 700;
 }
 .start-list {
   overflow-y: auto;
@@ -251,7 +264,7 @@ textarea {
 }
 .start-row.head {
   cursor: default;
-  font-size: 12px;
+  font-size: 13px;
 }
 .start-row:not(.head):hover {
   background: var(--panel-2);
@@ -275,7 +288,7 @@ textarea {
 }
 .start-name {
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -423,7 +436,7 @@ textarea {
   border: 2px dashed var(--line);
   border-radius: var(--radius-lg);
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 700;
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
 }
 .panel-drop.src {
@@ -440,7 +453,7 @@ textarea {
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--accent-ink, #000);
-  font-weight: 600;
+  font-weight: 700;
   pointer-events: none;
 }
 .editor.moving,
@@ -461,8 +474,8 @@ textarea {
   display: flex;
   align-items: center;
   padding: 0 14px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--ink-2);
   user-select: none;
 }
@@ -477,7 +490,7 @@ textarea {
   justify-content: space-between;
   height: 40px;
   padding: 0 10px 0 14px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ink);
   flex: none;
 }
@@ -520,7 +533,7 @@ textarea {
   background: transparent;
   border: 0;
   border-radius: var(--radius);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.1;
   cursor: pointer;
 }
@@ -552,7 +565,7 @@ textarea {
 .media-list .empty {
   padding: 12px 6px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .media-row {
   position: relative;
@@ -580,6 +593,7 @@ textarea {
   vertical-align: -1px;
 }
 .media-relink {
+  padding-inline: 8px;
   white-space: nowrap;
   justify-self: start;
   margin-top: 4px;
@@ -607,7 +621,7 @@ textarea {
   position: absolute;
   right: 3px;
   bottom: 3px;
-  font-size: 10px;
+  font-size: 11px;
   color: #fff;
   background: rgba(0, 0, 0, 0.6);
   padding: 0 4px;
@@ -618,7 +632,7 @@ textarea {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .media-name {
   white-space: nowrap;
@@ -626,7 +640,7 @@ textarea {
   text-overflow: ellipsis;
 }
 .media-meta .dim {
-  font-size: 11px;
+  font-size: 12px;
 }
 .media-x {
   position: absolute;
@@ -721,7 +735,7 @@ textarea {
 }
 .tp-info {
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
 }
 @container (max-width: 560px) {
   .tp-info {
@@ -784,7 +798,7 @@ textarea {
   transform: translateX(-50%);
   margin-bottom: 2px;
   padding: 2px 6px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink);
   background: var(--panel-3);
   border: 1px solid var(--line-2);
@@ -818,7 +832,7 @@ textarea {
   display: flex;
 }
 .tp-vol-n {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-2);
 }
 .tp-vol-track {
@@ -886,7 +900,7 @@ textarea {
   gap: 6px 8px;
   margin: 0;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: 13px;
   background: var(--panel-sunk);
   border-radius: var(--radius);
 }
@@ -992,8 +1006,8 @@ textarea {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .tr-name {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   white-space: nowrap;
 }
 .tr-head-top {
@@ -1004,7 +1018,7 @@ textarea {
 }
 /* громкость дорожки в месте курсора */
 .tr-vol {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .tr-head.sel .tr-vol {
@@ -1019,7 +1033,7 @@ textarea {
   position: absolute;
   z-index: 6;
   padding: 2px 7px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink);
   background: var(--panel-3);
   border: 1px solid var(--line-2);
@@ -1053,7 +1067,7 @@ textarea {
 }
 .tr-head.locked .tr-name::after {
   content: ' · закреплена';
-  font-weight: 400;
+  font-weight: 500;
   color: var(--ink-3);
 }
 .tr-body {
@@ -1191,7 +1205,7 @@ textarea {
 .tr-label {
   position: relative;
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1275,7 +1289,7 @@ textarea {
   padding: 4px 8px;
   min-width: 0;
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.25;
 }
 .tr-drop-prev.narrow .tr-dp-text {
@@ -1289,11 +1303,11 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 700;
 }
 .tr-dp-time {
   color: var(--ink-2);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .tr-snap {
@@ -1415,7 +1429,7 @@ textarea {
 .toast {
   max-width: 640px;
   padding: 10px 14px;
-  font: 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid var(--line-2);
@@ -1445,7 +1459,7 @@ textarea {
 .set-nav button {
   height: 32px;
   padding: 0 12px;
-  font: 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink-2);
   text-align: left;
   background: transparent;
@@ -1471,8 +1485,8 @@ textarea {
 }
 .set-h {
   margin: 6px 0 0;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   color: var(--ink-3);
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -1491,7 +1505,7 @@ textarea {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
 }
 .keys {
   max-height: 64vh;
@@ -1514,7 +1528,7 @@ textarea {
 }
 .keys-row dt {
   color: var(--ink);
-  font-size: 12px;
+  font-size: 13px;
 }
 .keys-row dd {
   margin: 0;
@@ -1522,7 +1536,7 @@ textarea {
 }
 .about-name {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* --- дорожка субтитров --- */
@@ -1576,7 +1590,7 @@ textarea {
   top: -1px;
   max-width: 160px;
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   color: var(--ink);
   background: rgba(0, 0, 0, 0.55);
@@ -1620,7 +1634,7 @@ textarea {
 .marker-del {
   margin-left: auto;
   padding: 3px 8px;
-  font: 12px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--err);
   background: transparent;
   border: 0;
@@ -1652,7 +1666,7 @@ textarea {
   width: 100%;
   height: 30px;
   padding: 0 10px;
-  font: 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: transparent;
   border: 0;
@@ -1668,7 +1682,7 @@ textarea {
   display: grid;
   gap: 8px;
   padding: 10px 12px;
-  font-size: 12px;
+  font-size: 13px;
   background: var(--panel-sunk);
   border-radius: var(--radius);
 }
@@ -1705,7 +1719,7 @@ textarea {
   text-overflow: ellipsis;
 }
 .mk-track {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* --- рамки клипов («Нарезка») --- */
@@ -1719,7 +1733,7 @@ textarea {
   cursor: default;
 }
 .tr-count {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .tr-clip {
@@ -1772,7 +1786,7 @@ textarea {
 .tr-clip-label {
   position: relative;
   padding: 0 10px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1794,7 +1808,7 @@ textarea {
   background: var(--panel-2);
   color: var(--ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
@@ -1806,14 +1820,14 @@ textarea {
   gap: 10px;
   padding: 0 12px;
   height: 32px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   background: var(--panel-2);
   border-bottom: 1px solid var(--line);
 }
 .tl-crumb b {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 700;
 }
 .tl-crumb .sep {
   color: var(--ink-3);
@@ -1825,7 +1839,7 @@ textarea {
 .insp-col {
   display: grid;
   gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .insp-col > span {
   color: var(--ink-2);
@@ -1858,7 +1872,7 @@ textarea {
   flex: 1;
   padding: 6px 8px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   background: transparent;
   border: 0;
@@ -2027,7 +2041,7 @@ textarea {
   min-width: 40px;
   padding: 5px 8px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   background: var(--panel-2);
   border: 0;
@@ -2049,7 +2063,7 @@ textarea {
 }
 .ctx-key {
   margin-left: 18px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -2095,10 +2109,10 @@ textarea {
 .fx-meta {
   display: grid;
   gap: 2px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .fx-name {
-  font-weight: 600;
+  font-weight: 700;
   font-size: 13px;
 }
 /* тяга карточки эффекта над куском */
@@ -2111,10 +2125,10 @@ textarea {
   display: none;
 }
 .fx-title {
-  font-size: 12px;
+  font-size: 13px;
 }
 .fx-val {
-  font-size: 11px;
+  font-size: 12px;
   text-align: right;
   color: var(--ink-2);
 }
@@ -2134,7 +2148,7 @@ textarea {
   color: var(--ink);
 }
 .fx-none {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* рамка выделенного куска в предпросмотре: положение и масштаб мышью */
@@ -2178,7 +2192,7 @@ textarea {
   grid-template-columns: 92px 1fr 46px;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 .fx-param input[type='range'] {
@@ -2268,7 +2282,7 @@ textarea {
 .fx-choice .seg button {
   min-width: 0;
   padding: 5px 2px;
-  font-size: 11px;
+  font-size: 12px;
 }
 /* длинные названия форм раскрытия — по две в ряд, без переноса внутри кнопки */
 .fx-choice .seg.two {
@@ -2287,7 +2301,7 @@ textarea {
 }
 .fx-group {
   margin: 10px 2px 2px;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--ink-3);
@@ -2423,7 +2437,7 @@ textarea {
   gap: 8px;
   max-width: calc(100% - 40px);
   padding: 4px 6px 4px 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   background: var(--panel-2);
   border-radius: var(--radius);
@@ -2507,7 +2521,7 @@ textarea {
 .insp-tabs button {
   padding: 8px 8px 9px;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   background: none;
   border: 0;
@@ -2529,7 +2543,7 @@ textarea {
 }
 .insp-sub {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .fld-pair {
@@ -2547,7 +2561,7 @@ textarea {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 .fld.wide {
@@ -2587,7 +2601,7 @@ textarea {
   width: 100%;
   min-width: 0;
   padding: 4px 0;
-  font-size: 12px;
+  font-size: 13px;
   text-align: right;
   color: var(--ink);
   background: transparent;
@@ -2598,7 +2612,7 @@ textarea {
 .fld-num i {
   margin-left: 3px;
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .fld-range {
@@ -2652,12 +2666,12 @@ textarea {
   cursor: pointer;
 }
 .fxr-main .fx-title {
-  font-weight: 600;
+  font-weight: 700;
 }
 .fxr-sum {
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2672,7 +2686,7 @@ textarea {
 }
 .fx-none {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
 }
 .btn.ghost.on {
   color: var(--accent);
@@ -2683,7 +2697,7 @@ textarea {
 .fxr-head .fx-del {
   width: 22px;
   height: 22px;
-  font-size: 12px;
+  font-size: 13px;
   flex: none;
 }
 .fxr.off .fx-eye {
@@ -2704,7 +2718,7 @@ textarea {
   color: var(--ink);
 }
 .fd-meta {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-3);
 }
 .face-modal .modal-actions {
@@ -2769,6 +2783,22 @@ textarea {
   display: flex;
   gap: 6px;
 }
+.pane-btns .btn {
+  white-space: nowrap;
+}
+/* узкая панель: название вкладки уже подписано слева, место нужнее кнопкам */
+@container mbody (max-width: 260px) {
+  .pane-head:has(.pane-btns) > span:first-child {
+    display: none;
+  }
+  .pane-btns {
+    flex: 1;
+    gap: 4px;
+  }
+  .pane-btns .btn:last-child {
+    margin-left: auto;
+  }
+}
 .dl-modal {
   width: 560px;
 }
@@ -2807,7 +2837,7 @@ textarea {
   background: var(--panel-sunk);
   border-radius: var(--radius);
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13px;
 }
 .dl-thumb img {
   width: 100%;
@@ -2821,7 +2851,7 @@ textarea {
   min-width: 0;
 }
 .dl-title {
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.3;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -2855,7 +2885,7 @@ textarea {
   background: var(--accent-soft);
 }
 .dl-fmt-label {
-  font-weight: 600;
+  font-weight: 700;
 }
 .dl-fmt-size {
   text-align: right;
@@ -2946,7 +2976,7 @@ textarea {
   line-height: 1.1;
 }
 .preset-name {
-  font-size: 11px;
+  font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2997,7 +3027,7 @@ textarea {
 .audio-ends {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* --- переходы --- */
@@ -3104,7 +3134,7 @@ textarea {
 }
 .yt-drop p {
   margin: 6px 10px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
 }
 .yt-drop .yt-hint {
@@ -3150,7 +3180,7 @@ textarea {
 .pub-acct i {
   display: grid;
   place-items: center;
-  font: 600 11px var(--font-ui);
+  font: 700 12px var(--font-ui);
   font-style: normal;
   color: var(--accent-ink);
   background: var(--accent);
@@ -3192,7 +3222,7 @@ textarea {
   border-radius: var(--radius);
 }
 .pub-batch-t {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-3);
 }
 .pub-batch-row {
@@ -3204,7 +3234,7 @@ textarea {
 .pub input[type='datetime-local'] {
   height: 30px;
   padding: 0 8px;
-  font: 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid transparent;
@@ -3231,7 +3261,7 @@ textarea {
   min-width: 0;
 }
 .pub-name {
-  font-weight: 600;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3249,7 +3279,7 @@ textarea {
   padding: 6px 8px;
   height: auto;
   resize: vertical;
-  font: 13px/1.4 var(--font-ui);
+  font: 500 13px/1.4 var(--font-ui);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid transparent;
@@ -3261,7 +3291,7 @@ textarea {
 .pub .insp-row > .mono {
   min-width: 46px;
   text-align: right;
-  font-size: 11px;
+  font-size: 12px;
 }
 .pub-accts {
   grid-column: 2 / 4;
@@ -3272,7 +3302,7 @@ textarea {
 .pub-acct {
   height: 30px;
   padding: 0 12px 0 4px;
-  font: 500 13px var(--font-ui);
+  font: 600 13px var(--font-ui);
   color: var(--ink-2);
   background: var(--panel-2);
   border: 1px solid transparent;
@@ -3313,7 +3343,7 @@ textarea {
   list-style: none;
   display: grid;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 13px;
   background: var(--panel-sunk);
   border-radius: var(--radius);
 }
@@ -3364,7 +3394,7 @@ textarea {
   list-style: none;
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
   border-top: 1px solid var(--line);
 }
 .pub-bad li {
@@ -3389,7 +3419,7 @@ textarea {
   flex: 1;
   min-width: 0;
   text-align: right;
-  font-size: 12px;
+  font-size: 13px;
 }
 @media (prefers-reduced-motion: reduce) {
   .pub-acct {
@@ -3427,7 +3457,7 @@ textarea {
   list-style: none;
   display: grid;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .exp-failed li {
   display: flex;
@@ -3462,8 +3492,8 @@ textarea {
 .rt-switch button {
   padding: 3px 9px;
   font: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--ink-3);
   background: none;
   border: 0;
@@ -3527,7 +3557,7 @@ textarea {
 }
 .cl-n {
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 .cl-title {
@@ -3536,7 +3566,7 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink);
 }
 .cl-title.empty {
@@ -3544,7 +3574,7 @@ textarea {
 }
 .cl-len {
   flex: none;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-2);
 }
 /* оценка ИИ: просто число; сильные (7+) — ярче, без цвета и рамок */
@@ -3552,7 +3582,7 @@ textarea {
   flex: none;
   min-width: 14px;
   text-align: right;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3, var(--ink-2));
   opacity: 0.7;
 }
@@ -3615,7 +3645,7 @@ textarea {
   padding: 4px;
   border-radius: 9px;
   background: rgba(21, 21, 23, 0.86);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .pl-tools .btn.on {
@@ -3666,7 +3696,7 @@ textarea {
   background: var(--panel-3);
   box-shadow: var(--shadow);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
   pointer-events: none;
   visibility: hidden;
@@ -3761,7 +3791,7 @@ textarea {
   text-align: center;
 }
 .open-label {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -3831,7 +3861,7 @@ textarea {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   border-bottom: 1px solid var(--line);
   flex: none;

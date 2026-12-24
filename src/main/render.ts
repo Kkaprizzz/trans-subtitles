@@ -7,7 +7,7 @@
  *    а подменой вьюпорта через Emulation.setDeviceMetricsOverride;
  *  - второе offscreen-окно после destroy() не грузит страницу, поэтому окно одно на всё приложение.
  */
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, type WebContents } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Plate } from '../shared/plate'
@@ -56,12 +56,21 @@ export function disposeRenderWindow(): void {
   win = null
 }
 
-async function loadRenderPage(w: BrowserWindow): Promise<void> {
+async function loadRenderPage(w: BrowserWindow, page = 'render.html'): Promise<void> {
   const dev = process.env['ELECTRON_RENDERER_URL']
-  if (dev) await w.loadURL(`${dev}/render.html`)
-  else await w.loadFile(join(__dirname, '../renderer/render.html'))
+  if (dev) await w.loadURL(`${dev}/${page}`)
+  else await w.loadFile(join(__dirname, `../renderer/${page}`))
 }
 
+/** Своя страница в том же скрытом окне (режим «Телефон»): вьюпорт w×h пикселей. Очередь общая. */
+export function withRenderPage<T>(page: string, view: { w: number; h: number }, fn: (wc: WebContents) => Promise<T>): Promise<T> {
+  return exclusive(async () => {
+    const w = getWindow()
+    await loadRenderPage(w, page)
+    await w.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: view.w, height: view.h, deviceScaleFactor: 1, mobile: false })
+    return fn(w.webContents)
+  })
+}
 
 /** Раскладка всех фраз подписи в кадре W×H (для генератора ASS). */
 export function captionPageLayout(words: Word[], style: SubtitleStyle, W: number, H: number): Promise<PhraseLayout[]> {

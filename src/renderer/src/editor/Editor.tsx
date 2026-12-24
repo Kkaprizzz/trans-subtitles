@@ -93,6 +93,10 @@ export interface EditorCommands {
   /** скачать по ссылке: открыть окно */
   download(): void
   exportVideo(): void
+  /** остановить плеер: поверх открывается другой режим */
+  pause(): void
+  /** положить готовый файл в «Медиа», на таймлайн не ставить */
+  addInfo(info: MediaInfo): void
   close(): Promise<void>
   undo(): void
   redo(): void
@@ -157,6 +161,8 @@ interface Props {
   onOpenSettings(section: SettingsSection): void
   /** открыть окно публикации на YouTube */
   onOpenPublish(): void
+  /** открыть режим «Телефон» */
+  onOpenPhone(): void
 }
 
 /** Раскладка панелей (размеры, места, покрытие таймлайна) запоминается между запусками. */
@@ -1924,6 +1930,11 @@ export default function Editor(p: Props): React.JSX.Element {
         setExportOpen(true)
       }
     },
+    pause: () => {
+      setPlaying(false)
+      setViewing(null)
+    },
+    addInfo: (info) => addFiles([info], false),
     close: back,
     undo,
     redo,
@@ -2021,6 +2032,7 @@ export default function Editor(p: Props): React.JSX.Element {
         usedIds={usedIds}
         onImport={() => void importFiles()}
         onDownload={() => setDlOpen(true)}
+        onPhone={p.onOpenPhone}
         downloads={downloads.filter((t) => t.projectKey === project.id)}
         dlThumbs={dlThumbs}
         onDlCancel={(id) => void window.api.dlCancel(id)}

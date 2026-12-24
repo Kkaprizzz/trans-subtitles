@@ -7,8 +7,8 @@
   --panel-3: #323237;
   --panel-sunk: #151517;
   --ink: #ededf0;
-  --ink-2: #a3a3ab;
-  --ink-3: #6b6b73;
+  --ink-2: #bcbcc4;
+  --ink-3: #8e8e98;
   --line: #2a2a2f;
   --line-2: #38383e;
   --accent: #1fc8d6;
@@ -29,8 +29,7 @@
   --ease: cubic-bezier(0.22, 0.8, 0.2, 1);
   --t-fast: 150ms;
 
-  --font-ui: 'Commissioner Variable', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-ui: 'IBM Plex Sans Variable', system-ui, sans-serif;
 }
 
 * {
@@ -47,13 +46,21 @@ body,
 body {
   background: var(--bg);
   color: var(--ink);
-  font: 400 13px/1.4 var(--font-ui);
+  font: 500 13px/1.4 var(--font-ui);
   -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
+/* сам браузер ставит полям и кнопкам Arial */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-weight: inherit;
+}
+
 .mono {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .dim {
@@ -82,7 +89,7 @@ body {
 select {
   height: 30px;
   padding: 0 12px;
-  font: 500 13px var(--font-ui);
+  font: 600 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-2);
   border: 1px solid transparent;
@@ -113,7 +120,7 @@ select:hover:not(:disabled) {
 .btn.primary {
   background: var(--accent);
   color: var(--accent-ink);
-  font-weight: 600;
+  font-weight: 700;
 }
 .btn.primary:hover:not(:disabled) {
   background: var(--accent-2);
@@ -206,7 +213,7 @@ textarea:focus-visible {
 }
 .tabs button {
   flex: 1;
-  font: 500 13px var(--font-ui);
+  font: 600 13px var(--font-ui);
   color: var(--ink-2);
   background: transparent;
   border: 0;
@@ -219,7 +226,7 @@ textarea:focus-visible {
 }
 .tabs button.on {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 700;
   border-bottom-color: var(--accent);
 }
 
@@ -247,7 +254,7 @@ textarea:focus-visible {
 .row input[type='number'] {
   height: 28px;
   padding: 0 8px;
-  font: 400 13px var(--font-mono);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-sunk);
   border: 1px solid var(--line);
@@ -293,7 +300,7 @@ textarea:focus-visible {
   align-items: center;
   height: 36px;
   padding: 0 12px;
-  font-weight: 600;
+  font-weight: 700;
   border-bottom: 1px solid var(--line);
 }
 .word-list {
@@ -321,7 +328,7 @@ textarea:focus-visible {
 .word-row.active {
   background: var(--panel-sunk);
   border-left-color: var(--accent);
-  font-weight: 600;
+  font-weight: 700;
 }
 .empty {
   margin: 12px;
@@ -352,7 +359,7 @@ textarea:focus-visible {
 }
 .hint {
   margin: 4px 12px 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 
@@ -371,7 +378,7 @@ textarea:focus-visible {
 .segmented button {
   flex: 1;
   height: 30px;
-  font: 500 13px var(--font-ui);
+  font: 600 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-sunk);
   border: 0;
@@ -396,7 +403,7 @@ textarea:focus-visible {
 }
 .group legend {
   padding: 0 6px 0 0;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--ink);
 }
 .unit {
@@ -454,7 +461,7 @@ textarea:focus-visible {
   height: 28px;
   min-width: 0;
   padding: 0 8px;
-  font: 400 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-sunk);
   border: 1px solid var(--line);
@@ -502,7 +509,7 @@ textarea:focus-visible {
 .edit-pop input {
   height: 32px;
   padding: 0 10px;
-  font: 500 15px var(--font-ui);
+  font: 600 15px var(--font-ui);
   color: var(--ink);
   background: var(--panel-sunk);
   border: 1px solid transparent;
@@ -513,7 +520,7 @@ textarea:focus-visible {
   border-color: var(--accent);
 }
 .edit-pop .hint {
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
 }
 
@@ -572,15 +579,15 @@ textarea:focus-visible {
   box-sizing: border-box;
   height: 28px;
   padding: 0 8px;
-  font: 400 13px var(--font-ui);
+  font: 500 13px var(--font-ui);
   color: var(--ink);
   background: var(--panel-sunk);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 .row input.mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-family: var(--font-ui);
+  font-size: 13px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -289,7 +289,7 @@ function SubsWords(p: {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     const css = getComputedStyle(cv)
     ctx.clearRect(0, 0, p.width, p.height)
-    ctx.font = `11px ${css.getPropertyValue('--font-ui') || 'sans-serif'}`
+    ctx.font = `500 12px ${css.getPropertyValue('--font-ui') || 'sans-serif'}`
     ctx.textBaseline = 'middle'
     // издалека слова тоньше пары пикселей: считаем, сколько их легло на пиксель, и красим пиксель один раз
     const thin = new Uint16Array(Math.ceil(p.width) + 1)
@@ -598,7 +598,7 @@ function Tracks(p: Props): React.JSX.Element {
     const step = rulerStep(view.pps, 90)
     const minor = step / 5
     const tEnd = xToTime(w, view)
-    ctx.font = `11px ${css.getPropertyValue('--font-mono') || 'monospace'}`
+    ctx.font = `500 12px ${css.getPropertyValue('--font-ui') || 'sans-serif'}`
     ctx.textBaseline = 'top'
     for (let t = Math.floor(view.start / minor) * minor; t <= tEnd; t += minor) {
       const x = Math.round(timeToX(t, view)) + 0.5

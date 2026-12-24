@@ -31,12 +31,14 @@
     "electron": "^45.2.3",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "lottie-web": "^5.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.7"
   },
   "dependencies": {
+    "7z-wasm": "^1.2.0",
     "electron-updater": "^6.8.11",
     "ffmpeg-static": "^5.3.0",
     "ffprobe-static": "^3.1.0",

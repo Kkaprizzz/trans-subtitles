@@ -1,8 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, session, shell } from 'electron'
-import { createReadStream, existsSync } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { Readable } from 'node:stream'
 
 // Приложение переименовано в «Бобину», но данные (проекты, ключ ИИ, модели, кэш) остаются в прежней папке
 // «Trans Subtitles»: Electron берёт папку от productName. Чужой --user-data-dir (тесты) не трогаем.
@@ -26,7 +24,7 @@ import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
 import { FACE_FPS } from '../shared/face'
 import { beyondNotes, isNewerFormat, NEWER_FORMAT_TEXT, newProject, refreshMedia, sanitizeProject, type Project } from '../shared/project'
-import { readFile as readFileAsync } from 'node:fs/promises'
+import { mkdir, readFile as readFileAsync } from 'node:fs/promises'
 import { transcribe, transcribeRange } from './asr'
 import { allowedFonts, allowFontFile } from './fontFiles'
 import { probeMedia } from './media'
@@ -38,6 +36,11 @@ import { Downloads } from './downloads'
 import { extractInfo, maybeUpdateYtDlp, ytDlpStatus } from './ytdlp'
 import { cleanUrl, type DlRequest } from '../shared/download'
 import { disposeRenderWindow, type CancelToken } from './render'
+import { serveFile } from './serveFile'
+import { servePhoneFile } from './phone/files'
+import { exportPhone } from './phone/export'
+import { registerPhoneIpc } from './phone/ipc'
+import { sanitizeScenario } from '../shared/phone'
 import { cancelYtConnect, connectYtAccount, getYtSettings, removeYtAccount, selectYtAccount, setYtKeys } from './youtube'
 import { cancelPublish, forgetPublishFile, publishing, listPublishFiles, pickPublishFile, publishJobs, registerPublishFiles } from './youtubeUpload'
 import { parseSuggestion, suggestSystem, suggestUser, type PublishJob, type YtKeysPatch } from '../shared/youtube'
@@ -45,62 +48,10 @@ import { parseSuggestion, suggestSystem, suggestUser, type PublishJob, type YtKe
 // Схема media:// отдаёт в <video> только те файлы, которые пользователь сам выбрал.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } },
-  { scheme: 'font', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
+  { scheme: 'font', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  // режим «Телефон»: шрифты, эмодзи, подарки и картинки из его папки
+  { scheme: 'phone', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
 ])
-
-const MIME: Record<string, string> = {
-  '.mp4': 'video/mp4',
-  '.m4v': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.webm': 'video/webm',
-  '.mkv': 'video/x-matroska',
-  '.avi': 'video/x-msvideo',
-  '.mp3': 'audio/mpeg',
-  '.wav': 'audio/wav',
-  '.m4a': 'audio/mp4',
-  '.aac': 'audio/aac',
-  '.ogg': 'audio/ogg',
-  '.opus': 'audio/ogg',
-  '.flac': 'audio/flac',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.ttf': 'font/ttf',
-  '.otf': 'font/otf',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2'
-}
-
-/** Отдаёт файл с поддержкой Range: без неё <video> не умеет перематывать. */
-async function serveFile(file: string, range: string | null, extra: Record<string, string> = {}): Promise<Response> {
-  const { size } = await stat(file)
-  const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
-  let start = 0
-  let end = size - 1
-  let status = 200
-
-  const m = /^bytes=(\d*)-(\d*)$/.exec(range ?? '')
-  if (m && (m[1] || m[2])) {
-    if (m[1] === '') start = Math.max(0, size - Number(m[2]))
-    else {
-      start = Number(m[1])
-      if (m[2]) end = Math.min(end, Number(m[2]))
-    }
-    if (start > end || start >= size) {
-      return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
-    }
-    status = 206
-  }
-
-  const body = Readable.toWeb(createReadStream(file, { start, end })) as unknown as ReadableStream
-  const headers: Record<string, string> = {
-    'Content-Type': type,
-    'Accept-Ranges': 'bytes',
-    'Content-Length': String(end - start + 1),
-    ...extra
-  }
-  if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${size}`
-  return new Response(body, { status, headers })
-}
 
 const allowedMedia = new Set<string>()
 /** Файлы открытых проектов, которых не было на диске или они не читались: показывать их нельзя, а сохранять проект с ними — можно. */
@@ -649,6 +600,42 @@ function registerIpc(): void {
     }
   })
 
+  // --- режим «Телефон» ---
+  registerPhoneIpc({ win: live, send })
+  ipcMain.handle('phone:export', async (_e, raw: unknown, toMedia: unknown) => {
+    resetExportLog()
+    if (!win) return null
+    if (renderCancel) throw new Error('Экспорт уже идёт')
+    const sc = sanitizeScenario(raw)
+    if (!sc) throw new Error('Некорректный сценарий')
+    const name = slug(sc.name) || 'Телефон'
+    const forced = process.env['TS_RENDER_OUT']
+    let out: string
+    if (toMedia === true) {
+      // в «Медиа» ролик ложится сам, туда же, куда скачанное по ссылке, и прошлый не затирает
+      const dir = forced ?? (await getAppSettings()).downloadDir ?? join(app.getPath('videos'), 'Бобина')
+      await mkdir(dir, { recursive: true })
+      out = freeFile(join(dir, `${name}.mp4`))
+    } else if (forced) out = join(forced, `${name}.mp4`)
+    else {
+      const r = await dialog.showSaveDialog(win, { title: 'Экспорт видео', defaultPath: join((await getAppSettings()).exportDir ?? app.getPath('videos'), `${name}.mp4`), filters: [{ name: 'MP4', extensions: ['mp4'] }] })
+      if (r.canceled || !r.filePath) return null
+      out = extname(r.filePath).toLowerCase() === '.mp4' ? r.filePath : `${r.filePath}.mp4`
+    }
+    renderCancel = { cancelled: false }
+    lastRenderStep = null
+    try {
+      const r = await exportPhone(sc, out, send, renderCancel)
+      await registerPublishFiles([r.path])
+      return { ...r, info: toMedia === true ? await openMedia(r.path) : null }
+    } catch (e) {
+      await logCancelOutsideFfmpeg('Экспорт телефона')
+      throw e
+    } finally {
+      renderCancel = null
+    }
+  })
+
   // --- «Нарезка» ---
   ipcMain.handle('cut:peaks', (_e, mediaPath: string) => {
     if (!allowedMedia.has(mediaPath)) throw new Error('Файл не был выбран через диалог')
@@ -839,6 +826,14 @@ function freeDir(base: string): string {
   for (let i = 2; ; i++) if (!existsSync(`${base} (${i})`)) return `${base} (${i})`
 }
 
+/** Файл, которого ещё нет: «Имя.mp4», «Имя (2).mp4»… */
+function freeFile(path: string): string {
+  if (!existsSync(path)) return path
+  const ext = extname(path)
+  const base = path.slice(0, -ext.length)
+  for (let i = 2; ; i++) if (!existsSync(`${base} (${i})${ext}`)) return `${base} (${i})${ext}`
+}
+
 const MODEL_IDS: ModelId[] = ['gigaam-v3', 'whisper-small', 'whisper-turbo']
 function assertModelId(id: unknown): asserts id is ModelId {
   if (!MODEL_IDS.includes(id as ModelId)) throw new Error(`Неизвестная модель: ${String(id)}`)
@@ -880,6 +875,7 @@ void app.whenReady().then(() => {
     if (!allowedFonts.has(file)) return new Response('forbidden', { status: 403 })
     return serveFile(file, null, { 'Access-Control-Allow-Origin': '*' })
   })
+  protocol.handle('phone', (req) => servePhoneFile(req.url))
   registerIpc()
   if (process.env['TS_SELFTEST']) {
     void import('./selftest').then((m) => m.runSelfTest(process.env['TS_SELFTEST']!))

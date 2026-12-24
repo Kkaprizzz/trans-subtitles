@@ -1,0 +1,599 @@
+/* Режим «Телефон»: карточки и поля — те же токены, что у монтажного стола. Сам экран айфона — phone.css, он живёт отдельно. */
+.ph-root {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* проект под режимом остаётся смонтированным: раскладка и плеер не сбрасываются */
+.ph-over {
+  position: absolute;
+  inset: var(--ph-top, 44px) 0 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.ph-kit {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  width: 360px;
+}
+.ph-kit .note-bar {
+  width: 100%;
+}
+.ph-kit p {
+  margin: 0;
+  color: var(--err);
+}
+.start-row.ph-srow {
+  grid-template-columns: minmax(0, 1fr) 150px 70px 160px;
+}
+
+.ph-edit {
+  display: grid;
+  /* узкое окно: боковые карточки уступают айфону, но не друг другу */
+  grid-template-columns: min(var(--ph-l), 38vw) 4px minmax(200px, 1fr) 4px min(var(--ph-r), 32vw);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0 4px 4px;
+}
+/* кнопки режима в верхней строке окна, на месте «Экспорта» проекта */
+.ph-top {
+  display: flex;
+  gap: 6px;
+  margin-right: 8px;
+}
+.ph-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--panel);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+/* --- всплывающее: держится за свою кнопку и не режется прокруткой карточки --- */
+.ph-pick {
+  anchor-scope: --ph-pick;
+}
+.ph-pick > button {
+  anchor-name: --ph-pick;
+}
+.ph-pop {
+  position: fixed;
+  position-anchor: --ph-pick;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  margin: 4px 0;
+  z-index: 45;
+  padding: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
+}
+.ph-emoji {
+  display: grid;
+  grid-template-columns: repeat(9, 32px);
+}
+.ph-emoji button {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ph-emoji button:hover {
+  background: var(--panel-3);
+}
+
+/* --- слева: сам сценарий --- */
+.ph-left .pane-head {
+  gap: 2px;
+  padding: 0 8px 0 6px;
+}
+.ph-title {
+  flex: 1;
+  min-width: 0;
+  height: 28px !important;
+  padding: 0 8px !important;
+  font-weight: 700 !important;
+  text-overflow: ellipsis;
+}
+.ph-title:not(:focus, :hover) {
+  background: transparent !important;
+}
+.ph-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-bottom: 56px;
+  padding: 0 6px 0 12px;
+}
+/* «+ Этап» идёт за последним этапом, а в длинном сценарии держится у нижнего края */
+.ph-new {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding: 10px 0 12px;
+  background: var(--panel);
+}
+.ph-new > button {
+  width: 100%;
+  justify-content: center;
+}
+/* место между этапами: линия с «+» видна только под курсором */
+.ph-gap {
+  position: relative;
+  z-index: 1;
+  height: 0;
+}
+/* открытое меню — выше липкой «+ Этап» */
+.ph-gap.open {
+  z-index: 3;
+}
+.ph-gap > button {
+  position: absolute;
+  inset: -6px 0 auto;
+  display: grid;
+  place-content: center;
+  height: 12px;
+  padding: 0;
+  color: var(--accent-ink);
+  background: linear-gradient(var(--accent), var(--accent)) center / 100% 1.5px no-repeat;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--t-fast) var(--ease);
+}
+.ph-gap > button svg {
+  padding: 2px;
+  box-sizing: content-box;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.ph-gap > button:is(:hover, :focus-visible),
+.ph-gap.open > button {
+  opacity: 1;
+}
+.dragging .ph-gap {
+  display: none;
+}
+.ph-pop.ph-kinds {
+  min-width: 220px;
+  z-index: 45;
+}
+.ph-kinds > div + div {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line-2);
+}
+.ph-kinds button:focus-visible {
+  outline: none;
+  background: var(--panel-3);
+}
+.ph-kinds button:disabled {
+  color: var(--ink-3);
+  background: none;
+  cursor: default;
+}
+.ph-kinds svg {
+  color: var(--ink-2);
+}
+.ph-kinds button:disabled svg {
+  color: inherit;
+}
+.ph-divide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.ph-divide::after {
+  content: '';
+  order: 1;
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.ph-divide .btn {
+  order: 2;
+}
+.ph-step {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+  touch-action: none;
+}
+.ph-step.out {
+  flex-direction: row-reverse;
+}
+.ph-step.mid {
+  justify-content: center;
+}
+.ph-bub {
+  max-width: calc(100% - 44px);
+  padding: 7px 11px;
+  line-height: 1.35;
+  background: var(--panel-2);
+  border-radius: 10px 10px 10px 3px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  transition: background-color var(--t-fast) var(--ease);
+}
+.ph-step.out .ph-bub {
+  background: var(--c-video);
+  border-radius: 10px 10px 3px;
+}
+.ph-step.in:hover .ph-bub {
+  background: var(--panel-3);
+}
+.ph-step.past {
+  opacity: 0.62;
+}
+.ph-step.past:is(.sel, :hover) {
+  opacity: 1;
+}
+/* подарок, NFT, звёзды и Premium: карточка по центру, как в самом чате, — не путается с сообщением */
+.ph-gift {
+  display: grid;
+  justify-items: center;
+  width: 148px;
+  margin: 4px 0;
+  padding: 10px 10px 11px;
+  text-align: center;
+  line-height: 1.3;
+  background: var(--panel-sunk);
+  border-radius: 16px;
+}
+.ph-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-bottom: 5px;
+}
+.ph-art > :first-child {
+  position: absolute;
+  inset: 0;
+}
+.ph-gift b {
+  max-width: 100%;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ph-gift i {
+  font-style: normal;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.ph-gift[style] i {
+  color: inherit;
+  opacity: 0.8;
+}
+/* реакция: эмодзи в плашке, как под сообщением, и на что она */
+.ph-line.ph-rx {
+  padding-left: 2px;
+}
+.ph-pill {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 26px;
+  background: var(--accent-soft);
+  border-radius: 13px;
+}
+.ph-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: calc(100% - 44px);
+  padding: 4px 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+  border-radius: 10px;
+}
+.ph-line > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-step:hover .ph-line {
+  color: var(--ink);
+}
+.ph-step.sel > :first-child {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.ph-step.blank > :first-child {
+  color: var(--ink-3);
+}
+.ph-at {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.ph-step.mid .ph-at {
+  position: absolute;
+  right: 0;
+}
+.ph-step.now .ph-at {
+  color: var(--accent);
+}
+.ph-step.moving {
+  opacity: 0.4;
+  cursor: grabbing;
+}
+.ph-step.before::before,
+.ph-step.after::after {
+  content: '';
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+.ph-step.after::after {
+  inset: auto 0 -1px;
+}
+
+/* --- экран --- */
+.ph-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  margin: 12px 12px 0;
+}
+.ph-screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.ph-holder {
+  position: absolute;
+  width: 393px;
+  height: 852px;
+  transform-origin: 0 0;
+}
+.ph-holder > div {
+  position: absolute;
+  inset: 0;
+}
+.ph-stage-err {
+  position: absolute;
+  bottom: 12px;
+  padding: 8px 12px;
+  color: var(--err);
+  background: var(--panel-2);
+  border-radius: var(--radius);
+}
+
+/* --- справа: поля --- */
+.ph-acts {
+  display: flex;
+  gap: 2px;
+}
+.ph-insp {
+  scrollbar-gutter: stable;
+  padding-right: 6px;
+}
+.ph-insp :is(input[type='text'], input[type='date'], input[type='time'], select) {
+  width: 100%;
+  min-width: 0;
+}
+.ph-insp :is(input[type='date'], input[type='time']) {
+  height: 28px;
+  padding: 0 8px;
+  font: 500 13px var(--font-ui);
+  color: var(--ink);
+  background: var(--panel-sunk);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+}
+.ph-insp .insp-row {
+  font-size: 13px;
+}
+.ph-insp .insp-row > input[type='date'] {
+  grid-column: 2 / 4;
+}
+.ph-insp select {
+  text-overflow: ellipsis;
+}
+.ph-insp .fld-pair {
+  gap: 8px 12px;
+}
+.ph-insp .fld-pair .fld {
+  grid-template-columns: 42px minmax(0, 1fr);
+}
+.ph-insp .fld-pair .fld-label {
+  min-width: 0;
+}
+.ph-insp .fld-pair select {
+  height: 28px;
+  padding: 0 22px 0 8px;
+  font-size: 13px;
+  background-position: calc(100% - 13px) 12px, calc(100% - 8px) 12px;
+}
+.ph-insp .fld.wide.nokf {
+  grid-template-columns: 84px minmax(0, 1fr) 68px;
+}
+.ph-insp ::placeholder {
+  color: var(--ink-3);
+}
+.ph-insp .insp-grid {
+  grid-template-columns: 72px 1fr;
+}
+.ph-group {
+  display: grid;
+  gap: 10px;
+}
+.ph-group:not(:first-child) {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.ph-group h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.ph-text {
+  position: relative;
+}
+.ph-text textarea {
+  display: block;
+  min-height: 76px;
+  max-height: 240px;
+  padding: 8px 36px 8px 10px;
+  font: 500 13px/1.4 var(--font-ui);
+  field-sizing: content;
+  resize: none;
+}
+.ph-text .ph-pick {
+  position: absolute;
+  right: 5px;
+  top: 5px;
+}
+.ph-react {
+  width: 44px;
+  padding: 0;
+  justify-content: center;
+}
+.ph-gifts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+  gap: 4px;
+}
+.ph-gifts button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 9px 0 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--panel-2);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ph-gifts button:hover {
+  background: var(--panel-3);
+}
+.ph-gifts button.on {
+  color: var(--ink);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.ph-nfts {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 4px;
+  max-height: 268px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--panel-3) transparent;
+}
+.ph-nfts button {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 5px 6px;
+  font: 500 12px/1.3 var(--font-ui);
+  color: var(--ink-2);
+  background: var(--panel-2);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ph-nfts button span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-nfts button:hover {
+  background: var(--panel-3);
+}
+.ph-nfts button.on {
+  color: var(--ink);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.ph-other {
+  justify-content: center;
+}
+.ph-person {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+.ph-person .insp-col {
+  flex: 1;
+  min-width: 0;
+}
+.ph-ava {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  font: 700 18px var(--font-ui);
+  color: var(--ink);
+  background: var(--panel-3) center / cover;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.ph-x {
+  flex: none;
+  width: 24px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
+  font: 500 16px var(--font-ui);
+  color: var(--ink-3);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.ph-x:hover {
+  color: var(--ink);
+}
+.ph-wall {
+  display: flex;
+  gap: 4px;
+}
+.ph-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.ph-note.err {
+  color: var(--err);
+}
+.ph-file {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ph-bub,
+  .ph-gap > button {
+    transition: none;
+  }
+}

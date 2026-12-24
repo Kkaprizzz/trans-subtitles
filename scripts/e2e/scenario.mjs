@@ -78,9 +78,11 @@ try {
   await sleep(700)
   evalJs(`(()=>{const sel=[...document.querySelectorAll('.modal select')]; const set=(s,v)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,v); s.dispatchEvent(new Event('change',{bubbles:true}))}; const idx=(n)=>sel.findIndex(s=>s.closest('label').innerText.startsWith(n)); set(sel[idx('Размер')],'480'); set(sel[idx('Кадры')],'24'); return true})()`)
   clickText('Экспортировать')
-  for (let i = 0; i < 40 && readdirSync(out).length === 0; i++) await sleep(500)
+  // недописанный файл лежит рядом под именем с точки (.имя.part.mp4): он ещё не результат
+  const ready = () => readdirSync(out).find((f) => !f.startsWith('.'))
+  for (let i = 0; i < 40 && !ready(); i++) await sleep(500)
   await sleep(1500)
-  const file = readdirSync(out)[0]
+  const file = ready()
   check(!!file, 'файл экспорта появился')
   if (file) {
     const info = sh(ffprobe, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,r_frame_rate', '-of', 'csv=p=0', join(out, file)])

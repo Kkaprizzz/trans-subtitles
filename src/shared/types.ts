@@ -1,4 +1,5 @@
 /** Общие типы для main / preload / renderer. */
+import type { NftArt, NftInfo, NftKit, PhoneScenario, PhoneSummary } from './phone'
 import type { ClipCandidate } from './clips'
 import type { MetaSuggestion, PublishEvent, PublishFile, PublishJob, YtKeysPatch, YtSettings } from './youtube'
 import type { GpuStatus } from './gpu'
@@ -73,7 +74,7 @@ export interface ModelStatus {
 }
 
 export interface ProgressEvent {
-  stage: 'audio' | 'asr' | 'download' | 'render' | 'ai' | 'face'
+  stage: 'audio' | 'asr' | 'download' | 'render' | 'ai' | 'face' | 'phone'
   /** 0..1 */
   value: number
   label: string
@@ -401,6 +402,34 @@ export interface Api {
   onPublish(cb: (e: PublishEvent) => void): () => void
   /** название, описание и хэштеги по тексту ролика */
   suggestMeta(text: string): Promise<MetaSuggestion>
+  // --- режим «Телефон»
+  /** стоит ли набор (шрифт Apple, значки и звуки Telegram) */
+  phoneKit(): Promise<boolean>
+  /** поставить набор; ход — через onProgress, stage 'phone' */
+  phoneKitInstall(): Promise<void>
+  phoneKitCancel(): Promise<void>
+  phoneList(): Promise<PhoneSummary[]>
+  phoneCreate(): Promise<PhoneScenario>
+  phoneRead(id: string): Promise<PhoneScenario>
+  phoneWrite(sc: PhoneScenario): Promise<PhoneScenario>
+  phoneDuplicate(id: string): Promise<PhoneScenario>
+  phoneDelete(id: string): Promise<void>
+  /** скачать NFT-подарок по ссылке t.me/nft/… */
+  phoneNft(link: string): Promise<NftInfo>
+  /** готовые NFT: коллекции, из чего собирается подарок, файлы выбранного */
+  phoneNftGifts(): Promise<string[]>
+  phoneNftKit(gift: string): Promise<NftKit>
+  phoneNftFiles(gift: string, model: string, symbol: string): Promise<NftArt>
+  /** диалог выбора картинки; ответ — имя в папке режима, null — отмена */
+  phoneImage(kind: 'avatar' | 'wallpaper'): Promise<string | null>
+  /** toMedia — положить в папку «Бобина» без диалога и вернуть сведения о файле для «Медиа»; null — отмена */
+  phoneExport(sc: PhoneScenario, toMedia: boolean): Promise<PhoneExportResult | null>
+}
+
+export interface PhoneExportResult {
+  path: string
+  seconds: number
+  info: MediaInfo | null
 }
 
 export interface DlStatus {

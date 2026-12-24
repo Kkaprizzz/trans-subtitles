@@ -11,6 +11,7 @@ import { fmtBytes, fmtTime } from '../format'
 import { BANNER_MIME, MEDIA_MIME, SHAPE_MIME } from './Tracks'
 import { beginDrag, endDrag } from './dragState'
 import type { ViewFile } from './FileView'
+import { Icon } from '../phone/ui'
 
 export type LeftTab = 'media' | 'banners' | 'fx' | 'trans' | 'text' | 'shapes'
 
@@ -24,6 +25,8 @@ interface Props {
   onImport(): void
   /** скачать по ссылке: открыть окно */
   onDownload(): void
+  /** режим «Телефон» */
+  onPhone(): void
   /** идущие и упавшие загрузки этого проекта, картинки их превью, отмена / убрать */
   downloads: DlTask[]
   dlThumbs: Record<string, string>
@@ -210,6 +213,9 @@ function MediaPanel(p: Props): React.JSX.Element {
         <span>{TABS.find((t) => t.id === p.tab)?.label}</span>
         {p.tab === 'media' && (
           <span className="pane-btns">
+            <button className="btn icon small" onClick={p.onPhone} title="Телефон: ролик с экрана айфона с Telegram" aria-label="Телефон">
+              <Icon name="phone" size={16} />
+            </button>
             <button className="btn small" onClick={p.onDownload} title="Скачать видео или музыку по ссылке">
               Скачать
             </button>

@@ -26,6 +26,21 @@ window.addEventListener('drop', (e) => {
 })
 
 const api: Api = {
+  phoneKit: () => ipcRenderer.invoke('phone:kit'),
+  phoneKitInstall: () => ipcRenderer.invoke('phone:kit-install'),
+  phoneKitCancel: () => ipcRenderer.invoke('phone:kit-cancel'),
+  phoneList: () => ipcRenderer.invoke('phone:list'),
+  phoneCreate: () => ipcRenderer.invoke('phone:create'),
+  phoneRead: (id) => ipcRenderer.invoke('phone:read', id),
+  phoneWrite: (sc) => ipcRenderer.invoke('phone:write', sc),
+  phoneDuplicate: (id) => ipcRenderer.invoke('phone:duplicate', id),
+  phoneDelete: (id) => ipcRenderer.invoke('phone:delete', id),
+  phoneNftGifts: () => ipcRenderer.invoke('phone:nft-gifts'),
+  phoneNftKit: (gift) => ipcRenderer.invoke('phone:nft-kit', gift),
+  phoneNftFiles: (gift, model, symbol) => ipcRenderer.invoke('phone:nft-files', gift, model, symbol),
+  phoneNft: (link) => ipcRenderer.invoke('phone:nft', link),
+  phoneImage: (kind) => ipcRenderer.invoke('phone:image', kind),
+  phoneExport: (sc, toMedia) => ipcRenderer.invoke('phone:export', sc, toMedia),
   getAppSettings: () => ipcRenderer.invoke('app:get-settings'),
   setAppSettings: (patch) => ipcRenderer.invoke('app:set-settings', patch),
   pickFolder: (title) => ipcRenderer.invoke('app:pick-folder', title),

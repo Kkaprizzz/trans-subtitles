@@ -40,3 +40,11 @@ assert.equal(l.past.length, HIST_LIMIT)
 // reset очищает историю
 l = r(l, { type: 'reset', words: w(5) }); assert.equal(l.past.length, 0); assert.equal(l.future.length, 0)
 console.log('history.ts: все проверки прошли')
+
+// amend со сравнением: состояния, ставшие одинаковыми, не оставляют пустых шагов отмены
+{
+  const h = { present: [1, 9], past: [[0], [1], [1, 9]], future: [[1, 9], [1, 2]], key: null, at: 0 }
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+  const m = r(h, { type: 'amend', fn: (l) => l.filter((x) => x !== 9), same })
+  assert.deepEqual([m.past, m.present, m.future], [[[0]], [1], [[1, 2]]])
+}

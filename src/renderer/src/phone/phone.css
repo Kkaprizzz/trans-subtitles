@@ -1,0 +1,64 @@
+/* Экран айфона живёт в своём shadow root: стили приложения сюда не попадают, эти наружу не выходят */
+:host{all:initial;display:block;width:393px;height:852px}
+*{box-sizing:border-box;margin:0;padding:0}
+#screen{position:relative;line-height:normal;background:#000;width:393px;height:852px;overflow:hidden;font-family:SFT;font-size:17px;color:var(--text);-webkit-font-smoothing:antialiased;user-select:none}
+#screen *{position:absolute}#screen .fl,#screen .fl *{position:static}
+.sym{font-family:SFS;line-height:1;white-space:pre}
+.wall,.wall canvas,.wall i{inset:0;width:100%;height:100%}
+.wall i{mix-blend-mode:soft-light;opacity:.5;background:#000;-webkit-mask:url(phone://local/kit/pattern.svg) center/cover}
+.list{inset:0}
+.msg{left:0;width:393px;will-change:transform}
+.bub{white-space:pre-wrap;line-height:22.33px;overflow-wrap:break-word}
+.bub>.body{position:relative!important;padding:6.33px 11px 5.67px}
+.txt{position:static!important}.txt *{position:static!important}
+.txt .sp{display:inline-block;height:1px}
+img.em{display:inline-block;width:1.18em;height:1.18em;vertical-align:-.235em;margin:0 .04em}
+.meta{right:10px;bottom:5px;font-size:11px;line-height:14px;display:flex;align-items:center;gap:3px;white-space:nowrap}
+.meta *{position:static!important}
+.tail{overflow:visible;bottom:0;width:17px;height:21px}
+.reply{position:relative!important;border-radius:5px;overflow:hidden;margin:1.5px -2.5px 5px;padding:3.5px 9px 4.5px 11px;font-size:14px;line-height:17.5px;min-width:96px}
+.reply *{position:static!important}.reply i{position:absolute!important;left:0;top:0;bottom:0;width:3px}
+.react{position:relative!important;height:30px;border-radius:15px;margin:4px 0 2px -4px;width:68px;transform-origin:0 100%}
+.svc{left:0;right:0;text-align:center;font-size:13px;line-height:17px;color:var(--service-text)}
+.svc .bg{inset:0;opacity:1}.svc .bg i{border-radius:11px;height:22px}.svc .lines{left:0;right:0;top:0}.svc .lines div{position:static!important;height:22px;line-height:22px;white-space:nowrap}.svc .lines *{position:static!important}
+.card{border-radius:24px;color:var(--service-text)}
+.card .c{left:0;right:0;text-align:center}.card .c *{position:static!important}
+.card .btn{height:34px;border-radius:17px;left:50%;transform:translateX(-50%);padding:0 19px;font-weight:600;font-size:15px;line-height:34px;overflow:hidden;white-space:nowrap}
+.card .btn i{background:#fff;border-radius:50%}
+.top{left:0;right:0;top:0;height:134px;backdrop-filter:blur(9px);-webkit-mask:linear-gradient(#000 52%,transparent)}
+.bot{left:0;right:0;bottom:0;height:120px;-webkit-mask:linear-gradient(transparent,#000 70%)}
+.glass{background:var(--glass);backdrop-filter:blur(14px) saturate(1.5);box-shadow:inset 0 4px 4px -4px var(--glass-glow),inset 0 -4px 4px -4px var(--glass-glow),var(--glass-shadow)}
+/* Блик по записи экрана: ярче сверху и снизу, гаснет по дуге к бокам; два кольца дают мягкий спад внутрь */
+.glass::before,.glass::after,.shine::before,.shine::after,.kb::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;--a:var(--edge-in);padding:1.15px;background:linear-gradient(rgb(255 255 255/var(--a)),rgb(255 255 255/calc(var(--a)*.62)) 14%,rgb(255 255 255/calc(var(--a)*.28)) 30%,rgb(255 255 255/calc(var(--a)*.08)) 50%,rgb(255 255 255/calc(var(--a)*.28)) 70%,rgb(255 255 255/calc(var(--a)*.62)) 86%,rgb(255 255 255/var(--a)));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.glass::after,.shine::after{--a:var(--edge-out);padding:.6px}
+.kb::before{--a:var(--kb-edge);background:linear-gradient(rgb(255 255 255/var(--a)),rgb(255 255 255/calc(var(--a)*.5)) 9px,transparent 30px)}
+.shine{--edge-in:.16;--edge-out:.24}
+.status{left:0;right:0;top:0;height:54px;color:var(--status)}
+.kb{left:0;width:393px;height:336px;border-radius:27px 27px 55px 55px;background:var(--kb);backdrop-filter:blur(26px) saturate(1.6)}
+.key{border-radius:8.5px;background:var(--key);color:var(--key-text);font-family:SFD;font-size:23.5px;display:flex;align-items:center;justify-content:center}
+.key>*{position:static!important}
+.hint{top:12px;height:26px;line-height:26px;width:131px;text-align:center;font-size:16.5px;color:var(--hint);white-space:nowrap}
+.pop{border-radius:14px;background:var(--pop);color:var(--key-text);font-family:SFD;font-size:33px;box-shadow:var(--pop-shadow);display:flex;align-items:center;justify-content:center}
+.touch{width:46px;height:46px;border-radius:50%;background:rgba(128,128,128,.42);box-shadow:inset 0 0 0 1px rgba(255,255,255,.5)}
+.reply div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.reacts{position:relative!important;height:30px;margin:4px 0 2px -4px}
+.reacts .react{position:absolute!important;margin:0;top:0}
+.ftxt{left:0;white-space:pre-wrap;overflow-wrap:break-word;line-height:22px}
+.ftxt *{position:static!important}
+.panel{left:0;right:0;top:0;height:47px;overflow:hidden}
+.panel i{left:10px;top:9px;width:3px;height:33px;border-radius:1.5px}
+.panel div{left:21px;right:44px;height:18px;line-height:18px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel div *{position:static!important}
+.app{inset:0;transform-origin:0 0}
+.lock{inset:0;overflow:hidden;color:#fff}
+.lock .paper{inset:0;background-size:cover;background-position:center}
+.lock .date{left:0;right:0;top:86px;text-align:center;font:600 21px/26px SFD}
+.lock .clock{left:0;right:0;top:104px;text-align:center;font:560 102px/112px SFS;letter-spacing:-2px;font-variant-numeric:tabular-nums}
+.lock .dim{inset:0;background:#000}
+.push{left:9px;width:375px;border-radius:25px;padding:11px 14px 12px 60px;font-size:15px;line-height:19px;transform-origin:50% 50%}
+.push>.b{position:relative!important}.push>.b *{position:static!important}
+.push .t{font-weight:600;padding-right:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.push .x{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
+.push .now{right:14px;top:11px;font-size:13px;opacity:.6}
+.round{width:50px;height:50px;border-radius:50%}
+.letter{display:flex;align-items:center;justify-content:center;color:#fff;font-family:SFD;font-weight:600}

@@ -15,7 +15,8 @@ export type HistAction<T = Word[]> =
   | { type: 'reset'; words: T }
   | { type: 'commit'; words: T; key?: string; now: number }
   /** поправить все состояния разом, без шага отмены: сведения о файле на диске, а не правка человека */
-  | { type: 'amend'; fn: (words: T) => T }
+  /** same — соседние состояния, ставшие одинаковыми, схлопнуть: иначе Ctrl+Z нажимался бы вхолостую */
+  | { type: 'amend'; fn: (words: T) => T; same?: (a: T, b: T) => boolean }
   | { type: 'undo' }
   | { type: 'redo' }
 
@@ -39,7 +40,16 @@ export function histReducer<T = Word[]>(h: Hist<T>, a: HistAction<T>): Hist<T> {
     }
     case 'amend': {
       const present = a.fn(h.present)
-      return present === h.present ? h : { ...h, present, past: h.past.map(a.fn), future: h.future.map(a.fn) }
+      const { same } = a
+      if (!same) return present === h.present ? h : { ...h, present, past: h.past.map(a.fn), future: h.future.map(a.fn) }
+      const past = h.past.map(a.fn)
+      const future = h.future.map(a.fn)
+      return {
+        ...h,
+        present,
+        past: past.filter((x, i) => !same(x, past[i + 1] ?? present)),
+        future: future.filter((x, i) => !same(x, future[i - 1] ?? present))
+      }
     }
     case 'undo': {
       if (h.past.length === 0) return h

@@ -15,6 +15,7 @@ import YoutubeMenu from './editor/YoutubeMenu'
 import StartScreen from './editor/StartScreen'
 import { hideSplash, splashStep } from './splash'
 import { BrandMark } from './BrandMark'
+import PhoneMode from './phone/PhoneMode'
 
 type Notice = { text: string; action?: { label: string; run(): void } } | null
 type Dialog = null | { kind: 'settings'; section: SettingsSection } | { kind: 'publish' } | { kind: 'hotkeys' } | { kind: 'about' }
@@ -25,7 +26,14 @@ export default function App(): React.JSX.Element {
   const [notice, setNotice] = useState<Notice>(null)
   const [update, setUpdate] = useState<UpdateEvent | null>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
-  const [ed, setEd] = useState<EditorState | null>(null)
+  const [edState, setEd] = useState<EditorState | null>(null)
+  /** открыт режим «Телефон»: поверх проекта или вместо стартового экрана */
+  const [phone, setPhone] = useState(false)
+  /** место под кнопки «Телефона» там же, где у проекта «Экспорт» */
+  const [phoneTop, setPhoneTop] = useState<HTMLElement | null>(null)
+  const phoneFlush = useRef<(() => Promise<boolean>) | null>(null)
+  // пока открыт «Телефон», команды проекта молчат
+  const ed = phone ? null : edState
   const [progress, setProgress] = useState<ProgressEvent | null>(null)
   const [listTick, setListTick] = useState(0)
   const cmds = useRef<EditorCommands | null>(null)
@@ -76,6 +84,7 @@ export default function App(): React.JSX.Element {
   // --- команды уровня приложения ---
   /** Сохранить перед уходом из проекта; не вышло — спросить, а не терять правки молча. */
   const saveBeforeLeave = useCallback(async (): Promise<boolean> => {
+    if (phoneFlush.current && !(await phoneFlush.current()) && !window.confirm('Сценарий не сохранился. Всё равно продолжить?')) return false
     if (!cmds.current || !projectId) return true
     if (await cmds.current.save()) return true
     return window.confirm('Не удалось сохранить проект. Всё равно продолжить?')
@@ -111,6 +120,10 @@ export default function App(): React.JSX.Element {
     if (!(await saveBeforeLeave())) return
     void window.api.quit()
   }, [saveBeforeLeave])
+  const openPhone = useCallback(() => {
+    cmds.current?.pause()
+    setPhone(true)
+  }, [])
   const closeEditor = useCallback(() => {
     cmds.current = null
     setEd(null)
@@ -123,7 +136,9 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || dialog) return
-      if (e.code === 'KeyN') {
+      if (phone && (e.code === 'KeyN' || e.code === 'KeyO')) {
+        e.preventDefault()
+      } else if (e.code === 'KeyN') {
         e.preventDefault()
         void newProject()
       } else if (e.code === 'KeyO') {
@@ -136,7 +151,7 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dialog, newProject, openList, quit])
+  }, [dialog, phone, newProject, openList, quit])
 
   const c = (): EditorCommands | null => cmds.current
   const settings = (section: SettingsSection) => () => setDialog({ kind: 'settings', section })
@@ -144,16 +159,17 @@ export default function App(): React.JSX.Element {
     {
       label: 'Файл',
       items: [
-        { label: 'Новый проект', shortcut: 'Ctrl+N', action: () => void newProject() },
-        { label: 'Открыть…', shortcut: 'Ctrl+O', action: () => void openList() },
+        { label: 'Новый проект', shortcut: 'Ctrl+N', disabled: phone, action: () => void newProject() },
+        { label: 'Открыть…', shortcut: 'Ctrl+O', disabled: phone, action: () => void openList() },
         'sep',
         { label: 'Сохранить', shortcut: 'Ctrl+S', disabled: !inEditor, action: () => void c()?.save() },
         { label: 'Сохранить проект в файл…', shortcut: 'Ctrl+Shift+S', disabled: !inEditor, action: () => void c()?.saveToFile() },
-        { label: 'Импорт проекта из файла…', action: () => void importProject() },
+        { label: 'Импорт проекта из файла…', disabled: phone, action: () => void importProject() },
         'sep',
         { label: 'Добавить медиа…', shortcut: 'Ctrl+I', disabled: !inEditor, action: () => c()?.addMedia() },
         { label: 'Скачать по ссылке…', disabled: !inEditor, action: () => c()?.download() },
         { label: 'Экспорт видео…', shortcut: 'Ctrl+E', disabled: !inEditor || !ed?.canExport, action: () => c()?.exportVideo() },
+        { label: 'Телефон…', disabled: phone || (projectId !== null && !ed), action: openPhone },
         { label: 'Публикация на YouTube…', action: () => setDialog({ kind: 'publish' }) },
         'sep',
         { label: 'Закрыть проект', shortcut: 'Ctrl+W', disabled: !inEditor, action: () => void c()?.close() },
@@ -240,7 +256,7 @@ export default function App(): React.JSX.Element {
           <BrandMark size={16} />
         </button>
         <MenuBar menus={menus} />
-        <span className="app-title">{inEditor ? ed.name : 'Бобина'}</span>
+        <span className="app-title">{inEditor ? ed.name : phone ? 'Телефон' : 'Бобина'}</span>
         <span className="spacer" />
         {inEditor && ed.status && <span className={`app-status${ed.statusErr ? ' warn' : ' dim'}`}>{ed.status}</span>}
         {inEditor && ed.cancellable && (
@@ -257,6 +273,7 @@ export default function App(): React.JSX.Element {
             Экспорт
           </button>
         )}
+        {phone && <div className="ph-top" ref={setPhoneTop} />}
         <div className="win-ctrls">
           <button className="win-btn" onClick={() => void window.api.winMinimize()} title="Свернуть" aria-label="Свернуть">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
@@ -285,14 +302,29 @@ export default function App(): React.JSX.Element {
       </header>
 
       {projectId ? (
+        <div className={phone ? 'app-under' : 'app-body'}>
         <Editor key={projectId} projectId={projectId} onClose={closeEditor} onError={onError} onNotice={setNotice} commands={cmds}
           onState={setEd}
-          blocked={dialog !== null}
+          blocked={dialog !== null || phone}
+          onOpenPhone={openPhone}
           onOpenSettings={(section) => setDialog({ kind: 'settings', section })}
           onOpenPublish={() => setDialog({ kind: 'publish' })}
         />
+        </div>
       ) : (
-        <StartScreen key={listTick} onOpen={(id) => setProjectId(id)} onError={onError} />
+        !phone && <StartScreen key={listTick} onOpen={(id) => setProjectId(id)} onError={onError} onPhone={openPhone} />
+      )}
+      {phone && (
+        <div className={projectId ? 'ph-over' : 'app-body'}>
+          <PhoneMode
+            onMedia={projectId ? (info) => cmds.current?.addInfo(info) : null}
+            onClose={() => setPhone(false)}
+            onError={onError}
+            flush={phoneFlush}
+            top={phoneTop}
+            blocked={dialog !== null}
+          />
+        </div>
       )}
 
       {dialog?.kind === 'settings' && <SettingsDialog section={dialog.section} progress={progress} onClose={() => setDialog(null)} />}

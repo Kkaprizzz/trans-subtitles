@@ -9,6 +9,8 @@ import { fmtTime } from '../format'
 interface Props {
   onOpen(id: string): void
   onError(msg: string | null): void
+  /** режим «Телефон» */
+  onPhone(): void
 }
 
 
@@ -95,6 +97,9 @@ export default function StartScreen(p: Props): React.JSX.Element {
       <header className="start-head">
         <h1>Проекты</h1>
         <span className="spacer" />
+        <button className="btn" onClick={p.onPhone} title="Ролик с экрана айфона с Telegram">
+          Телефон
+        </button>
         <button className="btn" onClick={() => void importFile()}>
           Импорт проекта
         </button>
