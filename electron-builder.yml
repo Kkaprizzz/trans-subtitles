@@ -35,6 +35,9 @@ linux:
   executableName: bobina
   artifactName: Bobina-${version}-linux-x64.${ext}
   files:
+    # одни исключения здесь означали бы «всё остальное из папки проекта», вместе с .env
+    - out/**
+    - package.json
     - "!**/node_modules/ffprobe-static/bin/{darwin,win32}/**"
     - "!**/node_modules/ffprobe-static/bin/linux/ia32/**"
     - "!**/node_modules/sherpa-onnx-{darwin,win,linux-arm}*/**"
@@ -52,6 +55,9 @@ win:
   executableName: bobina
   artifactName: Bobina-${version}-win-x64-setup.${ext}
   files:
+    # одни исключения здесь означали бы «всё остальное из папки проекта», вместе с .env
+    - out/**
+    - package.json
     - "!**/node_modules/ffprobe-static/bin/{darwin,linux}/**"
     - "!**/node_modules/ffprobe-static/bin/win32/ia32/**"
     - "!**/node_modules/sherpa-onnx-{darwin,linux,win-arm,win-ia}*/**"
