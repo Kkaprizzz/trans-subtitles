@@ -530,11 +530,13 @@ export async function createPhone(host: HTMLElement, sc: PhoneScenario, opts: { 
   const clockEl = el('', status, { left: '0', width: '134px', top: '20px', textAlign: 'center', fontWeight: '600', fontSize: '17px', lineHeight: '22px', letterSpacing: '-.2px' }, sc.status.time)
   const right = el('', status, { left: '288px', top: '20px', height: '22px', width: '90px' })
   const wifi = sc.status.network === 'wifi'
-  el('', right, { left: wifi ? '0' : '-4px', top: '5px' }, `<svg width="19" height="12.500" viewBox="0 0 19 12.500" fill="currentColor"><rect y="8" width="3.200" height="4.500" rx="1"/><rect x="5.200" y="5.700" width="3.200" height="6.800" rx="1"/><rect x="10.400" y="3" width="3.200" height="9.500" rx="1"/><rect x="15.600" width="3.200" height="12.500" rx="1"/></svg>`)
-  if (wifi) el('sym', right, { left: '25px', top: '3px', fontSize: '16px', fontWeight: '600' }, SYM.wifi)
+  // размеры сняты с официальной картинки iOS 27 (Dynamic Island) и записи экрана: полоски-капсулы, батарея без рамки
+  const bars = [[0, 4.7], [5.33, 7.05], [10.66, 9.7], [16, 12.4]].map(([x, h]) => `<rect x="${x}" y="${12.4 - h}" width="3.45" height="${h}" rx="1.72"/>`).join('')
+  el('', right, { left: wifi ? '0' : '-4px', top: '5px' }, `<svg width="19.5" height="12.4" viewBox="0 0 19.5 12.4" fill="currentColor">${bars}</svg>`)
+  if (wifi) el('sym', right, { left: '26.2px', top: '1.2px', fontSize: '15.1px', lineHeight: '20px', fontWeight: '600' }, SYM.wifi)
   else el('', right, { right: px(90 - 45), top: '1px', fontSize: '15px', lineHeight: '20px', fontWeight: '600', letterSpacing: '-.3px' }, sc.status.network)
-  const low = sc.status.battery <= 20
-  el('', right, { left: '51px', top: '4.5px' }, `<svg width="28" height="13.500" viewBox="0 0 28 13.500"><rect x=".5" y=".5" width="24" height="12.500" rx="4" fill="none" stroke="currentColor" stroke-opacity=".38"/><rect x="2" y="2" width="${(21 * sc.status.battery) / 100}" height="9.500" rx="2.600" fill="${low ? '#ff3b30' : 'currentColor'}"/><path d="M26 4.600v4.300c.9-.4 1.500-1.200 1.500-2.150S26.900 5 26 4.600Z" fill="currentColor" fill-opacity=".45"/></svg>`)
+  const charge = sc.status.battery
+  el('', right, { left: '51px', top: '4.6px' }, `<svg width="28" height="13.2" viewBox="0 0 28 13.2" fill="currentColor"><clipPath id="ph-bat"><rect width="25" height="13.2" rx="4.6"/></clipPath><g clip-path="url(#ph-bat)"><rect width="25" height="13.2" fill-opacity=".4"/><rect width="${charge / 4}" height="13.2"${charge <= 20 ? ' fill="#ff3b30"' : ''}/></g><path d="M25.95 4.45v4.3a2.35 2.35 0 0 0 0-4.3Z" fill-opacity="${charge >= 100 ? 1 : 0.4}"/></svg>`)
   if (opts.island !== false) el('', root, { left: px((W - 126) / 2), top: '11px', width: '126px', height: '37px', borderRadius: '19px', background: '#000' })
   const touch = el('touch', root)
 
