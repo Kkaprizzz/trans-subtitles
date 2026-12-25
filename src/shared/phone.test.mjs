@@ -77,6 +77,11 @@ const lockGift = buildTimeline({ ...sc, start: 'lock', steps: [newStep('gift', [
 assert.ok(lockGift.items.at(-1).at < 0 && lockGift.items.at(-1).play > lockGift.lock.open)
 assert.equal(lockGift.lock.body, 'отправил(а) Вам подарок стоимостью ⭐️15')
 assert.equal(buildTimeline({ ...sc, start: 'lock', steps: [] }).lock.body, 'Задание дня выполнено 🎉')
+// сценарии 0.10.0: про обои iOS 27 и AirPods там ни слова, своя картинка остаётся
+const old = sanitizeScenario({ ...sc, start: 'lock', lock: { date: '2026-12-24', wallpaper: 'abc123.jpg' } })
+assert.deepEqual(old.lock, { date: '2026-12-24', wallpaper: 'abc123.jpg', paper: 'dark', airpods: false, charge: 78 })
+assert.deepEqual(sanitizeScenario({ ...sc, lock: { ...sc.lock, paper: 'copper', airpods: true, charge: 14 } }).lock, { ...sc.lock, paper: 'copper', airpods: true, charge: 14 })
+assert.deepEqual(sanitizeScenario({ ...sc, lock: { ...sc.lock, paper: '../x', airpods: 1, charge: 900 } }).lock, { ...sc.lock, charge: 100 })
 
 // пустые шаги и ссылки в никуда в ролик не попадают и времени не занимают
 const empty = buildTimeline({ ...sc, past: [], steps: [newStep('nft', []), newStep('in', []), newStep('out', []), { id: 'r', kind: 'react', pause: 1, to: 'нет', emoji: '❤️', from: 'peer' }], hold: 1 })

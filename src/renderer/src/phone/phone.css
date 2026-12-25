@@ -50,15 +50,18 @@ img.em{display:inline-block;width:1.18em;height:1.18em;vertical-align:-.235em;ma
 .panel div{left:21px;right:44px;height:18px;line-height:18px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .panel div *{position:static!important}
 .app{inset:0;transform-origin:0 0}
-.lock{inset:0;overflow:hidden;color:#fff}
-.lock .paper{inset:0;background-size:cover;background-position:center}
-.lock .date{left:0;right:0;top:86px;text-align:center;font:600 21px/26px SFD}
-.lock .clock{left:0;right:0;top:104px;text-align:center;font:560 102px/112px SFS;letter-spacing:-2px;font-variant-numeric:tabular-nums}
-.lock .dim{inset:0;background:#000}
-.push{left:9px;width:375px;border-radius:25px;padding:11px 14px 12px 60px;font-size:15px;line-height:19px;transform-origin:50% 50%}
+.paper{inset:0;background:#16161e center/cover}
+.fog{inset:0;backdrop-filter:blur(20px)}
+.lock{inset:0;color:#fff;--edge-in:.13;--edge-out:.26;--glass:rgba(40,44,52,.34);--glass-glow:rgba(255,255,255,.12);--glass-shadow:0 0 0 #0000}
+.lock .sheet{inset:0;border-radius:0 0 55px 55px;background:linear-gradient(rgba(0,0,0,0) 70%,rgba(0,0,0,.18))}
+.lock .date{left:0;right:0;top:92px;text-align:center;font:600 22px/28px SFS;letter-spacing:.1px}
+.lock .clock{left:0;top:0;width:393px;height:330px}
+.lock .round{width:60px;height:60px;border-radius:50%}
+.pods{left:32px;top:660px;width:151px;height:53px;font:600 15.5px/20px SFT;white-space:nowrap}
+.gauge{left:0;right:0;bottom:0;height:8.4px;border-radius:4.2px;background:color-mix(in srgb,currentColor 20%,transparent);overflow:hidden}
+.push{color:#fff;left:9px;width:375px;border-radius:25px;padding:11px 14px 12px 60px;font-size:15px;line-height:19px;transform-origin:50% 50%}
 .push>.b{position:relative!important}.push>.b *{position:static!important}
 .push .t{font-weight:600;padding-right:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .push .x{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:break-word}
 .push .now{right:14px;top:11px;font-size:13px;opacity:.6}
-.round{width:50px;height:50px;border-radius:50%}
 .letter{display:flex;align-items:center;justify-content:center;color:#fff;font-family:SFD;font-weight:600}

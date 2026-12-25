@@ -5,7 +5,7 @@
 import { existsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
-import { nftKey, nftModelOnly, parseNftLink, parseNftPage, type NftInfo } from '../../shared/phone'
+import { LOCK_PAPERS, nftKey, nftModelOnly, parseNftLink, parseNftPage, type LockPaper, type NftInfo } from '../../shared/phone'
 import { serveFile } from '../serveFile'
 import { phoneDir } from './dirs'
 import { fetchBytes, saveFile } from './fetchFile'
@@ -15,6 +15,9 @@ const EMOJI = 'https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/ap
 const GIFTS = 'https://cdn.changes.tg/gifts/originals/'
 /** большие коробки звёзд и Premium — из веб-клиента Telegram */
 const BOXES = 'https://raw.githubusercontent.com/morethanwords/tweb/e37907d1a27e39f07743571e68fbf13aa803f7c7/public/assets/tgs/'
+/** обои экрана блокировки iOS 27, 1320×2868 */
+const PAPERS = 'https://media.idownloadblog.com/wp-content/uploads/2026/06/iOS-27-wallpaper-'
+const PAPER_FILE: Record<LockPaper, string> = { dark: 'Dark-Ink', light: 'Mud', blue: 'Dark-Blue', copper: 'Dark-Brown' }
 
 const STATIC = /^(kit\/(fonts|icons|sound)\/[\w-]+\.(otf|ttf|png|wav)|kit\/pattern\.svg|nft\/[a-z0-9-]+\.(json|img)|images\/[a-z0-9]+\.(png|jpg))$/
 
@@ -38,6 +41,8 @@ async function fetchMissing(path: string): Promise<Buffer | null> {
     }
     return null
   }
+  const paper = LOCK_PAPERS.find((p) => path === `papers/${p}.jpg`)
+  if (paper) return fetchBytes(`${PAPERS}${PAPER_FILE[paper]}.jpg`).then((b) => (b.readUInt16BE(0) === 0xffd8 ? b : null)).catch(() => null)
   const box = /^gifts\/(Gift(?:3|6|12)\.json)$/.exec(path)
   if (box) return fetchBytes(BOXES + box[1]).catch(() => null)
   const pic = /^nft\/pic\/([a-z0-9-]+)\.png$/.exec(path)
@@ -77,7 +82,7 @@ async function sniff(file: string): Promise<string> {
 
 export async function servePhoneFile(url: string): Promise<Response> {
   const path = decodeURIComponent(new URL(url).pathname.slice(1))
-  const lazy = /^(emoji\/[0-9a-f-]+\.png|gifts\/\w+\.json|nft\/pic\/[a-z0-9-]+\.png)$/.test(path)
+  const lazy = /^(emoji\/[0-9a-f-]+\.png|gifts\/\w+\.json|nft\/pic\/[a-z0-9-]+\.png|papers\/[a-z]+\.jpg)$/.test(path)
   if (!lazy && !STATIC.test(path)) return new Response('forbidden', { status: 403 })
   const file = phoneDir(...path.split('/'))
   if (!existsSync(file) && !(lazy && (await ensure(path)))) return new Response('not found', { status: 404 })

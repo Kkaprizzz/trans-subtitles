@@ -72,6 +72,10 @@ export interface PhonePerson {
 
 export type PhoneNetwork = 'wifi' | '5G' | 'LTE'
 
+/** Обои экрана блокировки из iOS 27: у Apple для него свои, более тёмные версии. */
+export const LOCK_PAPERS = ['dark', 'light', 'blue', 'copper'] as const
+export type LockPaper = (typeof LOCK_PAPERS)[number]
+
 export interface PhoneScenario {
   v: 1
   id: string
@@ -84,7 +88,8 @@ export interface PhoneScenario {
   unread: string
   status: { time: string; battery: number; network: PhoneNetwork }
   start: 'chat' | 'lock'
-  lock: { date: string; wallpaper: string | null }
+  /** wallpaper — своя картинка вместо стандартных обоев paper; airpods — виджет подключённых наушников, charge — их заряд */
+  lock: { date: string; wallpaper: string | null; paper: LockPaper; airpods: boolean; charge: number }
   /** скорость набора, букв в секунду */
   speed: number
   pinKeyboard: boolean
@@ -344,6 +349,9 @@ export function dropBlank(sc: PhoneScenario, id: string): PhoneScenario {
   return m && !m.text.trim() ? { ...sc, past: sc.past.filter((x) => x.id !== id) } : sc
 }
 
+/** Открытие свайпом, секунды от касания: палец отпустил, размытый чат начал наводиться, чат резкий. */
+export const LOCK_SWIPE = { release: 0.17, focus: 0.75, sharp: 0.88 } as const
+
 /** Сценарий → события на шкале времени. Шаг без данных (пустой текст, NFT без ссылки) в ролик не попадает. */
 export function buildTimeline(sc: PhoneScenario): PhoneTimeline {
   const items: Item[] = []
@@ -385,10 +393,9 @@ export function buildTimeline(sc: PhoneScenario): PhoneTimeline {
       : 'отправил(а) Вам подарок'
     tl.lock = { notify, open: opened, title: sc.peer.name, body }
     tl.sounds.push(['incoming', notify])
-    tl.touches.push({ at: opened, x: W / 2, y: H - 190 })
-    t = opened + 0.75
+    t = opened + LOCK_SWIPE.sharp + 0.15
     if (first) {
-      put(first.id, -1, opened + 0.3, bodyOf(first)!)
+      put(first.id, -1, opened + LOCK_SWIPE.sharp, bodyOf(first)!)
       items.at(-1)!.minute = 0
       items.at(-1)!.time = sc.status.time
       tl.spans[first.id] = [0, t]
@@ -512,7 +519,7 @@ export function sampleScenario(): PhoneScenario {
   return {
     v: 1, id: newId(), name: 'Подарок от Avalanx', updatedAt: 0, theme: 'light',
     peer: { name: 'Avalanx', avatar: 'avalanx', bot: true }, me: { name: 'Я', avatar: null }, unread: '53',
-    status: { time: '20:14', battery: 78, network: 'wifi' }, start: 'chat', lock: { date: today(), wallpaper: null },
+    status: { time: '20:14', battery: 78, network: 'wifi' }, start: 'chat', lock: { date: today(), wallpaper: null, paper: 'dark', airpods: false, charge: 78 },
     speed: 6.2, pinKeyboard: false, touches: false, sound: true,
     past: [{ id: newId(), side: 'peer', text: 'Привет! 👋 Это Avalanx.' }, { id: newId(), side: 'peer', text: 'Задание дня выполнено 🎉' }],
     steps: [
@@ -619,7 +626,7 @@ export function sanitizeScenario(v: unknown): PhoneScenario | null {
     unread: str(o.unread, 6),
     status: { time: /^([01]\d|2[0-3]):[0-5]\d$/.test(str(st.time, 5)) ? str(st.time, 5) : '20:14', battery: Math.round(num(st.battery, 1, 100, 78)), network: one(st.network, ['wifi', '5G', 'LTE'] as const, 'wifi') },
     start: one(o.start, ['chat', 'lock'] as const, 'chat'),
-    lock: { date: /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(str(lock.date, 10)) ? str(lock.date, 10) : today(), wallpaper: image(lock.wallpaper) },
+    lock: { date: /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(str(lock.date, 10)) ? str(lock.date, 10) : today(), wallpaper: image(lock.wallpaper), paper: one(lock.paper, LOCK_PAPERS, 'dark'), airpods: lock.airpods === true, charge: Math.round(num(lock.charge, 1, 100, 78)) },
     speed: num(o.speed, 2, 20, 6.2), pinKeyboard: o.pinKeyboard === true, touches: o.touches === true, sound: o.sound !== false,
     past: (Array.isArray(o.past) ? o.past : []).slice(0, 100).flatMap((m) => {
       const x = rec(m)

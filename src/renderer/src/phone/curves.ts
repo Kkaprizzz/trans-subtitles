@@ -25,8 +25,6 @@ export const keyboard = bezier(0.38, 0.7, 0.125, 1)
 /** полёт отправленного сообщения: по вертикали и по горизонтали кривые разные */
 export const sendY = bezier(0.19919472913616398, 0.010644531250000006, 0.27920937042459737, 0.91025390625)
 export const sendX = bezier(0.23, 1, 0.32, 1)
-/** открытие приложения с экрана блокировки */
-export const zoom = bezier(0.3, 0.9, 0.2, 1)
 /** Доля пути 0..1 к моменту t у движения, которое началось в at и длится dur. */
 export const prog = (t: number, at: number, dur: number, curve: Curve = (x) => x): number => curve(clamp((t - at) / dur, 0, 1))
 export function rng(seed: number): () => number {

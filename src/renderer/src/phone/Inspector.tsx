@@ -1,11 +1,13 @@
 /** Правая карточка режима: вкладка «Этап» — поля выбранного этапа, вкладка «Экран» — настройки ролика. */
 import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../../../shared/errors'
-import { GIFTS, parseNftLink, premiumPrice, starsPrice, targetsBefore, type NftInfo, type PastMessage, type PhonePerson, type PhoneScenario, type PhoneStep } from '../../../shared/phone'
-import { imageUrl } from './engine'
+import { GIFTS, LOCK_PAPERS, parseNftLink, premiumPrice, starsPrice, targetsBefore, type LockPaper, type NftInfo, type PastMessage, type PhonePerson, type PhoneScenario, type PhoneStep } from '../../../shared/phone'
+import { FILES, imageUrl } from './engine'
 import NftPicker from './NftPicker'
 import { short, TITLES } from './steps'
 import { EMOJI, EmojiImg, EmojiPick, Icon, Num, REACTIONS, Seg } from './ui'
+
+const PAPER_NAMES: Record<LockPaper, string> = { dark: 'Тёмные', light: 'Светлые', blue: 'Синие', copper: 'Медные' }
 
 export type InspTab = 'step' | 'screen'
 interface Props {
@@ -208,6 +210,30 @@ function StepTab(p: { step: PhoneStep; index: number; sc: PhoneScenario; onChang
   )
 }
 
+/** Миниатюра обоев. Уменьшаем заранее в хорошем качестве: сам браузер ужимает в 25 раз с рябью на тонких линиях. */
+function Thumb({ src }: { src: string }): React.JSX.Element {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    let live = true
+    const [w, h] = [112, 200]
+    const img = new Image()
+    img.onload = () => {
+      const g = ref.current?.getContext('2d')
+      if (!live || !g) return
+      const k = Math.max(w / img.naturalWidth, h / img.naturalHeight)
+      const [iw, ih] = [img.naturalWidth * k, img.naturalHeight * k]
+      g.imageSmoothingQuality = 'high'
+      g.clearRect(0, 0, w, h)
+      g.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih)
+    }
+    img.src = src
+    return () => {
+      live = false
+    }
+  }, [src])
+  return <canvas ref={ref} width={112} height={200} />
+}
+
 function ScreenTab({ sc, onChange, onError }: Pick<Props, 'sc' | 'onChange' | 'onError'>): React.JSX.Element {
   const pick = async (kind: 'avatar' | 'wallpaper', done: (name: string) => void): Promise<void> => {
     try {
@@ -234,6 +260,7 @@ function ScreenTab({ sc, onChange, onError }: Pick<Props, 'sc' | 'onChange' | 'o
     </div>
   )
   const status = (patch: Partial<PhoneScenario['status']>, key?: string): void => onChange({ ...sc, status: { ...sc.status, ...patch } }, key)
+  const lock = (patch: Partial<PhoneScenario['lock']>, key?: string): void => onChange({ ...sc, lock: { ...sc.lock, ...patch } }, key)
   const check = (label: string, value: boolean, set: (v: boolean) => PhoneScenario): React.JSX.Element => (
     <label className="check">
       <input type="checkbox" checked={value} onChange={(e) => onChange(set(e.target.checked))} />
@@ -255,21 +282,23 @@ function ScreenTab({ sc, onChange, onError }: Pick<Props, 'sc' | 'onChange' | 'o
           <>
             <label className="insp-row">
               <span>Дата</span>
-              <input type="date" value={sc.lock.date} onChange={(e) => e.target.value && onChange({ ...sc, lock: { ...sc.lock, date: e.target.value } }, 'date')} />
+              <input type="date" value={sc.lock.date} onChange={(e) => e.target.value && lock({ date: e.target.value }, 'date')} />
             </label>
-            <div className="insp-row">
+            <div className="insp-col">
               <span>Обои</span>
-              <span className="ph-wall">
-                <button className="btn small" onClick={() => void pick('wallpaper', (wallpaper) => onChange({ ...sc, lock: { ...sc.lock, wallpaper } }))}>
-                  {sc.lock.wallpaper ? 'Заменить' : 'Выбрать свои'}
-                </button>
-                {sc.lock.wallpaper && (
-                  <button className="btn small ghost" onClick={() => onChange({ ...sc, lock: { ...sc.lock, wallpaper: null } })}>
-                    Стандартные
+              <div className="ph-walls" role="group" aria-label="Обои">
+                {LOCK_PAPERS.map((id) => (
+                  <button key={id} className={!sc.lock.wallpaper && sc.lock.paper === id ? 'on' : ''} title={PAPER_NAMES[id]} aria-label={PAPER_NAMES[id]} aria-pressed={!sc.lock.wallpaper && sc.lock.paper === id} onClick={() => lock({ paper: id, wallpaper: null })}>
+                    <Thumb src={`${FILES}papers/${id}.jpg`} />
                   </button>
-                )}
-              </span>
+                ))}
+                <button className={sc.lock.wallpaper ? 'on' : ''} title="Выбрать свои" aria-label="Выбрать свои обои" aria-pressed={sc.lock.wallpaper !== null} onClick={() => void pick('wallpaper', (wallpaper) => lock({ wallpaper }))}>
+                  {sc.lock.wallpaper ? <Thumb src={imageUrl(sc.lock.wallpaper)} /> : <Icon name="plus" />}
+                </button>
+              </div>
             </div>
+            {check('AirPods', sc.lock.airpods, (airpods) => ({ ...sc, lock: { ...sc.lock, airpods } }))}
+            {sc.lock.airpods && <Num label="Заряд" unit="%" min={1} max={100} soft={100} step={1} value={sc.lock.charge} onChange={(charge) => lock({ charge: Math.round(charge) }, 'charge')} />}
           </>
         )}
       </div>

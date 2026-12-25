@@ -575,9 +575,38 @@
 .ph-x:hover {
   color: var(--ink);
 }
-.ph-wall {
-  display: flex;
-  gap: 4px;
+.ph-walls {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.ph-walls button {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 112 / 200;
+  min-width: 0;
+  padding: 0;
+  color: var(--ink-2);
+  overflow: hidden;
+  background: var(--panel-2);
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.ph-walls canvas {
+  width: 100%;
+  height: 100%;
+}
+.ph-walls button:hover {
+  color: var(--ink);
+}
+.ph-walls button.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ph-walls button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 .ph-note {
   margin: 0;

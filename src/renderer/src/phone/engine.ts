@@ -4,10 +4,11 @@
  */
 import lottie, { type AnimationItem } from 'lottie-web/build/player/lottie_light'
 import { clamp } from '../../../shared/num'
-import { buildTimeline, clockAt, emojiCode, graphemes, isEmoji, KB_ROWS, lockDate, nftFile, PHONE, premiumText, starsText, type Item, type KbPage, type NftInfo, type PhonePerson, type PhoneScenario, type PhoneTimeline, type Side } from '../../../shared/phone'
+import { buildTimeline, clockAt, emojiCode, graphemes, isEmoji, KB_ROWS, LOCK_SWIPE, nftFile, PHONE, premiumText, starsText, type Item, type KbPage, type NftInfo, type PhonePerson, type PhoneScenario, type PhoneTimeline, type Side } from '../../../shared/phone'
 import avalanx from './avalanx.png'
-import { keyboard, lerp, prog, rng, sendX, sendY, system, zoom, type Curve } from './curves'
-import { APP_BADGE, ICON, RIBBON_MASK, SEND } from './icons'
+import { keyboard, lerp, prog, rng, sendX, sendY, system, type Curve } from './curves'
+import { ICON, RIBBON_MASK, SEND } from './icons'
+import { buildLock, type Lock } from './lock'
 import css from './phone.css?inline'
 import { hsb, mul, rgb, themes } from './theme'
 
@@ -30,7 +31,7 @@ export interface Phone {
   destroy(): void
 }
 
-const el = (cls: string, parent: Element | null, style?: Record<string, string> | null, html?: string): HTMLElement => {
+export const el = (cls: string, parent: Element | null, style?: Record<string, string> | null, html?: string): HTMLElement => {
   const e = document.createElement('div')
   if (cls) e.className = cls
   if (style) Object.assign(e.style, style)
@@ -38,14 +39,14 @@ const el = (cls: string, parent: Element | null, style?: Record<string, string> 
   parent?.append(e)
   return e
 }
-const px = (v: number): string => `${v}px`
+export const px = (v: number): string => `${v}px`
 const place = (e: HTMLElement, x: number, y: number, w?: number, h?: number): void => {
   Object.assign(e.style, { left: px(x), top: px(y), ...(w != null && { width: px(w) }), ...(h != null && { height: px(h) }) })
 }
 const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 const emojiImg = (g: string, style = ''): string => `<img class="em" src="${FILES}emoji/${emojiCode(g)}.png" data-name="${esc(g)}"${style ? ` style="${style}"` : ''}>`
 /** Текст с эмодзи Apple: картинками, чтобы вид не зависел от системы. */
-const rich = (s: string): string => graphemes(s).map((g) => (isEmoji(g) ? emojiImg(g) : esc(g))).join('')
+export const rich = (s: string): string => graphemes(s).map((g) => (isEmoji(g) ? emojiImg(g) : esc(g))).join('')
 
 // ---------- общее на все экраны: шрифты, подарки, завитки фона ----------
 
@@ -105,7 +106,7 @@ function getSwirl(): Float32Array {
 const LETTER = [['#ff885e', '#ff516a'], ['#ffcd6a', '#ffa85c'], ['#82b1ff', '#665fff'], ['#a0de7e', '#54cb68'], ['#53edd6', '#28c9b7'], ['#72d5fd', '#2a9ef1'], ['#e0a2f3', '#d669ed']]
 export const imageUrl = (name: string): string => (name === 'avalanx' ? avalanx : `${FILES}images/${name}`)
 /** Кружок человека: своя картинка или буква на цветном фоне, как в Telegram. */
-function avatar(p: PhonePerson, size: number, parent: Element, style: Record<string, string>): HTMLElement {
+export function avatar(p: PhonePerson, size: number, parent: Element, style: Record<string, string>): HTMLElement {
   const box = { width: px(size), height: px(size), borderRadius: '50%', ...style }
   if (p.avatar) return el('', parent, { ...box, background: `url("${imageUrl(p.avatar)}") center/cover` })
   const c = LETTER[[...p.name].reduce((a, ch) => a + ch.codePointAt(0)!, 0) % 7]
@@ -506,26 +507,7 @@ export async function createPhone(host: HTMLElement, sc: PhoneScenario, opts: { 
   }
 
   // ---------- экран блокировки, статус-бар, касание ----------
-  let lock: { box: HTMLElement; push: HTMLElement; dim: HTMLElement; y: number; h: number } | null = null
-  if (tl.lock) {
-    const box = el('lock', root)
-    const paper = sc.lock.wallpaper ? `url("${imageUrl(sc.lock.wallpaper)}")` : ''
-    if (sc.lock.wallpaper && !(await imageOk(imageUrl(sc.lock.wallpaper)))) missing.push('обои экрана блокировки')
-    el('paper', box, paper ? { backgroundImage: paper } : { background: 'radial-gradient(120% 60% at 15% 8%,#7fb2ff 0,transparent 70%),radial-gradient(90% 55% at 95% 30%,#ff9d8a 0,transparent 70%),radial-gradient(110% 60% at 10% 78%,#5b4bd6 0,transparent 72%),radial-gradient(100% 60% at 100% 100%,#1b2a78 0,transparent 75%),#6a63c9' })
-    el('date', box, null, lockDate(sc.lock.date))
-    el('clock', box, null, sc.status.time.replace(/^0/, ''))
-    const glass = { background: 'rgba(60,60,70,.32)' }
-    for (const [x, ic] of [[46, ICON.torch], [W - 96, ICON.camera]] as Array<[number, string]>) el('', el('glass round', box, { ...glass, left: px(x), top: px(H - 98) }), { left: '13px', top: '13px', width: '24px', height: '24px' }, ic)
-    el('', box, { left: px((W - 139) / 2), top: px(H - 13), width: '139px', height: '5px', borderRadius: '2.5px', background: '#fff' })
-    const push = el('glass push', box, { background: 'rgba(245,245,250,.62)', color: '#000' })
-    avatar(sc.peer, 38, push, { left: '11px', top: '50%', marginTop: '-19px' })
-    el('', push, { left: '34px', top: '50%', marginTop: '3px', width: '18px', height: '18px' }, APP_BADGE)
-    el('b', push, null, `<div class="t">${rich(tl.lock.title)}</div><div class="x">${rich(tl.lock.body)}</div>`)
-    el('now', push, null, 'сейчас')
-    const h = push.offsetHeight
-    lock = { box, push, dim: el('dim', box, { opacity: '0' }), y: H - 128 - h, h }
-    push.style.top = px(lock.y)
-  }
+  let lock: Lock | null = null
   const status = el('status', root)
   const clockEl = el('', status, { left: '0', width: '134px', top: '20px', textAlign: 'center', fontWeight: '600', fontSize: '17px', lineHeight: '22px', letterSpacing: '-.2px' }, sc.status.time)
   const right = el('', status, { left: '288px', top: '20px', height: '22px', width: '90px' })
@@ -537,6 +519,7 @@ export async function createPhone(host: HTMLElement, sc: PhoneScenario, opts: { 
   else el('', right, { right: px(90 - 45), top: '1px', fontSize: '15px', lineHeight: '20px', fontWeight: '600', letterSpacing: '-.3px' }, sc.status.network)
   const charge = sc.status.battery
   el('', right, { left: '51px', top: '4.6px' }, `<svg width="28" height="13.2" viewBox="0 0 28 13.2" fill="currentColor"><clipPath id="ph-bat"><rect width="25" height="13.2" rx="4.6"/></clipPath><g clip-path="url(#ph-bat)"><rect width="25" height="13.2" fill-opacity=".4"/><rect width="${charge / 4}" height="13.2"${charge <= 20 ? ' fill="#ff3b30"' : ''}/></g><path d="M25.95 4.45v4.3a2.35 2.35 0 0 0 0-4.3Z" fill-opacity="${charge >= 100 ? 1 : 0.4}"/></svg>`)
+  if (tl.lock) lock = await buildLock(root, status, sc, tl.lock, missing)
   if (opts.island !== false) el('', root, { left: px((W - 126) / 2), top: '11px', width: '126px', height: '37px', borderRadius: '19px', background: '#000' })
   const touch = el('touch', root)
 
@@ -732,30 +715,19 @@ export async function createPhone(host: HTMLElement, sc: PhoneScenario, opts: { 
       }
     }
 
-    // экран блокировки: уведомление выезжает снизу, касание раскрывает из него чат
     if (lock && tl.lock) {
-      const { notify, open } = tl.lock
-      const o = prog(t, open + 0.08, 0.55, zoom)
-      const show = prog(t, notify, 0.5, system)
-      const press = prog(t, open - 0.08, 0.12, system) - prog(t, open + 0.06, 0.2, system)
-      lock.box.style.display = o < 1 ? '' : 'none'
-      lock.push.style.transform = `translateY(${(1 - show) * 90}px) scale(${lerp(0.9, 1, show) * (1 - press * 0.04)})`
-      lock.push.style.opacity = String(show * (1 - prog(t, open + 0.08, 0.15)))
-      lock.dim.style.opacity = String(o * 0.35)
-      app.style.visibility = o > 0 ? 'visible' : 'hidden'
-      if (o < 1) {
-        const sx = lerp(375 / W, 1, o)
-        const vis = lerp(lock.h, H * sx, o)
-        Object.assign(app.style, { transform: `translate(${(W - W * sx) / 2}px,${lerp(lock.y, 0, o)}px) scale(${sx})`, clipPath: `inset(0 0 ${Math.max(0, H - vis / sx)}px 0 round ${lerp(25, 55, o)}px)`, opacity: String(prog(t, open + 0.08, 0.12)) })
-        app.style.zIndex = '1'
-      } else Object.assign(app.style, { transform: '', clipPath: '', opacity: '', zIndex: '' })
-      status.style.zIndex = '2'
-      status.style.color = o > 0.95 ? T.status : '#fff'
-      clockEl.style.opacity = String(prog(t, open + 0.3, 0.2))
+      const s = t - tl.lock.open
+      const lift = s > 0 ? 1 - Math.exp(-((s / 0.215) ** 2.4)) : 0
+      const done = s >= LOCK_SWIPE.sharp
+      app.style.visibility = lift > 0.4 ? 'visible' : 'hidden'
+      lock.render(lift, prog(t, tl.lock.notify, 0.5, system), 1 - prog(s, LOCK_SWIPE.focus, LOCK_SWIPE.sharp - LOCK_SWIPE.focus), done)
+      status.style.opacity = String(clamp((lift - 0.75) / 0.2, 0, 1))
     }
     const now = clockAt(sc.status.time, t)
     if (clockEl.textContent !== now) clockEl.textContent = now
+    lock?.time(now)
 
+    const swipe = lock && tl.lock && sc.touches ? t - tl.lock.open : -1
     const tc = sc.touches ? tl.touches.find((p) => t >= p.at - 0.12 && t < p.at + 0.12) : undefined
     touch.style.display = 'none'
     if (tc) {
@@ -765,6 +737,10 @@ export async function createPhone(host: HTMLElement, sc: PhoneScenario, opts: { 
       const ty = 'y' in tc ? tc.y : at ? at[0] + Math.min(at[1], v!.h) / 2 : -100
       Object.assign(touch.style, { display: '', zIndex: '4', opacity: String(1 - prog(t, tc.at, 0.12)) })
       place(touch, x - 23, ty - 23)
+    } else if (swipe > -0.12 && swipe < LOCK_SWIPE.release + 0.12) {
+      // палец ведёт от нижнего края и отпускает, дальше экран летит сам
+      Object.assign(touch.style, { display: '', zIndex: '4', opacity: String(1 - prog(swipe, LOCK_SWIPE.release, 0.12)) })
+      place(touch, W / 2 - 23, H - 36 - 23 - (1 - Math.exp(-((Math.max(0, swipe) / 0.215) ** 2.4))) * H)
     }
   }
 
@@ -782,7 +758,7 @@ export async function createPhone(host: HTMLElement, sc: PhoneScenario, opts: { 
 
 const checked = new Map<string, Promise<boolean>>()
 /** Картинка есть и читается. Удачный ответ помним, неудачный проверим ещё раз. */
-function imageOk(url: string): Promise<boolean> {
+export function imageOk(url: string): Promise<boolean> {
   let p = checked.get(url)
   if (!p) {
     p = new Promise((resolve) => {
