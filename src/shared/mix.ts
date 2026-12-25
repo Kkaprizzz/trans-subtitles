@@ -282,7 +282,7 @@ export function itemGainAt(it: Item, tl: number): number {
 
 // --- скорость ---
 
-export const SPEED_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4]
+export const SPEED_PRESETS = [0.25, 0.5, 0.75, 0.9, 0.95, 1, 1.05, 1.1, 1.5, 2]
 export const clampSpeed = (v: number): number => Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round((Number.isFinite(v) ? v : 1) * 100) / 100))
 
 /**
