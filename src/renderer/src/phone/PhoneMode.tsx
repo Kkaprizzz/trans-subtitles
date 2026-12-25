@@ -39,6 +39,8 @@ const SAVE_MS = 500
 interface Props {
   /** открыт из проекта: готовый ролик добавляется в его «Медиа» */
   onMedia: ((info: MediaInfo) => void) | null
+  /** открыть готовый ролик в монтажке новым проектом */
+  onProject(info: MediaInfo, name: string): Promise<void>
   onClose(): void
   onError(msg: string | null): void
   /** App сохраняет сценарий перед закрытием окна */
@@ -180,7 +182,8 @@ function PhoneEditor(p: Props & { initial: PhoneScenario; onBack(): void }): Rea
   const [sizing, setSizing] = useState<Side | null>(null)
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState<{ value: number; label: string } | null>(null)
-  const [done, setDone] = useState<{ path: string; media: boolean } | null>(null)
+  const [done, setDone] = useState<{ path: string; media: boolean; info: MediaInfo | null } | null>(null)
+  const [opening, setOpening] = useState(false)
   const timeline = useMemo(() => buildTimeline(sc), [sc])
 
   // --- сохранение: через полсекунды после правки и перед любым уходом ---
@@ -327,13 +330,19 @@ function PhoneEditor(p: Props & { initial: PhoneScenario; onBack(): void }): Rea
       const r = await window.api.phoneExport(latest.current, toMedia)
       if (!r) return
       if (toMedia && r.info) p.onMedia?.(r.info)
-      setDone({ path: r.path, media: toMedia })
+      setDone({ path: r.path, media: toMedia, info: r.info })
     } catch (e) {
       const msg = errorText(e)
       if (msg !== 'Отменено') p.onError(msg)
     } finally {
       setBusy(null)
     }
+  }
+
+  const toEditor = async (info: MediaInfo): Promise<void> => {
+    setOpening(true)
+    await p.onProject(info, latest.current.name)
+    setOpening(false)
   }
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => undefined)
@@ -466,9 +475,20 @@ function PhoneEditor(p: Props & { initial: PhoneScenario; onBack(): void }): Rea
               <button className="btn" onClick={() => void window.api.revealFile(done.path)}>
                 Показать в папке
               </button>
-              <button className="btn primary" autoFocus onClick={done.media ? p.onClose : () => setDone(null)}>
-                {done.media ? 'К проекту' : 'Готово'}
-              </button>
+              {!done.media && done.info && (
+                <button className="btn" onClick={() => setDone(null)}>
+                  Готово
+                </button>
+              )}
+              {!done.media && done.info ? (
+                <button className="btn primary" autoFocus disabled={opening} onClick={() => void toEditor(done.info!)}>
+                  Открыть в монтажке
+                </button>
+              ) : (
+                <button className="btn primary" autoFocus onClick={done.media ? p.onClose : () => setDone(null)}>
+                  {done.media ? 'К проекту' : 'Готово'}
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -4,11 +4,12 @@
  */
 import { errorText as clean } from '../../shared/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ProgressEvent, UpdateEvent } from '../../shared/types'
+import type { MediaInfo, ProgressEvent, UpdateEvent } from '../../shared/types'
 import './editor/editor.css'
 import Editor, { type EditorCommands, type EditorState } from './editor/Editor'
 import { AboutDialog, HotkeysDialog } from './editor/InfoDialogs'
 import MenuBar, { type Menu } from './editor/MenuBar'
+import { projectFrom } from './editor/projectFrom'
 import PublishDialog from './editor/PublishDialog'
 import SettingsDialog, { type SettingsSection } from './editor/SettingsDialog'
 import YoutubeMenu from './editor/YoutubeMenu'
@@ -97,6 +98,18 @@ export default function App(): React.JSX.Element {
       )
       setEd(null)
       setProjectId(pr.id)
+    } catch (e) {
+      setError(clean(e))
+    }
+  }, [saveBeforeLeave])
+  /** Ролик из «Телефона» — новым проектом; открытый проект сперва сохраняем. */
+  const openInEditor = useCallback(async (info: MediaInfo, name: string) => {
+    try {
+      if (!(await saveBeforeLeave())) return
+      const id = await projectFrom(name, [info])
+      setEd(null)
+      setProjectId(id)
+      setPhone(false)
     } catch (e) {
       setError(clean(e))
     }
@@ -318,6 +331,7 @@ export default function App(): React.JSX.Element {
         <div className={projectId ? 'ph-over' : 'app-body'}>
           <PhoneMode
             onMedia={projectId ? (info) => cmds.current?.addInfo(info) : null}
+            onProject={openInEditor}
             onClose={() => setPhone(false)}
             onError={onError}
             flush={phoneFlush}

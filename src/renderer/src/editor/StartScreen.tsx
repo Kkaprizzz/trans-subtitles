@@ -1,9 +1,8 @@
 /** Стартовый экран: новый проект, импорт, список недавних (строками, не плиткой). */
 import { errorText as clean } from '../../../shared/errors'
 import { useCallback, useEffect, useState } from 'react'
-import { addMedia, placeNewMedia } from '../../../shared/project'
 import type { ProjectSummary } from '../../../shared/types'
-import { toRef } from './mediaRef'
+import { projectFrom } from './projectFrom'
 import { fmtTime } from '../format'
 
 interface Props {
@@ -50,15 +49,7 @@ export default function StartScreen(p: Props): React.JSX.Element {
       void (async () => {
         try {
           const first = (r.infos.find((i) => i.hasVideo) ?? r.infos[0]).name.replace(/\.[^.]+$/, '')
-          let pr = await window.api.createProject(first || 'Без названия')
-          const ids: string[] = []
-          for (const info of r.infos) {
-            const added = addMedia(pr, toRef(info))
-            pr = added.p
-            ids.push(added.id)
-          }
-          await window.api.writeProject(placeNewMedia(pr, ids))
-          p.onOpen(pr.id)
+          p.onOpen(await projectFrom(first, r.infos))
         } catch (e) {
           p.onError(clean(e))
         }

@@ -627,7 +627,8 @@ function registerIpc(): void {
     try {
       const r = await exportPhone(sc, out, send, renderCancel)
       await registerPublishFiles([r.path])
-      return { ...r, info: toMedia === true ? await openMedia(r.path) : null }
+      // ролик уже готов: не прочитался — его просто не предложим открыть в монтажке
+      return { ...r, info: toMedia === true ? await openMedia(r.path) : await openMedia(r.path).catch(() => null) }
     } catch (e) {
       await logCancelOutsideFfmpeg('Экспорт телефона')
       throw e
