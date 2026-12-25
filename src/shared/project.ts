@@ -117,6 +117,8 @@ export interface Item {
   link: string | null
   /** переход на стыке с предыдущим куском дорожки (transitions.ts); действует, пока этот кусок стоит вплотную */
   tin?: Transition | null
+  /** картинку отразило зеркало клипа (clipPace.ts): по этой отметке его выключают */
+  mirrored?: boolean
 }
 
 /** crop — кадр обрезается до вертикали; fit-blur — видео целиком поверх размытой копии самого себя */
@@ -212,6 +214,26 @@ export interface Clip {
   canvas?: Canvas | null
   /** свой мини-таймлайн клипа: появляется при первом открытии (копия того, что лежало на общем таймлайне в границах рамки); нет — клип режется из общего */
   seq?: ClipScene | null
+  /** скорость клипа целиком (clipPace.ts): во столько раз мини-таймлайн уже ускорен; нет — 1 */
+  speed?: number
+  /** баннеры, которые скорость клипа отодвинула от своего места */
+  shifts?: ClipShift[]
+}
+
+/**
+ * Баннер не ускоряется вместе с клипом: у конца он сдвинут раньше, на занятом месте — переложен на другую дорожку. Где он
+ * оказался (at, out, track) и где стоял бы сам (home…): при следующей смене скорости он вернётся, если его не трогали руками.
+ */
+export interface ClipShift {
+  id: string
+  at: number
+  out: number
+  track: string
+  homeAt: number
+  homeOut: number
+  homeTrack: string
+  /** дорожку track завели под этот баннер: вернётся — она уберётся */
+  fresh?: boolean
 }
 
 /** Край свободной рамки: держится за секунду файла на куске и поэтому едет вместе с ним. */
@@ -1372,6 +1394,20 @@ function sanitizeCanvas(raw: unknown): Canvas | null {
   return num(c.w, 0) >= 16 && num(c.h, 0) >= 16 ? { w: capSide(num(c.w, 0)), h: capSide(num(c.h, 0)) } : null
 }
 
+/** Скорость клипа и сдвинутые ею баннеры; без своего мини-таймлайна смысла не имеют. */
+function sanitizePace(raw: unknown, scene: Project): Pick<Clip, 'speed' | 'shifts'> {
+  const c = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, num(c.speed, 1)))
+  const shifts: ClipShift[] = []
+  for (const x of Array.isArray(c.shifts) ? (c.shifts as Array<Record<string, unknown>>) : []) {
+    if (!x || typeof x !== 'object' || !scene.items.some((i) => i.id === x.id)) continue
+    const [at, out, homeAt, homeOut] = [x.at, x.out, x.homeAt, x.homeOut].map((v) => num(v, -1))
+    if (at < 0 || out <= 0 || homeAt < 0 || homeOut <= 0 || typeof x.track !== 'string' || typeof x.homeTrack !== 'string') continue
+    shifts.push({ id: x.id as string, at, out, track: x.track, homeAt, homeOut, homeTrack: x.homeTrack, ...(x.fresh === true ? { fresh: true } : {}) })
+  }
+  return { ...(speed !== 1 ? { speed } : {}), ...(shifts.length > 0 ? { shifts } : {}) }
+}
+
 function sanitizeClips(raw: unknown, media: MediaRef[]): Clip[] {
   if (!Array.isArray(raw)) return []
   const dur = new Map(media.map((m) => [m.id, m.duration]))
@@ -1499,7 +1535,8 @@ export function sanitizeProject(raw: unknown): Project | null {
             volume: clampGain(num(i.volume, 1)),
             gain: kind === 'media' ? cleanPoints(i.gain) : [],
             link: kind === 'subs' && typeof i.link === 'string' ? i.link : null,
-            tin: kind === 'media' ? cleanTransition(i.tin) : null
+            tin: kind === 'media' ? cleanTransition(i.tin) : null,
+            ...(i.mirrored === true && (kind === 'media' || kind === 'freeze') ? { mirrored: true } : {})
           }
         })
         .filter((i) => i.out - i.in >= MIN_PIECE)
@@ -1581,9 +1618,13 @@ export function sanitizeProject(raw: unknown): Project | null {
   const done = finish(p)
   // свои сцены клипов проходят ту же проверку, что и проект (файлы общие, слова для этого не нужны)
   const scenes = new Map<string, Record<string, unknown>>()
+  const paces = new Map<string, unknown>()
   if (Array.isArray(r.clips)) {
     for (const x of r.clips as Array<Record<string, unknown>>) {
-      if (x && typeof x === 'object' && typeof x.id === 'string' && x.seq && typeof x.seq === 'object') scenes.set(x.id, x.seq as Record<string, unknown>)
+      if (x && typeof x === 'object' && typeof x.id === 'string' && x.seq && typeof x.seq === 'object') {
+        scenes.set(x.id, x.seq as Record<string, unknown>)
+        paces.set(x.id, x)
+      }
     }
   }
   if (scenes.size === 0) return done
@@ -1591,7 +1632,7 @@ export function sanitizeProject(raw: unknown): Project | null {
     const sc = scenes.get(c.id)
     if (!sc) return c
     const sp = sanitizeProject({ ...done, clips: [], words: {}, covered: {}, tracks: sc.tracks, items: sc.items, markers: sc.markers })
-    return sp ? { ...c, seq: { tracks: sp.tracks, items: sp.items, markers: sp.markers } } : c
+    return sp ? { ...c, seq: { tracks: sp.tracks, items: sp.items, markers: sp.markers }, ...sanitizePace(paces.get(c.id), sp) } : c
   })
   return { ...done, clips }
 }

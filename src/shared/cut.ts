@@ -713,9 +713,8 @@ export function sceneFromMain(p: Project, c: Clip): ClipScene | null {
       if (it.kind === 'media' && it.face && it.face.length > 0 && !ownGeometry(it)) {
         const r = applyFaceTrack(work, it.id, it.face, cv)
         if (r.keyed) {
-          // у отзеркаленного куска лицо на экране с другой стороны: сдвиги по X меняют знак
-          const mirror = (x: Item): Item => (x.frame.flipH ? { ...x, keys: { ...x.keys, x: x.keys.x.map((q) => ({ ...q, v: -q.v })) }, frame: { ...x.frame, x: -x.frame.x } } : x)
-          work = { ...r.p, items: r.p.items.map((x) => (x.id === it.id ? shiftByOffset(mirror(x), mw, mh, cv, x.frame.flipH ? 1 - c.offsetX : c.offsetX) : x)) }
+          // отзеркаленный кусок applyFaceTrack ведёт сам: лицо на экране с другой стороны
+          work = { ...r.p, items: r.p.items.map((x) => (x.id === it.id ? shiftByOffset(x, mw, mh, cv, x.frame.flipH ? 1 - c.offsetX : c.offsetX) : x)) }
           continue
         }
       }
@@ -751,7 +750,7 @@ export function withClipBackground(p: Project, bgBlur: number | undefined): Proj
     const m = mediaOf(p, it.mediaId)
     if (!m?.hasVideo) continue
     const fill = fillFrame(m.width ?? cv.w, m.height ?? cv.h, cv.w, cv.h, 0.5)
-    copies.push({ ...it, id: `bg-${it.id}`, trackId: BG_TRACK, audio: false, gain: [], volume: 1, link: null, tin: null, face: null, frame: fill ?? { ...DEFAULT_FRAME }, keys: noKeys(), effects: [{ ...newEffect('blur'), values: { strength: bgBlur } }] })
+    copies.push({ ...it, id: `bg-${it.id}`, trackId: BG_TRACK, audio: false, gain: [], volume: 1, link: null, tin: null, face: null, frame: { ...(fill ?? DEFAULT_FRAME), flipH: it.mirrored ? 1 : 0 }, keys: noKeys(), effects: [{ ...newEffect('blur'), values: { strength: bgBlur } }] })
   }
   if (copies.length === 0) return p
   const bg: Track = { id: BG_TRACK, kind: 'video', muted: true, hidden: false, locked: false }

@@ -1,6 +1,7 @@
 /** Инспектор: свойства выделенного куска или, если ничего не выделено, — проекта. */
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
 import { clipSpeech, clipCanvas, clipLengthIn, clipStyleFor, deleteClip, isPortrait, patchClip, patchLook, placement } from '../../../shared/cut'
+import { clipSpeed } from '../../../shared/clipPace'
 import { errorText } from '../../../shared/errors'
 import { hasKeys, KEY_PROPS, type KeyProp } from '../../../shared/anim'
 import { EFFECTS, type Effect } from '../../../shared/effects'
@@ -40,6 +41,7 @@ interface Props {
   onClipPreview?(on: boolean): void
   /** открыт мини-таймлайн клипа: «проект» здесь — сам клип (название, кадр, вид), частота кадров общая и не меняется. project — общий проект, onCommit правит его */
   clipEdit?: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void } | null
+  clipPace: ClipPace
   onFocusClip(id: string): void
   onClipGone(): void
   /** выбранный стык и действия над его переходом */
@@ -51,6 +53,13 @@ interface Props {
   onAutoLevel(itemId: string, strength: number): void
   onDuck(itemId: string, level: number, smooth: number): void
   audioBusy: boolean
+}
+
+/** Скорость и зеркало клипа целиком. setSpeed возвращает, сменилась ли скорость. */
+export interface ClipPace {
+  mirrored(c: Clip): boolean
+  setSpeed(id: string, v: number): boolean
+  setMirror(id: string, on: boolean): void
 }
 
 /** Правка общего проекта по его последнему состоянию: fn получает проект, null — ничего не менять. */
@@ -168,7 +177,7 @@ export function ClipTextFields(p: { project: Project; clip: Clip; onCommit(next:
 }
 
 /** Свойства рамки: тексты для публикации, способ кадрирования в 9:16, участие в экспорте. */
-function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, key?: string): void; onSeek(t: number): void; onFocus(id: string): void; onGone(): void; updateMain?: UpdateMain; onPreview?(on: boolean): void }): React.JSX.Element {
+function ClipPanel(p: { project: Project; clip: Clip; pace: ClipPace; onCommit(next: Project, key?: string): void; onSeek(t: number): void; onFocus(id: string): void; onGone(): void; updateMain?: UpdateMain; onPreview?(on: boolean): void }): React.JSX.Element {
   const c = p.clip
   const pr = p.project
   const at = placement(pr, c)
@@ -227,6 +236,20 @@ function ClipPanel(p: { project: Project; clip: Clip; onCommit(next: Project, ke
             ))}
           </select>
         </label>
+        <ClipPaceRows
+          clip={c}
+          pace={{
+            ...p.pace,
+            setSpeed: (id, v) => {
+              setTouched(true)
+              return p.pace.setSpeed(id, v)
+            },
+            setMirror: (id, on) => {
+              setTouched(true)
+              p.pace.setMirror(id, on)
+            }
+          }}
+        />
         {!c.seq && (
           <>
             <div className="insp-col">
@@ -387,29 +410,21 @@ function VolumeRow(p: { project: Project; ids: string[]; onCommit(next: Project,
   )
 }
 
-/** Скорость выделенных кусков видео и звука: число 0.25–4× и пресеты; у нескольких разных кусков — «разное». */
-function SpeedRow(p: { project: Project; ids: string[]; onCommit(next: Project, key?: string): void; onMessage(msg: string): void }): React.JSX.Element | null {
-  const items = p.project.items.filter((i) => p.ids.includes(i.id) && i.kind === 'media')
-  const speeds = [...new Set(items.map((i) => i.speed))]
-  const shown = speeds.length === 1 ? String(speeds[0]) : ''
+/** Поле и кнопки скорости: общие для кусков и клипа целиком. value null — «разное»; onApply возвращает, вышло ли. */
+function SpeedField(p: { title: string; value: number | null; sig: string; onApply(v: number): boolean }): React.JSX.Element {
+  const shown = p.value === null ? '' : String(p.value)
   const [text, setText] = useState(shown)
   // выделение или значение сменились снаружи — поле показывает актуальное
-  const sig = `${p.ids.join(',')}|${shown}`
+  const sig = `${p.sig}|${shown}`
   const [seen, setSeen] = useState(sig)
   if (seen !== sig) {
     setSeen(sig)
     setText(shown)
   }
-  if (items.length === 0) return null
-  const apply = (v: number): void => {
-    const r = setSpeed(p.project, items.map((i) => i.id), v)
-    if (r.error) p.onMessage(r.error)
-    else p.onCommit(r.p)
-    setText(String(clampSpeed(v)))
-  }
+  const apply = (v: number): void => setText(p.onApply(v) ? String(clampSpeed(v)) : shown)
   return (
     <div className="insp-col">
-      <span>Скорость{speeds.length > 1 ? ' · у кусков разная' : ''}</span>
+      <span>{p.title}</span>
       <div className="speed-row">
         <input
           type="text"
@@ -417,12 +432,12 @@ function SpeedRow(p: { project: Project; ids: string[]; onCommit(next: Project, 
           className="mono"
           value={text}
           placeholder="разное"
-          aria-label="Скорость, от 0.25 до 4"
+          aria-label={`${p.title}, от 0.25 до 4`}
           onChange={(e) => setText(e.target.value)}
           onBlur={() => {
             const v = Number(text.replace(',', '.'))
             if (text.trim() === '' || !Number.isFinite(v)) setText(shown)
-            else if (Math.abs(v - Number(shown)) > 1e-9 || speeds.length > 1) apply(v)
+            else if (p.value === null || Math.abs(v - p.value) > 1e-9) apply(v)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
@@ -431,14 +446,46 @@ function SpeedRow(p: { project: Project; ids: string[]; onCommit(next: Project, 
         />
         <span className="dim">×</span>
       </div>
-      <div className="speed-presets" role="group" aria-label="Скорость, пресеты">
+      <div className="speed-presets" role="group" aria-label={`${p.title}, пресеты`}>
         {SPEED_PRESETS.map((v) => (
-          <button key={v} className={speeds.length === 1 && speeds[0] === v ? 'on' : ''} onClick={() => apply(v)}>
+          <button key={v} className={p.value === v ? 'on' : ''} onClick={() => apply(v)}>
             {v}
           </button>
         ))}
       </div>
     </div>
+  )
+}
+
+/** Скорость выделенных кусков видео и звука: число 0.25–4× и пресеты; у нескольких разных кусков — «разное». */
+function SpeedRow(p: { project: Project; ids: string[]; onCommit(next: Project, key?: string): void; onMessage(msg: string): void }): React.JSX.Element | null {
+  const items = p.project.items.filter((i) => p.ids.includes(i.id) && i.kind === 'media')
+  // после скорости клипа у куска бывает 1,425×: лишние знаки не показываем
+  const speeds = [...new Set(items.map((i) => Math.round(i.speed * 1000) / 1000))]
+  if (items.length === 0) return null
+  const apply = (v: number): boolean => {
+    const r = setSpeed(p.project, items.map((i) => i.id), v)
+    if (r.error) p.onMessage(r.error)
+    else p.onCommit(r.p)
+    return !r.error
+  }
+  return <SpeedField title={`Скорость${speeds.length > 1 ? ' · у кусков разная' : ''}`} value={speeds.length === 1 ? speeds[0] : null} sig={p.ids.join(',')} onApply={apply} />
+}
+
+/** Скорость и зеркало клипа целиком; баннеры из библиотеки они не трогают (clipPace.ts). */
+function ClipPaceRows(p: { clip: Clip; pace: ClipPace }): React.JSX.Element {
+  const c = p.clip
+  const mirrored = p.pace.mirrored(c)
+  return (
+    <>
+      <SpeedField title="Скорость клипа" value={clipSpeed(c)} sig={c.id} onApply={(v) => p.pace.setSpeed(c.id, v)} />
+      <button className={`btn loop-btn${mirrored ? ' on' : ''}`} aria-pressed={mirrored} onClick={() => p.pace.setMirror(c.id, !mirrored)}>
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3v18M10 7l-6 5 6 5zM14 7l6 5-6 5z" />
+        </svg>
+        Зеркало клипа
+      </button>
+    </>
   )
 }
 
@@ -523,7 +570,7 @@ function effectSummary(e: Effect): string {
     if (pr.shown && !pr.shown(e.values)) continue
     if (pr.options) parts.push(pr.options[v]?.toLowerCase() ?? '')
     else if ((e.type === 'color' || pr.short) && v === pr.default) continue
-    else parts.push(`${pr.short ? `${pr.short} ` : ''}${String(v).replace('.', ',')}${pr.unit ? (pr.unit === '%' ? '%' : ` ${pr.unit}`) : ''}`)
+    else parts.push(`${pr.short ? `${pr.short} ` : ''}${fmtNum(v)}${pr.unit ? (pr.unit === '%' ? '%' : ` ${pr.unit}`) : ''}`)
   }
   return parts.filter(Boolean).join(' · ') || 'по умолчанию'
 }
@@ -586,7 +633,7 @@ function EffectRows(p: { project: Project; item: Item; anim: boolean; onCommit(n
                         aria-label={`${info.title}: ${pr.title}`}
                       />
                       <span className="mono fx-val">
-                        {String(val).replace('.', ',')}
+                        {fmtNum(val)}
                         {pr.unit ? (pr.unit === '%' ? '%' : ` ${pr.unit}`) : ''}
                       </span>
                     </label>
@@ -1076,7 +1123,7 @@ function JoinPanel(p: { join: Join; onType(t: TransitionType): void; onDuration(
           <>
             <label className="insp-row">
               <span>Длина, с</span>
-              <input type="number" min={TRANSITION_DUR.min} max={TRANSITION_DUR.max} step={0.1} value={j.tr.dur} onChange={(e) => p.onDuration(Math.min(TRANSITION_DUR.max, Math.max(TRANSITION_DUR.min, Number(e.target.value) || TRANSITION_DUR.default)))} />
+              <input type="number" min={TRANSITION_DUR.min} max={TRANSITION_DUR.max} step={0.1} value={Math.round(j.tr.dur * 100) / 100} onChange={(e) => p.onDuration(Math.min(TRANSITION_DUR.max, Math.max(TRANSITION_DUR.min, Number(e.target.value) || TRANSITION_DUR.default)))} />
             </label>
             {real < j.tr.dur - 0.01 && <p className="hint">Выйдет {real.toFixed(1).replace('.', ',')} с: в файлах мало запаса</p>}
             <button className="btn" onClick={p.onRemove}>
@@ -1092,7 +1139,7 @@ function JoinPanel(p: { join: Join; onType(t: TransitionType): void; onDuration(
 function Inspector(p: Props): React.JSX.Element {
   const pr = p.project
   if (p.join && p.selected.length === 0 && !p.clip) return <JoinPanel join={p.join} onType={p.onJoinType} onDuration={p.onJoinDuration} onRemove={p.onJoinRemove} />
-  if (p.clip) return <ClipPanel key={p.clip.id} project={pr} clip={p.clip} onCommit={p.onCommit} onSeek={p.onSeek} onFocus={p.onFocusClip} onGone={p.onClipGone} updateMain={p.updateMain} onPreview={p.onClipPreview} />
+  if (p.clip) return <ClipPanel key={p.clip.id} project={pr} clip={p.clip} pace={p.clipPace} onCommit={p.onCommit} onSeek={p.onSeek} onFocus={p.onFocusClip} onGone={p.onClipGone} updateMain={p.updateMain} onPreview={p.onClipPreview} />
   const one = p.selected.length === 1 ? pr.items.find((i) => i.id === p.selected[0]) : undefined
   const m = one ? mediaOf(pr, one.mediaId) : undefined
   if (one && one.kind === 'shape') return <ShapePanel key={one.id} project={pr} item={one} time={p.time} getTime={p.getTime} onCommit={p.onCommit} />
@@ -1147,6 +1194,7 @@ function Inspector(p: Props): React.JSX.Element {
             </select>
           </label>
         )}
+        {p.clipEdit && p.selected.length === 0 && <ClipPaceRows clip={p.clipEdit.clip} pace={p.clipPace} />}
         <dl className="insp-grid mono">
           <dt>Длина</dt>
           <dd>{fmtTime(projectDuration(pr))}</dd>

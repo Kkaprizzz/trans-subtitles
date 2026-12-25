@@ -1448,7 +1448,7 @@ function Tracks(p: Props): React.JSX.Element {
                   p.onSelectClip(clip.id)
                 }}
                 onDoubleClick={() => p.onClipOpen(clip.id)}
-                title={`${clip.title || 'Клип'} · ${len.toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, клип открывается и экспортируется из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}${clip.seq ? '\nКлип уже открывали: рамка здесь заморожена, правь его внутри (двойной щелчок)' : ''}\nДвойной щелчок — открыть клип · правая кнопка — меню`}`}
+                title={`${clip.title || 'Клип'} · ${len.toFixed(1)} с${away ? '\nВидео убрано с таймлайна: рамка на запомненном месте, клип открывается и экспортируется из файла' : `${clip.note ? `\nПодсказка ИИ: ${clip.note}` : ''}${clip.seq ? '\nУ клипа уже свой таймлайн: рамка здесь заморожена, правь его внутри (двойной щелчок)' : ''}\nДвойной щелчок — открыть клип · правая кнопка — меню`}`}
               >
                 {!frozen && visFrom === at.start && <span className="tr-edge l" onPointerDown={(e) => startClip(e, clip, 'start')} />}
                 {width > 40 && (
@@ -1566,7 +1566,7 @@ function Tracks(p: Props): React.JSX.Element {
                       </span>
                     )}
                     {label} <span className="mono">{itemDur(it).toFixed(1)} с</span>
-                    {it.speed !== 1 && <span className="mono tr-speed"> ×{it.speed}</span>}
+                    {it.speed !== 1 && <span className="mono tr-speed"> ×{Math.round(it.speed * 1000) / 1000}</span>}
                     {fxNames.length > 0 && <span className="mono tr-fx"> · {fxNames.join(', ')}</span>}
                   </span>
                 )}

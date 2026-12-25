@@ -561,9 +561,9 @@ export function patchFrame(p: Project, itemId: string, patch: Partial<Frame>, pr
   }
 }
 
-/** «Сбросить» кадр: значения по умолчанию и без ключей положения, масштаба и прозрачности. */
+/** «Сбросить» кадр: значения по умолчанию и без ключей положения, масштаба и прозрачности. Зеркало всего клипа остаётся: оно не настройка куска. */
 export function resetFrame(p: Project, itemId: string): Project {
-  return { ...p, items: p.items.map((i) => (i.id === itemId ? { ...i, frame: { ...DEFAULT_FRAME }, keys: noKeys() } : i)) }
+  return { ...p, items: p.items.map((i) => (i.id === itemId ? { ...i, frame: { ...DEFAULT_FRAME, flipH: i.mirrored ? 1 : 0 }, keys: noKeys() } : i)) }
 }
 
 // --- ключевые кадры ---

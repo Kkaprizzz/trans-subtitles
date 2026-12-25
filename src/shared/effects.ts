@@ -179,7 +179,8 @@ export function cleanEffects(raw: unknown): Effect[] {
     const fx = newEffect(type)
     for (const p of EFFECTS[type].params) {
       const v = Number(src[p.key])
-      if (Number.isFinite(v)) fx.values[p.key] = stepped(p, v)
+      // длительность, пересчитанная скоростью клипа, стоит между шагами ползунка: к шагу её не приводим
+      if (Number.isFinite(v)) fx.values[p.key] = p.key === 'dur' ? Math.round(clamp(v, p.min, p.max) * 1e6) / 1e6 : stepped(p, v)
     }
     const keep: Pick<Effect, 'skip' | 'skipEnd'> = {}
     if (EFFECTS[type].anim) {

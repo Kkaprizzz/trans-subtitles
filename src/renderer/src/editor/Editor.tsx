@@ -18,6 +18,7 @@ import { clipsFromSource, clipsSource, shownItems, sourceWords } from '../../../
 import { AUTO_MIN_SCORE } from '../../../shared/clipsAnalyze'
 import { SERIES_MIN_SCORE } from '../../../shared/clipsSeries'
 import { clipPreview, addClip, clipCanvas, clipView, deleteClip, fillFrame, newClipCanvas, patchLook, placement, putClips, clashingClips, rememberPlaces, openClipScene, withClipBackground, writeClipView } from '../../../shared/cut'
+import { clipMirrored, clipSpeed, setClipMirror, setClipSpeed } from '../../../shared/clipPace'
 import { emptyHist, histReducer, type Hist, type HistAction } from '../../../shared/history'
 import {
   addMarker,
@@ -68,7 +69,7 @@ import PausesDialog from './PausesDialog'
 import { before, halfOf, joins, resolveTransitions, setTransition, TRANSITION_DUR, type TransitionType } from '../../../shared/transitions'
 import { duckLine, levelLine, speechCandidates, speechSpans, unrolledSound } from '../../../shared/autoGain'
 import { applyCuts, type Cut } from '../../../shared/pauses'
-import Inspector, { RightTabCtx, type RightTab } from './Inspector'
+import Inspector, { RightTabCtx, type ClipPace, type RightTab } from './Inspector'
 import ClipsPanel from './ClipsPanel'
 import EditorSkeleton from './EditorSkeleton'
 import MediaPanel, { type LeftTab } from './MediaPanel'
@@ -256,6 +257,7 @@ export default function Editor(p: Props): React.JSX.Element {
   const viewingRef = useRef<ViewFile | null>(null)
   viewingRef.current = viewing
   const [banners, setBanners] = useState<BannerEntry[]>([])
+  const [bannersReady, setBannersReady] = useState(false)
   const [bannerThumbs, setBannerThumbs] = useState<Record<string, string>>({})
   const bannerThumbsFor = useRef(new Set<string>())
   const applyBanners = useCallback((list: BannerEntry[]) => {
@@ -1688,6 +1690,47 @@ export default function Editor(p: Props): React.JSX.Element {
     const at = c ? placement(mainRef.current, c) : null
     if (at) seek(at.start)
   }
+  /** Скорость и зеркало клипа целиком: баннеры из библиотеки узнаём по файлу. */
+  const clipPace = useMemo<ClipPace>(() => {
+    const paths = banners.map((b) => b.path)
+    // библиотека ещё читается (сразу после запуска): без неё баннер ускорился бы вместе с клипом
+    const ready = (): boolean => {
+      if (!bannersReady) p.onError('Библиотека баннеров ещё загружается: попробуй через секунду')
+      return bannersReady
+    }
+    return {
+      mirrored: (c) => clipMirrored(mainRef.current, c, paths),
+      setSpeed: (id, v) => {
+        if (!ready()) return false
+        const m = mainRef.current
+        const r = setClipSpeed(m, id, v, paths)
+        if (r.error !== undefined) {
+          p.onError(r.error)
+          return false
+        }
+        if (r.p === m) return true
+        p.onError(null)
+        const was = m.clips.find((c) => c.id === id)
+        const now = r.p.clips.find((c) => c.id === id)
+        commitMain(r.p)
+        // курсор остаётся на том же моменте видео
+        if (openRef.current?.id === id && was && now) {
+          const t = (timeRef.current * clipSpeed(was)) / clipSpeed(now)
+          stopAtRef.current = null
+          clock.current = { t0: t, p0: performance.now() }
+          setTime(t)
+        }
+        return true
+      },
+      setMirror: (id, on) => {
+        if (!ready()) return
+        const r = setClipMirror(mainRef.current, id, on, paths)
+        if (r.error !== undefined) return p.onError(r.error)
+        p.onError(null)
+        if (r.p !== mainRef.current) commitMain(r.p)
+      }
+    }
+  }, [banners, bannersReady]) // eslint-disable-line react-hooks/exhaustive-deps
   // рамку удалили (например, отменой) — открытый клип закрывается
   useEffect(() => {
     if (openClip && !openedClip) leaveClip()
@@ -1779,7 +1822,7 @@ export default function Editor(p: Props): React.JSX.Element {
 
   // --- библиотека баннеров (общая для проектов) ---
   useEffect(() => {
-    void window.api.listBanners().then(applyBanners, () => {})
+    void window.api.listBanners().then(applyBanners, () => {}).finally(() => setBannersReady(true))
   }, [applyBanners])
   const addBanners = (): void => {
     window.api.addBanners().then(applyBanners, (e: unknown) => p.onError(clean(e)))
@@ -2138,7 +2181,7 @@ export default function Editor(p: Props): React.JSX.Element {
           {rightTab === 'clips' ? (
             <ClipsPanel project={mainProject} selectedClip={openClip?.id ?? selectedClip} onPick={pickClip} onOpen={enterClip} onProps={() => setRightTab('insp')} onCommit={commitMain} updateMain={updateMain} />
           ) : (
-            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} updateMain={updateMain} onClipPreview={setClipPreviewOn} clipEdit={openedClip ? { project: mainProject, clip: openedClip, onCommit: commitMain } : null} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
+            <Inspector project={project} selected={selected} time={inspTime} getTime={getTime} onFace={setFaceItemId} onCommit={commit} onSeek={seek} onMarkerPop={setMarkerPopId} onMessage={(m) => p.onError(m)} clip={chosenClip} clipPace={clipPace} updateMain={updateMain} onClipPreview={setClipPreviewOn} clipEdit={openedClip ? { project: mainProject, clip: openedClip, onCommit: commitMain } : null} onFocusClip={enterClip} onClipGone={() => setSelectedClip(null)} join={joinInfo} onJoinType={(t) => applyTransition(t)} onJoinDuration={joinDuration} onJoinRemove={removeTransition} onAutoLevel={(id, st) => void autoLevel(id, st)} onDuck={(id, l, sm) => void duckMusic(id, l, sm)} audioBusy={audioBusy || asrBusy} />
           )}
         </RightTabCtx.Provider>
       )}
