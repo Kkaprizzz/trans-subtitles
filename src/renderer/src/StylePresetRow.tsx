@@ -67,7 +67,8 @@ export default function StylePresetRow({ style, onChange }: Props): React.JSX.El
   return (
     <div className="preset-row" role="group" aria-label="Готовые стили">
       {PRESETS.map((p) => card(p.id, p.label, p.style))}
-      {mine.map((p) => card(p.id, p.label, p.style, () => setMine(removeUserPreset(mine, p.id))))}
+      {/* у пресетов из прежних версий новых полей нет: без умолчаний они остались бы от предыдущего стиля */}
+      {mine.map((p) => card(p.id, p.label, normalizeStyle(p.style), () => setMine(removeUserPreset(mine, p.id))))}
       {naming === null ? (
         <button className="btn small preset-add" onClick={() => setNaming(`Свой ${mine.length + 1}`)} disabled={mine.length >= MAX_USER}>
           Сохранить свой

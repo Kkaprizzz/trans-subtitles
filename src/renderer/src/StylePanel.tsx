@@ -19,6 +19,7 @@ const MODES: Array<{ id: CaptionMode; label: string; hint: string }> = [
 
 const ENTERS: Array<{ id: EnterType; label: string }> = [
   { id: 'pop', label: 'Подскок' },
+  { id: 'punch', label: 'Толчок' },
   { id: 'fade', label: 'Плавное проявление' },
   { id: 'none', label: 'Без анимации' }
 ]
@@ -121,6 +122,15 @@ export default function StylePanel({ style: s, onChange, onReset, portrait }: Pr
             title="Если между словами пауза дольше, фраза обрывается"
             onChange={(v) => onChange({ pauseBreak: v })}
           />
+          <Num
+            label="Букв в строке"
+            value={s.maxChars}
+            min={0}
+            max={60}
+            title="Сколько знаков с пробелами помещается во фразу; 0 — без ограничения. Слово длиннее стоит одно"
+            onChange={(v) => onChange({ maxChars: Math.round(v) })}
+          />
+          <Check label="Знаки" text="разрывать на знаках препинания" value={s.punctBreak} onChange={(v) => onChange({ punctBreak: v })} />
         </Group>
       )}
 
@@ -172,6 +182,7 @@ export default function StylePanel({ style: s, onChange, onReset, portrait }: Pr
         <Num label="Размер" value={s.size} min={16} max={400} unit="px" title="Пиксели при высоте кадра 1080; на другие размеры пересчитывается" onChange={(v) => onChange({ size: Math.round(v) })} />
         <Check label="Регистр" text="ВСЕ ЗАГЛАВНЫЕ" value={s.uppercase} onChange={(v) => onChange({ uppercase: v })} />
         <Check label="Знаки" text="убрать знаки препинания" value={s.stripPunct} onChange={(v) => onChange({ stripPunct: v })} />
+        {s.stripPunct && <Check label="" text="оставить ! и ?" value={s.keepMarks} onChange={(v) => onChange({ keepMarks: v })} />}
       </Group>
 
       <Group title="Цвета">
@@ -240,13 +251,16 @@ export default function StylePanel({ style: s, onChange, onReset, portrait }: Pr
             {s.enter !== 'none' && (
               <Num label="Длительность" value={Math.round(s.enterDur * 1000)} min={40} max={600} step={10} unit="мс" onChange={(v) => onChange({ enterDur: v / 1000 })} />
             )}
-            {s.enter === 'pop' && (
+            {(s.enter === 'pop' || s.enter === 'punch') && (
               <Num label="Старт. масштаб" value={Math.round(s.enterScale * 100)} min={30} max={100} unit="%" onChange={(v) => onChange({ enterScale: v / 100 })} />
             )}
           </>
         )}
         {s.mode === 'highlight' && (
           <Num label="Подскок слова" value={Math.round(s.pop * 100)} min={100} max={160} unit="%" title="Во сколько раз растёт активное слово" onChange={(v) => onChange({ pop: v / 100 })} />
+        )}
+        {s.mode === 'highlight' && (
+          <Check label="Подсветка" text="держать до конца фразы" value={s.holdActive} onChange={(v) => onChange({ holdActive: v })} />
         )}
         <Num label="Задержка в конце" value={Math.round(s.hold * 1000)} min={0} max={2000} step={50} unit="мс" title="Сколько фраза остаётся после конца речи" onChange={(v) => onChange({ hold: v / 1000 })} />
       </Group>

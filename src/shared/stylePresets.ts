@@ -19,6 +19,11 @@ const base = (x: Partial<SubtitleStyle>): Partial<SubtitleStyle> => ({
 })
 
 export const PRESETS: StylePreset[] = [
+  {
+    id: 'cartoon',
+    label: 'Мульт',
+    style: base({ mode: 'highlight', maxWords: 3, pauseBreak: 0.35, punctBreak: true, maxChars: 15, hold: 0.5, maxLines: 1, font: 'russo', weight: 400, size: 104, uppercase: true, keepMarks: true, color: '#FFFFFF', accent: '#FFD23D', strokeColor: '#0B0A12', stroke: 21, enter: 'punch', enterDur: 0.12, enterScale: 0.92, pop: 1, holdActive: true })
+  },
   { id: 'yellow', label: 'Жёлтый', style: { ...DEFAULT_STYLE } },
   {
     id: 'plate',
@@ -46,6 +51,14 @@ export const PRESETS: StylePreset[] = [
     style: base({ mode: 'highlight', maxWords: 5, font: 'montserrat', weight: 800, size: 80, accent: '#3DDC97', stroke: 14, pop: 1.18 })
   }
 ]
+
+/**
+ * Стиль, который записывается в новый проект: «Мульт», центр строки на 72 % высоты, как в вертикальных клипах.
+ * DEFAULT_STYLE остаётся «Жёлтым»: на нём держатся прежние проекты, где стиль не записан, и «Сбросить стиль».
+ */
+export function newProjectStyle(): SubtitleStyle {
+  return { ...DEFAULT_STYLE, ...PRESETS.find((p) => p.id === 'cartoon')!.style, posY: 72 }
+}
 
 /** Пресет как правка стиля: без положения и ширины блока. */
 export function presetPatch(style: Partial<SubtitleStyle>): Partial<SubtitleStyle> {

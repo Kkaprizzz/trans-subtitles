@@ -3,7 +3,7 @@
  * Все размеры идут в cqmin (доля меньшей стороны контейнера-сцены), поэтому картинка
  * не зависит от пикселей: окно 400 px и кадр 3840 px выглядят одинаково.
  */
-import { displayText, type CaptionState, type Phrase, type SubtitleStyle } from '../../shared/timeline'
+import { displayText, enterView, type CaptionState, type Phrase, type SubtitleStyle } from '../../shared/timeline'
 import type { Word } from '../../shared/types'
 
 /** Стиль задан в пикселях при высоте кадра 1080. */
@@ -197,14 +197,8 @@ export function createCaptionView(host: HTMLElement): CaptionView {
     const ph = phrases[state.phrase]
 
     // появление фразы
-    const e = state.enter
-    let scale = 1
-    let rise = 0
-    if (style.enter === 'pop' && style.mode !== 'typewriter') {
-      scale = style.enterScale + (1 - style.enterScale) * e
-      rise = (1 - e) * 0.08
-    }
-    block.style.opacity = style.enter === 'none' || style.mode === 'typewriter' ? '1' : String(e)
+    const { scale, rise, opacity } = enterView(style, state.enter)
+    block.style.opacity = String(opacity)
     block.style.transform = `translate(-50%, calc(-50% + ${rise}em)) scale(${scale})`
     block.style.visibility = 'visible'
 

@@ -4,8 +4,8 @@
  */
 import JASSUB from 'jassub'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { buildAss, wordBoxesAt, type AssFont, type FontMetrics, type PhraseLayout } from '../../../shared/ass'
-import { fontById, fontFamilyOf, nearestWeight } from '../../../shared/fonts'
+import { assFontOf, buildAss, wordBoxesAt, type AssFont, type PhraseLayout } from '../../../shared/ass'
+import { fontFamilyOf } from '../../../shared/fonts'
 import type { SubLayer, TlWord } from '../../../shared/project'
 import { buildPhrases, type SubtitleStyle } from '../../../shared/timeline'
 import { createCaptionView, setupStage } from '../caption'
@@ -77,11 +77,7 @@ export default function AssLayer(p: Props): React.JSX.Element {
         return
       }
       const { metrics } = await subsFonts()
-      const def = fontById(p.style.font)
-      const entry = metrics[def.id] ?? metrics['montserrat']
-      const weight = nearestWeight(def, p.style.weight)
-      const m: FontMetrics = entry.weights[String(weight)] ?? Object.values(entry.weights)[0]
-      if (!off) setFont({ family: entry.family, weight, metrics: m })
+      if (!off) setFont(assFontOf(metrics, p.style))
     })()
     return () => {
       off = true

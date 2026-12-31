@@ -10,7 +10,8 @@
  *   браузер ставит строку по hhea (или typo);
  * - обводка CSS рисуется по центру контура, заливка поверх — снаружи видна половина толщины; в libass \bord — только наружу.
  */
-import { captionAt, frameKey, type CaptionState, type Phrase, type SubtitleStyle } from './timeline.ts'
+import { captionAt, enterView, frameKey, type CaptionState, type Phrase, type SubtitleStyle } from './timeline.ts'
+import { fontById, nearestWeight } from './fonts.ts'
 import type { Word } from './types.ts'
 
 /** Прямоугольник в пикселях кадра: центр и размер. */
@@ -56,6 +57,24 @@ export interface AssFont {
   family: string
   weight: number
   metrics: FontMetrics
+  /** чем рисовать знаки, которых в шрифте нет: иначе libass берёт системный шрифт, а в плеере знак пропадает */
+  fallback?: { family: string; weight: number; metrics: FontMetrics; missing: RegExp }
+}
+
+/** resources/fonts/metrics.json: id шрифта → семейство и метрики по насыщенностям. */
+export type MetricsFile = Record<string, { family: string; weights: Record<string, FontMetrics> }>
+
+/** Встроенный шрифт стиля для libass: одинаково в экспорте и в плеере. */
+export function assFontOf(file: MetricsFile, style: Pick<SubtitleStyle, 'font' | 'weight'>): AssFont {
+  const pick = (id: string, want: number): { family: string; weight: number; metrics: FontMetrics } => {
+    const def = fontById(id)
+    const entry = file[def.id] ?? file['montserrat']
+    const weight = nearestWeight(def, want)
+    return { family: entry.family, weight, metrics: entry.weights[String(weight)] ?? Object.values(entry.weights)[0] }
+  }
+  const fb = fontById(style.font).fallback
+  const font = pick(style.font, style.weight)
+  return fb ? { ...font, fallback: { ...pick(fb.font, fb.weight), missing: fb.missing } } : font
 }
 
 export interface AssInput {
@@ -130,6 +149,31 @@ export function fontFit(m: FontMetrics, cssPx: number): { fs: number; dy: number
   return { fs, dy }
 }
 
+/**
+ * Текст слова, где недостающие знаки рисует запасной шрифт, и сдвиг центра строки. Высота строки у libass — по самому
+ * высокому шрифту, а браузер ставит базовую линию по основному, поэтому сдвиг считается по общей высоте. null — все знаки на месте.
+ */
+export function withFallback(font: AssFont, text: string, cssPx: number): { text: string; dy: number } | null {
+  const fb = font.fallback
+  if (!fb || !fb.missing.test(text)) return null
+  const tag = (f: { family: string; weight: number; metrics: FontMetrics }): string => `{\\fn${f.family}\\b${f.weight}\\fs${n2(fontFit(f.metrics, cssPx).fs)}}`
+  let out = ''
+  let sub = false
+  for (const ch of text) {
+    if (fb.missing.test(ch) !== sub) {
+      sub = !sub
+      out += tag(sub ? fb : font)
+    }
+    out += assText(ch)
+  }
+  const m = font.metrics
+  const own = [...text].some((ch) => !fb.missing.test(ch))
+  const k = m.upm / fb.metrics.upm
+  const winAscent = Math.max(own ? m.winAscent : 0, fb.metrics.winAscent * k)
+  const winDescent = Math.max(own ? m.winDescent : 0, fb.metrics.winDescent * k)
+  return { text: out, dy: fontFit({ ...m, winAscent, winDescent }, cssPx).dy }
+}
+
 /** Что рисуется в этом состоянии: каждое слово (или буква) со своим положением, масштабом и цветом. */
 interface Glyph {
   text: string
@@ -140,11 +184,8 @@ interface Glyph {
 }
 
 function glyphsOf(st: CaptionState, ph: Phrase, L: PhraseLayout, style: SubtitleStyle): { glyphs: Glyph[]; blockScale: number; rise: number; opacity: number } {
-  const pop = style.enter === 'pop' && style.mode !== 'typewriter'
-  const e = st.enter
-  const blockScale = pop ? style.enterScale + (1 - style.enterScale) * e : 1
-  const rise = pop ? (1 - e) * 0.08 * L.fontPx : 0
-  const opacity = style.enter === 'none' || style.mode === 'typewriter' ? 1 : e
+  const { scale: blockScale, rise: riseEm, opacity } = enterView(style, st.enter)
+  const rise = riseEm * L.fontPx
   const at = (x: number, y: number): { x: number; y: number } => ({ x: L.cx + blockScale * (x - L.cx), y: L.cy + blockScale * (y - L.cy) + rise })
   const glyphs: Glyph[] = []
   let letter = 0
@@ -171,9 +212,8 @@ export function wordBoxesAt(o: Pick<AssInput, 'words' | 'phrases' | 'layouts' | 
   const ph = o.phrases[st.phrase]
   const L = o.layouts[st.phrase]
   if (!ph || !L) return []
-  const pop = o.style.enter === 'pop' && o.style.mode !== 'typewriter'
-  const s = pop ? o.style.enterScale + (1 - o.style.enterScale) * st.enter : 1
-  const rise = pop ? (1 - st.enter) * 0.08 * L.fontPx : 0
+  const { scale: s, rise: riseEm } = enterView(o.style, st.enter)
+  const rise = riseEm * L.fontPx
   return L.words.map((wb) => {
     const k = s * (o.style.mode === 'highlight' && wb.idx === st.active ? 1 + (o.style.pop - 1) * st.pop : 1)
     return { idx: wb.idx, x: L.cx + s * (wb.x - L.cx), y: L.cy + s * (wb.y - L.cy) + rise, w: wb.w * k, h: wb.h * k }
@@ -226,11 +266,13 @@ export function buildAss(o: AssInput): string {
       const y = L.cy + blockScale * (p.y - L.cy) + rise
       ev(0, `{\\an7\\pos(${n2(x)},${n2(y)})\\bord0\\shad0\\1c${assColor(style.plateColor)}\\1a${assAlpha(style.plateOpacity * opacity)}\\p1}${roundedRectPath(p.w * blockScale, p.h * blockScale, p.r * blockScale)}`)
     }
-    const { fs, dy } = fontFit(font.metrics, L.fontPx)
+    const { fs, dy: baseDy } = fontFit(font.metrics, L.fontPx)
     const stroke = style.stroke * unit
     for (const g of glyphs) {
       const base = `\\an5\\fn${font.family}\\b${font.weight}\\fs${n2(fs)}\\fscx${n2(g.scale * 100)}\\fscy${n2(g.scale * 100)}`
-      const y = g.y + dy * g.scale
+      const mixed = withFallback(font, g.text, L.fontPx)
+      const text = mixed?.text ?? assText(g.text)
+      const y = g.y + (mixed?.dy ?? baseDy) * g.scale
       // тень браузер строит по заливке буквы, без обводки (при толстой обводке короткая тень прячется под ней)
       if (style.shadowOn) {
         const sx = style.shadowX * unit * g.scale
@@ -238,12 +280,12 @@ export function buildAss(o: AssInput): string {
         const blur = (style.shadowBlur * unit * g.scale) / 2
         ev(
           1,
-          `{${base}\\pos(${n2(g.x + sx)},${n2(y + sy)})\\bord0\\shad0\\blur${n2(blur)}\\1c${assColor(style.shadowColor)}\\3c${assColor(style.shadowColor)}\\1a${assAlpha(opacity)}\\3a${assAlpha(opacity)}}${assText(g.text)}`
+          `{${base}\\pos(${n2(g.x + sx)},${n2(y + sy)})\\bord0\\shad0\\blur${n2(blur)}\\1c${assColor(style.shadowColor)}\\3c${assColor(style.shadowColor)}\\1a${assAlpha(opacity)}\\3a${assAlpha(opacity)}}${text}`
         )
       }
       ev(
         2,
-        `{${base}\\pos(${n2(g.x)},${n2(y)})\\bord${n2((stroke / 2) * g.scale)}\\shad0\\1c${assColor(g.color)}\\3c${assColor(style.strokeColor)}\\1a${assAlpha(opacity)}\\3a${assAlpha(stroke > 0 ? opacity : 0)}}${assText(g.text)}`
+        `{${base}\\pos(${n2(g.x)},${n2(y)})\\bord${n2((stroke / 2) * g.scale)}\\shad0\\1c${assColor(g.color)}\\3c${assColor(style.strokeColor)}\\1a${assAlpha(opacity)}\\3a${assAlpha(stroke > 0 ? opacity : 0)}}${text}`
       )
     }
   }

@@ -6,6 +6,8 @@ export interface FontDef {
   family: string
   /** доступные начертания */
   weights: number[]
+  /** знаки, которых в шрифте нет, и чем их рисовать: в CSS это второе семейство из family, в ASS — явная смена шрифта */
+  fallback?: { font: string; weight: number; missing: RegExp }
 }
 
 export const FONTS: FontDef[] = [
@@ -14,7 +16,8 @@ export const FONTS: FontDef[] = [
   { id: 'plex', label: 'IBM Plex Sans', family: "'IBM Plex Sans Variable'", weights: [400, 500, 600, 700] },
   { id: 'arsenal', label: 'Arsenal', family: "'Arsenal'", weights: [400, 700] },
   { id: 'spectral', label: 'Spectral', family: "'Spectral'", weights: [400, 600, 700, 800] },
-  { id: 'prata', label: 'Prata', family: "'Prata'", weights: [400] }
+  { id: 'prata', label: 'Prata', family: "'Prata'", weights: [400] },
+  { id: 'russo', label: 'Russo One', family: "'Russo One', 'Russo One Fallback'", weights: [400], fallback: { font: 'montserrat', weight: 900, missing: /[₽₸\u048A-\u048F\u0492-\u04FF]/u } }
 ]
 
 import type { SubtitleStyle } from './timeline'

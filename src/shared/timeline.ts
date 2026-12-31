@@ -5,7 +5,8 @@
 import type { Word } from './types'
 
 export type CaptionMode = 'word' | 'highlight' | 'typewriter'
-export type EnterType = 'pop' | 'fade' | 'none'
+/** punch — толчок: только масштаб, строка сразу непрозрачна (pop ещё проявляет и поднимает) */
+export type EnterType = 'pop' | 'punch' | 'fade' | 'none'
 
 /** Все размеры в пикселях при высоте кадра 1080 — на другие размеры масштабируются сами. */
 export interface SubtitleStyle {
@@ -14,6 +15,10 @@ export interface SubtitleStyle {
   /** фразы: максимум слов и пауза (с), после которой фраза обрывается */
   maxWords: number
   pauseBreak: number
+  /** фраза кончается и на знаке препинания */
+  punctBreak: boolean
+  /** сколько знаков с пробелами помещается во фразу; 0 — без ограничения (слово длиннее стоит одно) */
+  maxChars: number
   /** сколько фраза остаётся на экране после конца последнего слова, с */
   hold: number
 
@@ -26,6 +31,8 @@ export interface SubtitleStyle {
   uppercase: boolean
   /** не показывать знаки препинания по краям слов (в словах они сохраняются) */
   stripPunct: boolean
+  /** вместе со stripPunct: убирать только кавычки, скобки, тире и «. , : ;», а «! ? … %» оставлять */
+  keepMarks: boolean
 
   /** обычный цвет текста / цвет активного слова (в «слово за словом» — самого слова) */
   color: string
@@ -55,17 +62,21 @@ export interface SubtitleStyle {
   enter: EnterType
   /** длительность появления / подскока, с */
   enterDur: number
-  /** начальный масштаб при появлении «подскоком» */
+  /** начальный масштаб при появлении «подскоком» и «толчком» */
   enterScale: number
   /** во сколько раз увеличивается активное слово в подсветке */
   pop: number
+  /** подсветка: последнее слово фразы остаётся подсвеченным, пока фраза не исчезнет */
+  holdActive: boolean
 }
 
-/** Стартовый стиль: жёлтое слово с толстой чёрной обводкой, как во вшитых субтитрах ролика пользователя. */
+/** Умолчания полей, они же «Жёлтый»: жёлтое слово с толстой чёрной обводкой, как во вшитых субтитрах ролика пользователя. */
 export const DEFAULT_STYLE: SubtitleStyle = {
   mode: 'word',
   maxWords: 3,
   pauseBreak: 0.5,
+  punctBreak: false,
+  maxChars: 0,
   hold: 0.35,
 
   font: 'montserrat',
@@ -75,6 +86,7 @@ export const DEFAULT_STYLE: SubtitleStyle = {
   size: 96,
   uppercase: false,
   stripPunct: true,
+  keepMarks: false,
 
   color: '#FFFFFF',
   accent: '#FFE500',
@@ -100,7 +112,8 @@ export const DEFAULT_STYLE: SubtitleStyle = {
   enter: 'pop',
   enterDur: 0.14,
   enterScale: 0.8,
-  pop: 1.12
+  pop: 1.12,
+  holdActive: false
 }
 
 /** Подмешивает умолчания в сохранённый стиль (старые версии могли не знать новых полей). */
@@ -143,28 +156,38 @@ export function findActive(words: Word[], t: number): number {
   return ans
 }
 
-/** Группировка слов во фразы: до maxWords слов, разрыв на паузе. В «слово за словом» фраза = слово. */
+/** Слово кончается знаком, на котором рвётся фраза (punctBreak). */
+const ENDS_PHRASE = /[.,!?:;…»—]$/u
+
+/** Группировка слов во фразы: до maxWords слов и maxChars знаков, разрыв на паузе и на знаке препинания. В «слово за словом» фраза = слово. */
 export function buildPhrases(
   words: Word[],
-  style: Pick<SubtitleStyle, 'mode' | 'maxWords' | 'pauseBreak'>
+  style: Pick<SubtitleStyle, 'mode' | 'maxWords' | 'pauseBreak' | 'punctBreak' | 'maxChars'>
 ): Phrase[] {
   const limit = style.mode === 'word' ? 1 : Math.max(1, Math.floor(style.maxWords))
   const out: Phrase[] = []
   let cur: Phrase | null = null
+  // длина слов фразы вместе с пробелом после каждого (по исходному тексту, со знаками)
+  let chars = 0
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
     const gap = i > 0 ? w.start - words[i - 1].end : 0
     // кусок субтитров кончился, дальше дырка: следующее слово — уже другая фраза, иначе текст висел бы над пустым местом
     const apart = i > 0 && w.until !== words[i - 1].until
-    if (cur && (cur.last - cur.first + 1 >= limit || gap > style.pauseBreak || apart)) {
+    const len = [...w.text].length
+    const punct = style.punctBreak && i > 0 && ENDS_PHRASE.test(words[i - 1].text)
+    const long = style.maxChars > 0 && chars + len > style.maxChars
+    if (cur && (cur.last - cur.first + 1 >= limit || gap > style.pauseBreak || apart || punct || long)) {
       out.push(cur)
       cur = null
+      chars = 0
     }
     if (!cur) cur = { first: i, last: i, start: w.start, end: w.end }
     else {
       cur.last = i
       cur.end = w.end
     }
+    chars += len + 1
   }
   if (cur) out.push(cur)
   return out
@@ -224,8 +247,19 @@ export const ease = makeBezier(0.22, 0.8, 0.2, 1)
 
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x))
 /** Текст слова так, как он показывается на экране. Внутренние дефисы остаются («кока-кола»). */
-export function displayText(text: string, style: Pick<SubtitleStyle, 'stripPunct'>): string {
-  return style.stripPunct ? text.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '') : text
+export function displayText(text: string, style: Pick<SubtitleStyle, 'stripPunct'> & Partial<Pick<SubtitleStyle, 'keepMarks'>>): string {
+  if (!style.stripPunct) return text
+  // кавычки, скобки, тире и «. , : ;» по краям; остальное («! ? … %», знаки валют) остаётся
+  if (style.keepMarks) return text.replace(/^[\p{Pi}\p{Pf}\p{Ps}\p{Pe}\p{Pd}"'`.,:;]+|[\p{Pi}\p{Pf}\p{Ps}\p{Pe}\p{Pd}"'`.,:;]+$/gu, '')
+  return text.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, '')
+}
+
+/** Как стоит блок при появлении (e — прогресс 0..1): масштаб, подъём в долях кегля и непрозрачность. Общее для CSS и ASS. */
+export function enterView(style: Pick<SubtitleStyle, 'mode' | 'enter' | 'enterScale'>, e: number): { scale: number; rise: number; opacity: number } {
+  if (style.enter === 'none' || style.mode === 'typewriter') return { scale: 1, rise: 0, opacity: 1 }
+  if (style.enter === 'fade') return { scale: 1, rise: 0, opacity: e }
+  const scale = style.enterScale + (1 - style.enterScale) * e
+  return style.enter === 'punch' ? { scale, rise: 0, opacity: 1 } : { scale, rise: (1 - e) * 0.08, opacity: e }
 }
 
 /** Что показывать в момент t (или null, если на экране пусто). */
@@ -254,7 +288,7 @@ export function captionAt(
   let typed = -1
 
   if (style.mode === 'highlight') {
-    active = k < ph.last || t <= w.end ? k : -1
+    active = k < ph.last || t <= w.end || style.holdActive ? k : -1
     pop = animated ? ease(clamp01((t - w.start) / style.enterDur)) : 1
   } else if (style.mode === 'typewriter') {
     let before = 0

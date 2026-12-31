@@ -189,5 +189,17 @@
     "descender": -362
    }
   }
+ },
+ "russo": {
+  "family": "Russo One",
+  "weights": {
+   "400": {
+    "upm": 1000,
+    "winAscent": 926,
+    "winDescent": 279,
+    "ascender": 926,
+    "descender": -279
+   }
+  }
  }
 }

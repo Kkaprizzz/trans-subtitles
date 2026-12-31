@@ -6,8 +6,7 @@ import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { buildAss, type AssFont, type FontMetrics, type PhraseLayout } from '../shared/ass'
-import { fontById, nearestWeight } from '../shared/fonts'
+import { assFontOf, buildAss, type AssFont, type MetricsFile, type PhraseLayout } from '../shared/ass'
 import { buildPhrases, type SubtitleStyle } from '../shared/timeline'
 import type { Word } from '../shared/types'
 import { captionPageLayout } from './render'
@@ -20,17 +19,12 @@ export function subtitleFontsDir(): string {
   return existsSync(join(packaged, 'metrics.json')) ? packaged : join(app.getAppPath(), 'resources', 'fonts')
 }
 
-export type MetricsFile = Record<string, { family: string; weights: Record<string, FontMetrics> }>
 let metricsCache: MetricsFile | null = null
 
 /** Семейство, насыщенность и метрики встроенного шрифта стиля. */
 export function builtinAssFont(style: Pick<SubtitleStyle, 'font' | 'weight'>): AssFont {
   metricsCache ??= JSON.parse(readFileSync(join(subtitleFontsDir(), 'metrics.json'), 'utf8')) as MetricsFile
-  const def = fontById(style.font)
-  const entry = metricsCache[def.id] ?? metricsCache['montserrat']
-  const weight = nearestWeight(def, style.weight)
-  const metrics = entry.weights[String(weight)] ?? Object.values(entry.weights)[0]
-  return { family: entry.family, weight, metrics }
+  return assFontOf(metricsCache, style)
 }
 
 export interface AssLayerRequest {

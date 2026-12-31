@@ -1,0 +1,13 @@
+/* Знаки, которых нет в Russo One (₽, ₸, казахские и татарские буквы), рисует Montserrat Black. Набор тот же, что в shared/fonts.ts. */
+@font-face {
+  font-family: 'Russo One Fallback';
+  font-weight: 900;
+  src: url('@fontsource-variable/montserrat/files/montserrat-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+20BD, U+20B8;
+}
+@font-face {
+  font-family: 'Russo One Fallback';
+  font-weight: 900;
+  src: url('@fontsource-variable/montserrat/files/montserrat-cyrillic-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+048A-048F, U+0492-04FF;
+}

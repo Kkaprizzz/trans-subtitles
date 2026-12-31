@@ -17,6 +17,7 @@
 | [7z-wasm](https://github.com/use-strict/7z-wasm) (7-Zip в WebAssembly) | распаковка шрифта в режиме «Телефон» | LGPL-2.1-or-later с ограничением unRAR (см. пакет 7z-wasm); файлы лежат отдельно и заменяемы |
 | [JASSUB](https://github.com/ThaUnknown/jassub) (libass, FreeType, HarfBuzz, FriBidi в WebAssembly) | субтитры в плеере тем же движком, что в экспорте | LGPL-2.1-or-later, FTL/GPL-2.0, MIT, ISC и др. (см. пакет jassub); WASM-файлы лежат отдельно и заменяемы, исходники — по ссылке |
 | Montserrat, Commissioner, IBM Plex Sans, Arsenal, Spectral, Prata (через @fontsource и статические TTF из [Google Fonts](https://github.com/google/fonts) в `resources/fonts`, урезаны до латиницы и кириллицы скриптом `scripts/fonts/build-fonts.py`; тексты лицензий лежат рядом) | шрифты субтитров | SIL Open Font License 1.1 |
+| Russo One, © 2011–2012 Jovanny Lemonad (через @fontsource и исходный TTF в `resources/fonts` без изменений: имя «Russo» зарезервировано; лицензия рядом) | шрифт субтитров | SIL Open Font License 1.1 |
 
 ## О FFmpeg
 

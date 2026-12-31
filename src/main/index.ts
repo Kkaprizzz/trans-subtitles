@@ -23,6 +23,7 @@ import { thumbnail } from './thumbs'
 import { addBanners, listBanners, removeBanner, renameBanner } from './banners'
 import { detectFaces, downloadFaceModel, facePreview, faceStatus } from './face'
 import { FACE_FPS } from '../shared/face'
+import { newProjectStyle } from '../shared/stylePresets'
 import { beyondNotes, isNewerFormat, NEWER_FORMAT_TEXT, newProject, refreshMedia, sanitizeProject, type Project } from '../shared/project'
 import { mkdir, readFile as readFileAsync } from 'node:fs/promises'
 import { transcribe, transcribeRange } from './asr'
@@ -295,7 +296,7 @@ function registerIpc(): void {
     const st = await getAppSettings()
     const p = newProject(typeof name === 'string' && name.trim() ? name.trim().slice(0, 120) : 'Без названия')
     const [w, h] = st.newCanvas === 'first' ? [0, 0] : st.newCanvas.split('x').map(Number)
-    return writeProject({ ...p, app: app.getVersion(), canvas: w && h ? { w, h } : null, fps: st.newFps || p.fps })
+    return writeProject({ ...p, app: app.getVersion(), canvas: w && h ? { w, h } : null, fps: st.newFps || p.fps, style: newProjectStyle() })
   })
 
   // --- настройки приложения, кэш, справка ---

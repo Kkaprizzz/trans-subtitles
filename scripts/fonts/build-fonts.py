@@ -27,7 +27,10 @@ FONTS = {
     'arsenal': ('Arsenal', {400: 'Arsenal-Regular.ttf', 700: 'Arsenal-Bold.ttf'}, [400, 700]),
     'spectral': ('Spectral', {400: 'Spectral-Regular.ttf', 600: 'Spectral-SemiBold.ttf', 700: 'Spectral-Bold.ttf', 800: 'Spectral-ExtraBold.ttf'}, [400, 600, 700, 800]),
     'prata': ('Prata', {400: 'Prata-Regular.ttf'}, [400]),
+    'russo': ('Russo One', {400: 'RussoOne-Regular.ttf'}, [400]),
 }
+# имя «Russo» зарезервировано (OFL, Reserved Font Name): изменённый файл нельзя раздавать под ним — кладём исходник как есть
+VERBATIM = {'russo'}
 # латиница, кириллица, общая пунктуация, валюты, стрелки — субтитрам больше не нужно
 UNICODES = [*range(0x20, 0x7F), *range(0xA0, 0x250), *range(0x300, 0x370), *range(0x400, 0x530), *range(0x2000, 0x2070),
             *range(0x20A0, 0x20D0), *range(0x2100, 0x2150), *range(0x2190, 0x2200), 0x2212, 0xFB01, 0xFB02]
@@ -92,10 +95,13 @@ for fid, (family, src, weights) in FONTS.items():
             font = instancer.instantiateVariableFont(vf, axes)
         else:
             font = TTFont(SRC / src[w])
-        set_names(font, family, w)
-        subset(font)
         out = OUT / f'{family.replace(" ", "")}-{w}.ttf'
-        font.save(out)
+        if fid in VERBATIM:
+            shutil.copy(SRC / src[w], out)
+        else:
+            set_names(font, family, w)
+            subset(font)
+            font.save(out)
         METRICS.setdefault(fid, {'family': family, 'weights': {}})['weights'][str(w)] = metrics(font)
         print(f'{out.name}: {out.stat().st_size // 1024} КБ')
 
